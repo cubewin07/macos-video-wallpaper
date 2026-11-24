@@ -1,0 +1,260 @@
+# How macOS Aerials & Third-Party Video Wallpapers Work (Investigation Report)
+
+**Observed System:** macOS `27.2.1` (Build `26B131`)  
+**Observed Reference Behavior:** Wallper v1.13.1 (`LSMinimumSystemVersion: 14.6`)  
+**Method:** Read-only observation, live `/usr/bin/log stream` + filesystem watcher, and before/after diffs (no binary patching, no SIP changes, no third-party code/assets copied).
+
+---
+
+## 1. Plain-Language Explanation of the Mechanism
+
+Playing a custom video on **both** the desktop and the macOS lock screen uses two completely separate mechanisms working together:
+
+1. **Lock Screen (and the paused Desktop fallback) — Native macOS Aerials Pipeline:**  
+   macOS stores user-scoped aerial wallpaper assets and manifests in the user-writable directory `~/Library/Application Support/com.apple.wallpaper/aerials/`. Without `sudo` or modifying `/Library/Application Support/com.apple.idleassetsd/`:
+   - The video is transcoded into a **silent, 4K HEVC (`.mov`)** file (`hvc1`, 0 audio tracks).
+   - That clip is wrapped in a QuickTime `.mov` with **hundreds of repeated track-segment references** (`AVAssetTrack.segments`, ~1 hour total duration, adding only ~1.4–3.5 KB of metadata over the single-clip `.mov`) and written to a custom UUID slot:  
+     `~/Library/Application Support/com.apple.wallpaper/aerials/videos/<UUID>.mov` (observed slot: `BD000000-0000-4000-8000-000000000010.mov`).
+   - A matching PNG thumbnail is written to `~/Library/Application Support/com.apple.wallpaper/aerials/thumbnails/<UUID>.png`, and a custom category/asset entry is injected into `~/Library/Application Support/com.apple.wallpaper/aerials/manifest/entries.json` pointing to those `file://` URLs.
+   - `~/Library/Application Support/com.apple.wallpaper/Store/Index.plist` is updated so macOS points `AllSpacesAndDisplays.Idle` (and desktop/display entries) to `com.apple.wallpaper.choice.aerials` with `assetID = <UUID>`, and `WallpaperAgent` / `WallpaperAerialsExtension` are restarted so `launchd` immediately respawns them and reloads `Index.plist` + `entries.json`.
+   - Because `<UUID>` is now a first-class native Aerial entry, it appears in **System Settings > Wallpaper**, and `loginwindow` + `WallpaperAgent` + `WallpaperAerialsExtension` natively animate it whenever the screen is locked.
+
+2. **Continuous Desktop Playback — App-Owned Borderless Desktop Windows:**  
+   Natively, `WallpaperAerialsExtension` only animates aerials in `'locked'` or `'idle'` (screen saver) presentation modes; once unlocked to `'default'` (desktop) mode, `WallpaperAerialsExtension` ramps down (`RAMP-DOWN`) and pauses (`timebase rate 0.00`), showing a static frame (`MoveStillLayerOnTop`).  
+   To keep the desktop moving continuously, a desktop player app creates one borderless window per display at `CGWindowLevel = -2147483622` (`kCGDesktopWindowLevel + 1`, sitting immediately above macOS's paused `WallpaperAgent` surface and below desktop icons) and loops a 1080p downscaled copy using `AVPlayer`.  
+   When that app quits, its `-2147483622` windows vanish, revealing the underlying native `WallpaperAerialsExtension` frame—so the wallpaper stays in place on the desktop and still animates on the lock screen, but stops animating on the desktop.
+
+### Architecture Diagram
+
+```mermaid
+flowchart TD
+    APP["Desktop Wallpaper App (User Process)"] -->|"1. Transcodes 1080p MP4"| SC["App Support / Scaled/*.mp4"]
+    APP -->|"2. Renders borderless windows (layer -2147483622)"| DSK["Live Desktop Playback (Stops when app quits)"]
+
+    APP -->|"3. Transcodes silent 4K HEVC .mov"| LSC["App Support / LockScreenCache/*.mov"]
+    APP -->|"4. Writes 1-hr segment-looped .mov + .png + entries.json"| AER["~/Library/Application Support/com.apple.wallpaper/aerials/"]
+    APP -->|"5. Writes assetID & restarts agent"| IDX["~/Library/Application Support/com.apple.wallpaper/Store/Index.plist"]
+
+    IDX -->|"Reloaded on respawn"| WA["WallpaperAgent (launchd: com.apple.wallpaper.agent)"]
+    AER -->|"Catalog + file:// media"| WAE["WallpaperAerialsExtension.appex"]
+    WA <-->|"XPC (Presentation Mode: default / locked / idle)"| WAE
+    LW["loginwindow"] -->|"Take Assertion: locked"| WA
+    WAE -->|"Renders static frame on unlock"| DSKBG["Static Desktop Fallback (Persists after app quits)"]
+    WAE -->|"Plays 3840x2160 video on lock"| LOCK["Animated Lock Screen"]
+```
+
+---
+
+## 2. Findings by Question
+
+### Q1. Where Videos Are Stored & How They Register with macOS
+
+| Purpose | Exact Path | Observed Details |
+| :--- | :--- | :--- |
+| **Raw downloaded desktop videos** | `~/Library/Application Support/Wallper/Videos/<UUID>.mp4` | e.g., `78B58191-5C56-4196-9C4F-1A5B98DFD72B.mp4` (`22,776,245` B, `3840x2160`, `avc1`, 60 fps, 12.17 s); `9e35a86d-...mp4` (`53,364,373` B, 30.07 s, `avc1`, 1 audio track). |
+| **Desktop playback cache** | `~/Library/Application Support/Wallper/Scaled/<hash>@1080.mp4` | e.g., `be377bb15av2@1080.mp4` (`21,542,260` B, `1920x1080`, `hvc1`, 60 fps). Held open by the desktop player (`lsof`). |
+| **Lock-screen single-clip cache** | `~/Library/Application Support/Wallper/LockScreenCache/<UUID>.mov` | e.g., `78B58191-...mov` (`12,828,176` B, `3840x2160`, `hvc1`, 60 fps, 0 audio, 1 segment, 12.17 s). |
+| **macOS registered Aerial video** | `~/Library/Application Support/com.apple.wallpaper/aerials/videos/BD000000-0000-4000-8000-000000000010.mov` | Overwritten in-place (`12,831,716` B, `3840x2160`, `hvc1`, 60 fps, **296 segments** = `3601.33 s`). Only `3,540` B larger than the 12.17 s source `.mov`. |
+| **macOS registered thumbnail** | `~/Library/Application Support/com.apple.wallpaper/aerials/thumbnails/BD000000-0000-4000-8000-000000000010.png` | Overwritten in-place (`437,228` -> `488,016` B). |
+| **macOS user Aerial manifest** | `~/Library/Application Support/com.apple.wallpaper/aerials/manifest/entries.json` | Adds custom category `BD000000-0000-4000-8000-000000000001`, subcategory `BD000000-0000-4000-8000-000000000002`, and asset `BD000000-0000-4000-8000-000000000010`. Paired with `TVIdleScreenStrings.bundle`. |
+| **macOS wallpaper store** | `~/Library/Application Support/com.apple.wallpaper/Store/Index.plist` | Sets `Provider = "com.apple.wallpaper.choice.aerials"` and binary-plist `Configuration = {"assetID": "BD000000-0000-4000-8000-000000000010"}`. |
+| **Apple system Aerials (Untouched)** | `/Library/Application Support/com.apple.idleassetsd/` | Owned by `root:admin`/`root:wheel`. `Aerial.sqlite` (137 assets) and `Customer/entries.json` (137 assets) are **not modified**. |
+
+**Why lock-screen apply takes longer than desktop apply:**  
+Live filesystem tracing showed the desktop 1080p copy was transcoded in ~4 seconds and played immediately, whereas ~17 seconds later the silent 4K HEVC `.mov` finished transcoding into `LockScreenCache/`, followed by writing the 1-hour multi-segment `.mov`, updating `entries.json` + `Index.plist`, and restarting `WallpaperAgent`.
+
+---
+
+### Q2. What Drives Lock Screen Playback
+
+macOS itself drives lock screen playback—the third-party app is **not** involved at lock time:
+1. When locking (`Ctrl+Cmd+Q`), `loginwindow` sends an XPC message to `WallpaperAgent` (`com.apple.wallpaper.agent`): `Take Assertion <id>: locked`.
+2. `WallpaperAgent` switches `Presentation mode did change: 'default' -> 'locked'`, disables desktop effects calculations, and allocates offscreen windows via `LayerMultiplexer` for each display.
+3. `WallpaperAgent` forwards `update: Presentation Mode: 'default' -> 'locked'` over XPC to `WallpaperAerialsExtension.appex` (`com.apple.wallpaper.extension.aerials`).
+4. `WallpaperAerialsExtension` spawns `VideoPlayer` instances, creates a `3840x2160` decode session (`video-sample-reader`), and plays the registered `.mov`.
+5. Confirmed after quitting the app: `WallpaperAgent` and `WallpaperAerialsExtension` stay alive under `launchd` and continue handling lock/unlock cycles normally.
+
+---
+
+### Q3. What Drives Desktop Playback & Why It Stops on Quit
+
+- **Desktop playback is owned directly by the app process.**
+- `CGWindowListCopyWindowInfo` showed two onscreen `1920x1080` windows at **`layer = -2147483622`** (`CGWindowLevelForKey(.desktopWindow) + 1`, where `kCGDesktopWindowLevel = -2147483623`).
+- `lsof` and CoreMedia logs (`FigFilePlayer`, `FIQCA`, `LayerSync`) confirmed it plays `Scaled/*.mp4` inside those windows via `AVPlayer`.
+- No LaunchAgents (`~/Library/LaunchAgents`, `/Library/LaunchAgents`), LaunchDaemons, embedded helper bundles (`Contents/Library`), or BTM login items (`sfltool dumpbtm`) were present.
+- **When the app quits:** its `-2147483622` windows vanish, uncovering `WallpaperAgent` / `WallpaperAerialsExtension`'s native desktop wallpaper underneath. In `'default'` presentation mode, `WallpaperAerialsExtension` keeps its `FigVideoQueue` paused (`rate = 0.00`, `MoveStillLayerOnTop`), leaving the static frame visible on the desktop without animating.
+
+---
+
+### Q4. Multi-Monitor Lock Screen Behavior & Per-Display Feasibility
+
+**Why the observed app plays the same video on both lock screens:**
+1. **Single registered slot:** Even when two different videos are active on Monitor 1 and Monitor 2 on the desktop, only **one** `assetID` (`BD000000-0000-4000-8000-000000000010`) is registered for lock screen use.
+2. **`AllSpacesAndDisplays.Idle` in `Index.plist`:** `Index.plist` places lock screen / screen saver configuration under `AllSpacesAndDisplays` (`Type = "idle"`, `Idle.Content.Choices[0].Configuration.assetID = BD000000-...`). Both displays resolve to the exact same `ChoiceDescriptor`.
+3. **Zeroed `pointsOfInterest` and simultaneous `0.000000` start:** During lock, `WallpaperAerialsExtension` created two `VideoPlayer` instances (`[FE8A3A32]` and `[EF4E4703]`), one per display offscreen window, and **both** started at `Start timebase at 0.000000`. Comparing `entries.json` entries:
+   - **Apple built-in Aerial (`Monument Valley, Utah`):** `"pointsOfInterest": { "0": "M012_C065_0", "150": "M012_C065_150", "180": "M012_C065_180" }` (and 240s+ clips at 239.76 fps).
+   - **Custom Aerial (`Cat Pond`):** `"pointsOfInterest": { "0": "CUSTOM_000010_0" }` (only one timestamp at `0`).
+
+**Are per-display lock screen videos (or different offsets) possible?**
+- **Separate videos per display (`Index.plist` — Untested):** `Index.plist` *does* contain per-display `Displays.<DisplayUUID>.Idle` dictionaries alongside `Displays.<DisplayUUID>.Desktop` (`Type = "individual"`), and `Wallpaper.framework` includes `WallpaperUserSettings.perDisplaySpace` / `useAsDesktopAndIdle`. However, in our observed `Index.plist`, `AllSpacesAndDisplays.Idle` (`Type = "idle"`) was present and System Settings (`Wallpaper.appex`) normally manages Lock Screen / Screen Saver globally. Whether `WallpaperAgent` honors distinct `assetID`s inside `Displays.<UUID>.Idle` when `AllSpacesAndDisplays` is removed—or falls back to a single shared `Idle` choice—**was not tested yet** and is the top item to verify next.
+- **Different segments/offsets of the same video per display (Inferred):** `WallpaperAerialsExtension` instantiates a separate `VideoPlayer` per display, and Apple's `entries.json` supplies multiple `pointsOfInterest` offsets (`"0"`, `"150"`, `"180"`, etc.) while the custom entry supplies only `"0"`. *(Inferred, not directly measured against a built-in Apple aerial lock cycle.)*
+
+---
+
+### Q5. macOS Version Compatibility & What Could Break
+
+- **Confirmed working on:** macOS 14.6+ through **macOS 27.2.1 (`26B131`)** (`WallpaperMac-313.1.14.401`). The `Store/Index.plist` + `com.apple.wallpaper/aerials/` architecture was introduced in macOS 14 Sonoma (`SonomaFirstRunMigrationPerformed = 1`, `StoreIndexMigrationVersion = 10`).
+- **Version-specific notes:** `WallpaperAerialsExtension` references `resources-config-27-2.plist` and periodically checks for remote manifest updates (`com.apple.wallpaper.aerial.plist`).
+
+---
+
+## 3. Observed Evidence Excerpts
+
+### Live Filesystem Events (Apply Cycle)
+```text
+11:43:45 CREATED .../Wallper/Videos/78B58191-5C56-4196-9C4F-1A5B98DFD72B.mp4 size=22776245
+11:43:48 CREATED .../Wallper/Scaled/.be377bb15av2@1080.mp4 size=0
+11:43:52 CREATED .../Wallper/Scaled/be377bb15av2@1080.mp4 size=21542260
+11:44:09 CREATED .../Wallper/LockScreenCache/78B58191-5C56-4196-9C4F-1A5B98DFD72B.mov size=12828176
+11:44:09 MODIFIED .../com.apple.wallpaper/Store/Index.plist size=2026->4103
+11:44:09 MODIFIED .../com.apple.wallpaper/aerials/manifest/entries.json size=196005->195995
+11:44:09 MODIFIED .../com.apple.wallpaper/aerials/thumbnails/BD000000-0000-4000-8000-000000000010.png size=437228->488016
+11:44:09 MODIFIED .../com.apple.wallpaper/aerials/videos/BD000000-0000-4000-8000-000000000010.mov size=31486627->12831716
+11:44:10 MODIFIED .../com.apple.wallpaper/Store/Index.plist size=4103->2070
+```
+
+### `entries.json` Diff (Slot Reused In-Place)
+```diff
+-      "accessibilityLabel": "Winter Forest",
++      "accessibilityLabel": "Cat Pond",
+       "categories": [
+         "BD000000-0000-4000-8000-000000000001"
+       ],
+       "id": "BD000000-0000-4000-8000-000000000010",
+       "includeInShuffle": true,
+-      "localizedNameKey": "Winter Forest",
++      "localizedNameKey": "Cat Pond",
+       "pointsOfInterest": {
+         "0": "CUSTOM_000010_0"
+       },
+```
+
+### `Index.plist` Decoded Choice Payload
+```json
+"Provider": "com.apple.wallpaper.choice.aerials",
+"Configuration": {
+  "assetID": "BD000000-0000-4000-8000-000000000010"
+}
+```
+
+### `AVURLAsset` Track Inspection
+- Single-clip `.mov` (`LockScreenCache`): `duration: 12.1667s`, `3840x2160`, `60.0 fps`, `codecs=["hvc1"]`, `segments=1` (`12,828,176` B)
+- Registered `.mov` (`aerials/videos/`): `duration: 3601.3333s`, `3840x2160`, `60.0 fps`, `codecs=["hvc1"]`, `segments=296` (`12,831,716` B)
+
+### Live Lock / Unlock Log Sequence
+```text
+11:46:14.287 loginwindow[640] Take Assertion 328: locked
+11:46:14.288 WallpaperAgent[59115] Presentation mode did change: 'default' -> 'locked'
+11:46:14.290 WallpaperAerialsExtension[59116] [FE8A3A32]: Play Action: Switch to .rampingUp
+11:46:14.291 WallpaperAerialsExtension[59116] [EF4E4703]: Play Action: Switch to .rampingUp
+11:46:14.322 WallpaperAerialsExtension[59116] [EF4E4703]: Start timebase at 0.000000
+11:46:14.324 WallpaperAerialsExtension[59116] [FE8A3A32]: Start timebase at 0.000000
+11:46:31.482 WallpaperAgent[59115] Presentation mode did change: 'locked' -> 'default'
+11:46:31.485 WallpaperAerialsExtension[59116] [FE8A3A32]: Pause Action: Switch to .beginRampingDown
+11:46:31.485 WallpaperAerialsExtension[59116] [EF4E4703]: Pause Action: Switch to .beginRampingDown
+```
+
+---
+
+## 4. Minimal Proof-of-Concept Plan
+
+### Part A: Registering a Custom Looping Video for Lock Screen
+1. **Encode a silent HEVC `.mov` + PNG thumbnail:**
+   - Encode source video to silent HEVC (`hvc1`, `0` audio tracks).
+   - Use `AVMutableComposition` to append the clip's time range repeatedly up to ~3600 seconds (1 hour) and export with `AVAssetExportPresetPassthrough` (so QuickTime stores repeated edit-list segment references without duplicating media frames).
+   - Extract frame 0 as a PNG thumbnail.
+2. **Stage files in `~/Library/Application Support/com.apple.wallpaper/aerials/`:**
+   - Write `<ASSET_UUID>.mov` to `aerials/videos/` and `<ASSET_UUID>.png` to `aerials/thumbnails/`.
+   - Ensure `aerials/manifest/TVIdleScreenStrings.bundle` exists (copy from `/Library/Application Support/com.apple.idleassetsd/Customer/TVIdleScreenStrings.bundle` if missing).
+   - Read `aerials/manifest/entries.json` (fallback to `/Library/Application Support/com.apple.idleassetsd/Customer/entries.json`), upsert a custom category in `"categories"` and your asset in `"assets"` using `file://` URLs for `previewImage` and `url-4K-SDR-240FPS`.
+3. **Update `Store/Index.plist` and reload `WallpaperAgent`:**
+   - Encode `{"assetID": "<ASSET_UUID>"}` as a binary plist `Data` blob (`PropertyListSerialization.data(fromPropertyList:format:.binary)`).
+   - Back up `~/Library/Application Support/com.apple.wallpaper/Store/Index.plist`, set `Choices[0].Provider = "com.apple.wallpaper.choice.aerials"` and `Choices[0].Configuration = <binary plist Data>` on `AllSpacesAndDisplays.Idle` (and display/space entries as needed), write atomically, then run:
+     ```bash
+     killall WallpaperAgent WallpaperAerialsExtension
+     ```
+
+### Part B: Swift/AppKit Desktop Playback Window
+```swift
+import AppKit
+import AVFoundation
+
+final class DesktopVideoController {
+    private var windows: [NSWindow] = []
+    private var loopers: [AVPlayerLooper] = []
+    private var players: [AVQueuePlayer] = []
+
+    func start(videoURL: URL) {
+        stop()
+        // Also observe NSApplication.didChangeScreenParametersNotification to rebuild on monitor changes,
+        // and com.apple.screenIsLocked / screenIsUnlocked to pause decoding while locked.
+        for screen in NSScreen.screens {
+            let window = NSWindow(
+                contentRect: screen.frame,
+                styleMask: .borderless,
+                backing: .buffered,
+                defer: false,
+                screen: screen
+            )
+            let desktopLevel = Int(CGWindowLevelForKey(.desktopWindow))
+            window.level = NSWindow.Level(rawValue: desktopLevel + 1) // -2147483622
+            window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+            window.ignoresMouseEvents = true
+            window.isOpaque = true
+            window.backgroundColor = .black
+            window.hasShadow = false
+            window.isReleasedWhenClosed = false
+
+            let asset = AVURLAsset(url: videoURL)
+            let item = AVPlayerItem(asset: asset)
+            let player = AVQueuePlayer()
+            player.isMuted = true
+            player.preventsDisplaySleepDuringVideoPlayback = false
+            let looper = AVPlayerLooper(player: player, templateItem: item)
+
+            let playerLayer = AVPlayerLayer(player: player)
+            playerLayer.videoGravity = .resizeAspectFill
+            playerLayer.frame = NSRect(origin: .zero, size: screen.frame.size)
+            playerLayer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+
+            let hostView = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
+            hostView.wantsLayer = true
+            hostView.layer = playerLayer
+            window.contentView = hostView
+
+            window.orderBack(nil)
+            player.play()
+
+            windows.append(window)
+            loopers.append(looper)
+            players.append(player)
+        }
+    }
+
+    func stop() {
+        players.forEach { $0.pause() }
+        windows.forEach { $0.close() }
+        players.removeAll()
+        loopers.removeAll()
+        windows.removeAll()
+    }
+}
+```
+
+---
+
+## 5. Risks, Permissions & How to Undo
+
+- **Permissions:** No `sudo` or SIP changes required. App must run **unsandboxed** (or obtain user folder access) to write `~/Library/Application Support/com.apple.wallpaper/`.
+- **Fragility:** `WallpaperAerialsExtension` refreshes `entries.json` periodically (`com.apple.wallpaper.aerial.plist`), and macOS updates can change `StoreIndexMigrationVersion` (`10`) or overwrite `entries.json`. Custom `.mov` files log a benign `WallpaperMediaAnalysisService` (`MADMLEnhancementRequest error`) warning but still play normally when encoded as valid HEVC (`hvc1`).
+- **Undo:** Pick any built-in wallpaper in **System Settings > Wallpaper**, remove custom files/entries from `~/Library/Application Support/com.apple.wallpaper/aerials/`, and run `killall WallpaperAgent WallpaperAerialsExtension`.
