@@ -7,6 +7,8 @@ Each item links to its GitHub issue.
 
 ## 0. Shared foundations (build once, used by many features)
 
+> F1 is implemented by [Pulse](https://github.com/cubewin07/pulse) (private repo); this app only needs a subscriber. Where F1 details below differ from the Pulse spec, the spec wins.
+
 | ID | Foundation | Used by |
 |---|---|---|
 | [F1](https://github.com/cubewin07/macos-video-wallpaper/issues/1) | **Event bus:** local Unix socket receiving newline-delimited JSON events (`build.fail`, `agent.waiting`, `git.commit`, `user.idle` …). Same schema as [anime-stage#2](https://github.com/cubewin07/anime-stage/issues/2) so one emitter feeds both apps. | Dev weather, edge glow, widgets, desktop pet, interactive, recap |
@@ -58,6 +60,17 @@ Not always on as the wallpaper. The wallpaper stays free for other scenes.
 
 ---
 
+## Later: Ambience, wellbeing & history
+
+Added 2026-12-03. Not scheduled (`phase:later`).
+
+- **[#21](https://github.com/cubewin07/macos-video-wallpaper/issues/21) Audio-reactive desktop.** Brightness and a minimal spectrum bar follow system audio. Needs F3.
+- **[#22](https://github.com/cubewin07/macos-video-wallpaper/issues/22) Break nudges.** An ambient cue (lantern, bird, soft green edge glow) after sitting too long. Needs presence events and #15.
+- **[#23](https://github.com/cubewin07/macos-video-wallpaper/issues/23) Dev soundscape.** Ambient audio layers that follow dev events. Needs Pulse.
+- **[#24](https://github.com/cubewin07/macos-video-wallpaper/issues/24) Day timelapse.** A 60-second video of the day with a commit / focus timeline. Off by default; privacy controls come first. Uses #9 and Pulse history; plays in #20.
+
+---
+
 ## Suggested order
 
 1. F2 + F5 + #6 (cheap, makes everything else safe to run all day)
@@ -67,3 +80,4 @@ Not always on as the wallpaper. The wallpaper stays free for other scenes.
 5. #8, #7, #12, #13
 6. #17, desktop pet (anime-stage#3)
 7. #18, #19, #20
+8. #21, #22, #23, #24 (unscheduled)
