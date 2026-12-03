@@ -386,6 +386,31 @@ final class GalleryStore {
     /// The share of the current step done, when known (converting); nil shows a spinner.
     private(set) var progressFraction: Double?
 
+    /// Where setting a lock screen is, for the step tracker and the card's ring.
+    struct StepProgress: Equatable {
+        /// The gallery item being set.
+        let itemID: String
+        /// 1-based.
+        let step: Int
+        let total: Int
+        let title: String
+        let done: Double?
+
+        /// Short names under the tracker's dots.
+        var names: [String] {
+            switch total {
+            case 5: ["Check", "Convert", "Loop", "Add", "Set"]
+            case 3: ["Check", "Add", "Set"]
+            default: ["Check", "Set"]
+            }
+        }
+    }
+
+    private(set) var steps: StepProgress?
+    /// The item whose lock screen was just set, shown with a check for a moment.
+    private(set) var finishedItemID: String?
+    @ObservationIgnored private var stepsItemID: String?
+
     /// Shows "Step 2 of 5 · …" while a change runs. Late reports after it ended are ignored.
     private var stepReporter: @Sendable (_ step: Int, _ total: Int, _ text: String, _ done: Double?) -> Void {
         { [weak self] step, total, text, done in
@@ -393,7 +418,18 @@ final class GalleryStore {
                 guard let self, self.progress != nil else { return }
                 self.progress = "Step \(step) of \(total) · \(text)"
                 self.progressFraction = done
+                if let item = self.stepsItemID {
+                    self.steps = StepProgress(itemID: item, step: step, total: total, title: text, done: done)
+                }
             }
+        }
+    }
+
+    private func showFinished(_ itemID: String) {
+        finishedItemID = itemID
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2.5))
+            if self?.finishedItemID == itemID { self?.finishedItemID = nil }
         }
     }
 
@@ -419,6 +455,8 @@ final class GalleryStore {
         let monitors = displays.filter { ids.contains($0.id) }.map { "monitor \($0.number)" }
         let places = ListFormatter.localizedString(byJoining: monitors)
         selectedID = item.id
+        stepsItemID = item.id
+        finishedItemID = nil
         let report = stepReporter
         change("Starting…", subject: base, {
             let ready = try path.flatMap { try Self.readyLockVideo($0) }
@@ -454,6 +492,7 @@ final class GalleryStore {
                 }
             }
             NSLog("lock screen of %@ set to %@", ListFormatter.localizedString(byJoining: monitors), base)
+            self?.showFinished(item.id)
             self?.removeUnusedLockVideos()
         }
     }
@@ -567,6 +606,8 @@ final class GalleryStore {
             }.value
             progress = nil
             progressFraction = nil
+            steps = nil
+            stepsItemID = nil
             defer { model.isChangingLockScreen = false }
             switch result {
             case .success(let value):
