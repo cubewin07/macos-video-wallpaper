@@ -301,6 +301,12 @@ private struct VideoCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 preview
                     .aspectRatio(16 / 9, contentMode: .fit)
+                    .overlay {
+                        let isSetting = store.steps?.itemID == item.id
+                        if isSetting || store.finishedItemID == item.id {
+                            CardProgressOverlay(steps: isSetting ? store.steps : nil, finished: !isSetting)
+                        }
+                    }
                     .clipShape(RoundedRectangle(cornerRadius: 9))
                     .overlay(alignment: .topTrailing) {
                         if let id = item.lockID { LockBadge(store: store, id: id) }
@@ -501,7 +507,10 @@ private struct ActionBar: View {
     }
 
     @ViewBuilder private var status: some View {
-        if store.progress != nil {
+        if let steps = store.steps {
+            StepTracker(steps: steps)
+                .font(.callout)
+        } else if store.progress != nil {
             ProgressLine(store: store)
                 .font(.callout)
                 .foregroundStyle(.secondary)

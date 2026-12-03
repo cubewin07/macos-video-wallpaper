@@ -258,7 +258,11 @@ private struct LockScreenStatus: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ProgressLine(store: store)
+            if let steps = store.steps {
+                StepTracker(steps: steps, compact: true)
+            } else {
+                ProgressLine(store: store)
+            }
             if store.isCatalogUnreadable {
                 Text("Open Wallpaper Settings once so macOS creates its video list.")
                     .foregroundStyle(.secondary)
