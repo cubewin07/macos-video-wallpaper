@@ -501,13 +501,10 @@ private struct ActionBar: View {
     }
 
     @ViewBuilder private var status: some View {
-        if let progress = store.progress {
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.small)
-                Text(progress).lineLimit(1).truncationMode(.middle)
-            }
-            .font(.callout)
-            .foregroundStyle(.secondary)
+        if store.progress != nil {
+            ProgressLine(store: store)
+                .font(.callout)
+                .foregroundStyle(.secondary)
         } else if let item = store.selected {
             if let places = item.lockID.flatMap(store.lockPlaces), !store.isMissing(item) {
                 Text((item.displays.isEmpty ? "" : "On your desktop · ") + "Lock screen on \(places)")
@@ -618,5 +615,28 @@ private struct SettingsPopover: View {
         .font(.callout)
         .padding(16)
         .frame(width: 320, alignment: .leading)
+    }
+}
+
+/// The running change: its step in words, and a bar while the share done is known.
+struct ProgressLine: View {
+    let store: GalleryStore
+
+    var body: some View {
+        if let progress = store.progress {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    if store.progressFraction == nil { ProgressView().controlSize(.small) }
+                    Text(progress).lineLimit(1).truncationMode(.middle)
+                    if let done = store.progressFraction {
+                        Text("\(Int(done * 100))%").monospacedDigit()
+                    }
+                }
+                if let done = store.progressFraction {
+                    ProgressView(value: done).progressViewStyle(.linear).frame(maxWidth: 260)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
     }
 }

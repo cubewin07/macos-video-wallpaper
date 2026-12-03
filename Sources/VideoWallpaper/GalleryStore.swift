@@ -383,6 +383,27 @@ final class GalleryStore {
         }
     }
 
+    /// The share of the current step done, when known (converting); nil shows a spinner.
+    private(set) var progressFraction: Double?
+
+    /// Shows "Step 2 of 5 · …" while a change runs. Late reports after it ended are ignored.
+    private var stepReporter: @Sendable (_ step: Int, _ total: Int, _ text: String, _ done: Double?) -> Void {
+        { [weak self] step, total, text, done in
+            Task { @MainActor in
+                guard let self, self.progress != nil else { return }
+                self.progress = "Step \(step) of \(total) · \(text)"
+                self.progressFraction = done
+            }
+        }
+    }
+
+    /// A scene's own lock screen version, which needs no conversion.
+    nonisolated private static func readyLockVideo(_ path: String) throws -> URL? {
+        let source = URL(fileURLWithPath: path)
+        guard WallpaperScene.isBundle(source), let ready = try WallpaperScene.load(from: source).lockScreenVideo else { return nil }
+        return WallpaperScene.resolve(ready, in: source)
+    }
+
     /// Whether the lock screen can be chosen from the app now.
     func canChooseLockScreen(_ item: GalleryItem) -> Bool {
         progress == nil && !isCatalogUnreadable && lockChoices != nil && !isMissing(item)
@@ -396,12 +417,33 @@ final class GalleryStore {
         let library = model.library, spaces = spacesByDisplay
         let path = item.path, existing = item.lockID, base = item.name
         let monitors = displays.filter { ids.contains($0.id) }.map { "monitor \($0.number)" }
-        change(existing == nil ? "Converting \(base) for the lock screen…" : "Setting the lock screen…", subject: base, {
+        let places = ListFormatter.localizedString(byJoining: monitors)
+        selectedID = item.id
+        let report = stepReporter
+        change("Starting…", subject: base, {
+            let ready = try path.flatMap { try Self.readyLockVideo($0) }
+            // Checking, then converting, looping and adding (or only adding for a scene), then setting.
+            let total = existing != nil ? 2 : ready != nil ? 3 : 5
+            report(1, total, "Checking the wallpaper settings", nil)
             // Refuse before a long conversion rather than after it.
             try library.checkLockScreenChoice()
             var id = existing
-            if id == nil, let path { id = try Self.convert(path, name: base, in: library) }
+            if id == nil, let path {
+                let name = try Self.unusedLockName(base, in: library)
+                id = try ready.map { ready in
+                    try library.addPrepared(ready, name: name) { _ in
+                        report(2, total, "Adding \(base) to macOS's wallpaper list", nil)
+                    }.video.id
+                } ?? library.add(WallpaperScene.Playback.of(URL(fileURLWithPath: path)).video, name: name) { stage in
+                    switch stage {
+                    case .converting(let done): report(2, total, "Converting \(base) for the lock screen", done)
+                    case .looping: report(3, total, "Making it loop for an hour", nil)
+                    case .adding: report(4, total, "Adding it to macOS's wallpaper list", nil)
+                    }
+                }.video.id
+            }
             guard let id else { throw ToolError("nothing to show") }
+            report(total, total, "Setting it on \(places) and restarting the wallpaper service", nil)
             try library.chooseLockScreen(id, displays: ids, spacesByDisplay: spaces)
             return id
         }) { [weak self] id in
@@ -414,17 +456,6 @@ final class GalleryStore {
             NSLog("lock screen of %@ set to %@", ListFormatter.localizedString(byJoining: monitors), base)
             self?.removeUnusedLockVideos()
         }
-    }
-
-    /// Converts a file (or a scene's own lock screen video) and adds it to the catalog.
-    nonisolated private static func convert(_ path: String, name base: String, in library: Library) throws -> String {
-        let name = try unusedLockName(base, in: library)
-        // A scene's shipped lock screen video needs no conversion; otherwise convert what it plays.
-        let source = URL(fileURLWithPath: path)
-        if WallpaperScene.isBundle(source), let ready = try WallpaperScene.load(from: source).lockScreenVideo {
-            return try library.addPrepared(WallpaperScene.resolve(ready, in: source), name: name).video.id
-        }
-        return try library.add(WallpaperScene.Playback.of(source).video, name: name).video.id
     }
 
     /// Deletes converted copies that no lock screen uses, so the wallpaper folder holds only what
@@ -535,6 +566,7 @@ final class GalleryStore {
                 do { return .success(try await work()) } catch { return .failure(error) }
             }.value
             progress = nil
+            progressFraction = nil
             defer { model.isChangingLockScreen = false }
             switch result {
             case .success(let value):
