@@ -1,0 +1,70 @@
+# Scene Format (version 1)
+
+A scene is a folder named `<Name>.wallpaperscene` holding `scene.json` and, usually, its media. The app declares the extension as a package type, so Finder shows the folder as one file. Issue [#4](https://github.com/cubewin07/macos-video-wallpaper/issues/4); code in `Sources/WallpaperCore/WallpaperScene.swift` and `SceneMedia.swift`.
+
+```text
+Rain.wallpaperscene/
+├── scene.json
+├── day.mov
+├── night.mov
+└── lock.mov        # optional, lock screen–ready
+```
+
+## `scene.json`
+
+```json
+{
+  "format": 1,
+  "id": "36D8378B-69B9-4000-9786-CBF7C61DD04B",
+  "name": "Rain",
+  "tags": ["calm", "night"],
+  "variants": [
+    { "kind": "any", "video": "day.mov", "loop": { "start": 2, "end": 30 }, "focus": { "x": 0.3, "y": 0.5 } },
+    { "kind": "night", "video": "night.mov" }
+  ],
+  "lockScreenVideo": "lock.mov",
+  "effects": { },
+  "widgetTheme": { }
+}
+```
+
+| Key | Required | Meaning |
+|---|---|---|
+| `format` | yes | Schema version. A file newer than the reader's version is refused with a reason, not half read. |
+| `id` | yes | Stays the same when the scene is renamed, moved or shared. `vwall` writes a UUID. |
+| `name` | yes | Shown to the user. |
+| `tags` | no | Free words for finding and mixing scenes. |
+| `variants` | yes, 1+ | The videos. See below. |
+| `lockScreenVideo` | no | A `.mov` already in the lock screen format (silent HEVC, padded to about an hour), so "Add to Lock Screen" starts from it. |
+| `effects` | no | Dev weather mapping for [#14](https://github.com/cubewin07/macos-video-wallpaper/issues/14). Not read yet; any JSON is kept as written. |
+| `widgetTheme` | no | Widget theme for [#16](https://github.com/cubewin07/macos-video-wallpaper/issues/16). Not read yet; any JSON is kept as written. |
+
+### Variants
+
+| Key | Required | Meaning |
+|---|---|---|
+| `kind` | yes | `any`, `dawn`, `day`, `dusk`, `night` or `rain`. Another word is a warning, so a newer kind does not break an older reader. Two variants may not share a kind. |
+| `video` | yes | Relative to the scene folder, or an absolute path to a file kept elsewhere. An absolute path works on this Mac only; a relative one may not leave the folder (`..`). |
+| `loop` | no | `start` and `end` in seconds: the part that loops. The whole video when absent. At least half a second, and inside the video. |
+| `focus` | no | The point to keep in view when a monitor's shape crops the picture: `x` and `y` from 0 (left, top) to 1 (right, bottom). The centre when absent. Applies to one monitor and to a span across monitors. |
+
+Which variant plays when is the scene clock's job ([#10](https://github.com/cubewin07/macos-video-wallpaper/issues/10)). Until then the `any` variant plays, or the first one.
+
+## Checks
+
+- **Manifest** (`validate`): empty id or name, no variants, duplicate kinds, unknown kinds (warning), bad loop or focus values, files missing or outside the folder, absolute paths (warning: not shareable).
+- **Media** (`SceneMedia.check`): each variant must be a video macOS can play, with the loop inside its length; a `lockScreenVideo` is checked for HEVC, no sound and about an hour (warnings).
+
+Errors stop a scene from being made or added; warnings do not.
+
+## Making scenes
+
+```bash
+vwall scene new <video> [--name <name>] [--out <folder>] [--copy]
+                [--loop <start>-<end>] [--focus <x>,<y>] [--tag <tag>]…
+vwall scene check <folder.wallpaperscene>
+```
+
+`scene new` makes a one-variant scene next to the video (or in `--out`). Without `--copy` it points at the video where it is, like the app's own videos; with `--copy` the video goes inside the folder (on APFS the copy shares the original's blocks) so the scene can be shared. It refuses, leaving nothing behind, if any check fails. `scene check` prints every problem and exits 1 on errors.
+
+In the app, "Add Videos…" also takes scene folders. Scenes are not made in the app yet; the studio ([#9](https://github.com/cubewin07/macos-video-wallpaper/issues/9)) will do that.
