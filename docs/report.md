@@ -433,3 +433,8 @@ Converted copies follow use: after a change, at launch, and when the gallery win
 - **Observed (copy of the real store and catalog, `VWALL_ROOT`):** setting Cat Pond on monitor 1 changed exactly its general entry and its two Spaces' entries and defaults (plus `SystemDefault`); monitor 2, the `Idle` entries and the stale entries of a disconnected monitor were unchanged, and the file stayed a binary plist. Afterwards the old monitor 1 copy was no longer named anywhere.
 - **Observed (user, real store, two monitors):** after choosing a video for a monitor from the app, its lock screen showed it.
 - **Not tested yet:** the agent keeping the edit after restart and over a logout, a Space that has never been saved, and "Displays have separate Spaces" turned off.
+
+**Progress (same day).** Setting a lock screen now shows its steps: checking, converting (with the share done, from ffmpeg `-progress` against the length from `ffprobe`), looping, adding, setting. `vwall add` prints the same stages.
+
+- **Observed (`vwall add` on a copy of the catalog, Cat Pond, 14 s):** converting 29%, 62%, 94%, then looping and adding.
+- **Not checked:** the app's progress line and bar by eye.
