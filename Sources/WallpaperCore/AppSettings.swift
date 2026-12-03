@@ -1,0 +1,61 @@
+import Foundation
+
+/// The user's videos and where each one is used. Monitors are identified by their display
+/// UUID, so a choice is kept while a monitor is unplugged.
+public struct AppSettings: Codable, Equatable, Sendable {
+    /// Display UUID to the video file playing on that desktop.
+    public var videos: [String: String]
+    /// Video files shown in the gallery, in the order they were added.
+    public var library: [String]
+    /// Video file to the lock screen catalog ID made from it.
+    public var lockScreen: [String: String]
+    /// Shows the app in the Dock and the app switcher, not only in the menu bar.
+    public var showsInDock: Bool
+
+    public init(videos: [String: String] = [:], library: [String] = [], lockScreen: [String: String] = [:],
+                showsInDock: Bool = false) {
+        self.videos = videos
+        self.library = library
+        self.lockScreen = lockScreen
+        self.showsInDock = showsInDock
+    }
+
+    /// Keys added in later versions may be missing.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        videos = try values.decodeIfPresent([String: String].self, forKey: .videos) ?? [:]
+        library = try values.decodeIfPresent([String].self, forKey: .library) ?? []
+        lockScreen = try values.decodeIfPresent([String: String].self, forKey: .lockScreen) ?? [:]
+        showsInDock = try values.decodeIfPresent(Bool.self, forKey: .showsInDock) ?? false
+    }
+
+    public mutating func addToLibrary(_ path: String) {
+        if !library.contains(path) { library.append(path) }
+    }
+
+    /// Also takes the file off every desktop. The file itself and any lock screen copy are not touched.
+    public mutating func forget(_ path: String) {
+        library.removeAll { $0 == path }
+        videos = videos.filter { $0.value != path }
+        lockScreen[path] = nil
+    }
+
+    public static func file(in support: URL) -> URL { support.appending(path: "settings.json") }
+
+    /// A missing file gives empty settings. An unreadable one is moved aside, not overwritten.
+    public static func load(from file: URL) -> AppSettings {
+        guard let data = try? Data(contentsOf: file) else { return AppSettings() }
+        if let settings = try? JSONDecoder().decode(AppSettings.self, from: data) { return settings }
+        let aside = file.appendingPathExtension("bad")
+        try? FileManager.default.removeItem(at: aside)
+        try? FileManager.default.moveItem(at: file, to: aside)
+        return AppSettings()
+    }
+
+    public func save(to file: URL) throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        try encoder.encode(self).write(to: file, options: .atomic)
+    }
+}

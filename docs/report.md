@@ -330,14 +330,28 @@ Two independent paths, so two monitors can show four different videos:
 - **Observed (user):** with the desktop player running a test pattern (one video), the desktop showed the pattern and the lock screen showed only the wallpaper video.
 - **Not tested:** the same with a different desktop video on each monitor.
 - Settings previews the lock screen video, not what the desktop player shows.
-- Conversion uses `ffmpeg` (`Sources/vwall/Encode.swift`), the encoder the working format was verified with. This is a temporary exception to the public-API-only rule.
+- Conversion uses `ffmpeg` (`Sources/WallpaperCore/Encode.swift`), the encoder the working format was verified with. This is a temporary exception to the public-API-only rule.
 
-```bash
-swift build
-.build/debug/vwall add <video> [--name <name>]
-.build/debug/vwall list
-.build/debug/vwall remove <name or id>
-.build/debug/DesktopPlayer <video> [--seconds N]   # one video on all monitors for now
-```
+Usage is in the [README](../README.md).
 
 Build order: (1) one desktop video per monitor, remembered; (2) re-add missing videos at launch, which needs `vwall` to keep its own copy of each converted file; (3) menu bar app that starts at login; (4) battery and heat handling, then the feature roadmap.
+
+### Status of steps 1 to 3 (2026-12-03, macOS 27.2 `26B118`, two monitors)
+
+- **Observed:** two different test videos looped on the two monitors at window layer `-2147483622`; choices were saved by display UUID.
+- **Observed (copy of the catalog, `VWALL_ROOT`):** add, remove and restore after the entry and video file were lost.
+- **Observed:** the packaged app launched, and its video gallery window rendered with both monitors and sample videos, in light and dark.
+- **Observed (copy of the catalog, gallery actions called from code):** set and cleared a monitor, added a lock screen video whose name was already taken (listed as "dusk 2"), and removed it after confirming.
+- **Not tested:** the real catalog and lock screen with this code, choosing files and pressing buttons by clicking, Start at login, restart, monitor reconnect, and a real catalog refresh.
+
+### Lock screen status in the app (2026-12-04, read only)
+
+`LockScreenChoices` reads each connected monitor's desktop choice on every saved Space from `Index.plist` and never writes it. Monitors are numbered left to right. A gallery card carries a lock badge with the numbers of the monitors using it (filled: every Space; outlined: some). The menu bar popover lists each monitor's choice. The app refreshes when its window becomes active.
+
+- **Observed:** on two monitors and three saved Spaces it read the same aerial as `Index.plist` for each; unit tests cover differing Spaces and fallbacks.
+- **Observed bug, fixed:** with separate Spaces per monitor, each Space belongs to one monitor. Applying every saved Space to every monitor put a badge on the wrong monitor. The Space-to-monitor list now comes from `com.apple.spaces` (`SpacesDisplayConfiguration`, read only).
+- **Inferred:** a listed Space with no saved entry for its monitor shows that monitor's general choice.
+- **Not tested:** "Displays have separate Spaces" turned off.
+- **Observed by the user:** the card badges showed in the gallery (that is how the bug above was found).
+- **Not tested:** the badges by eye after that fix, the menu bar lines, and an `AllSpacesAndDisplays` desktop entry ("Show on all Spaces").
+- **Where it was observed:** on `feature/evening-lighting` plus these changes. As applied to `feature/basic-app`, only the build and unit tests were run.

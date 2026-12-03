@@ -1,6 +1,6 @@
 # macos-video-wallpaper
 
-Research notes and early tools for building a clean-room macOS utility/app that plays custom looping videos on **both the desktop and the lock screen**, using macOS's native Aerials pipeline for the lock screen and borderless desktop-level `AVPlayerLooper` windows for continuous desktop playback.
+A small clean-room macOS menu bar app that plays your own looping videos on **both the desktop and the lock screen**: the desktop through its own windows, the lock screen through macOS's native Aerials pipeline.
 
 ## Background
 
@@ -13,31 +13,66 @@ In short, macOS splits desktop and lock-screen video behavior:
 
 ## Usage
 
-Needs Swift 6 and `ffmpeg`.
+Needs Swift 6 and `ffmpeg` (`brew install ffmpeg`).
+
+```bash
+scripts/make-app.sh
+```
+
+```bash
+open "dist/Video Wallpaper.app"
+```
+
+To open it from Spotlight or Launchpad, copy it to Applications first:
+
+```bash
+ditto "dist/Video Wallpaper.app" "/Applications/Video Wallpaper.app"
+```
+
+The app lives in the menu bar. Click its icon for quick controls: change or pause the video on each monitor, pause everything, see lock screen videos, start at login, show in Dock, and open the data folder. Right-click it for Open Gallery and Quit.
+
+"Open Gallery…" opens the main window, which shows your monitors above your videos:
+
+- **My Videos:** add MP4 or MOV files. The app remembers where they are; it does not copy or delete them.
+- **Desktop:** select a monitor and a video, then "Set on …" (or double-click the video). It plays while the app runs.
+- **Lock screen:** "Add to Lock Screen" converts a copy, then select it under "My Videos" in System Settings > Wallpaper. macOS plays it, with or without the app.
+- **Settings (gear):** start at login. Move the app to its permanent folder (such as `/Applications`) before turning this on.
+
+Where files go:
+
+- Desktop videos play from where they are; the app only remembers the path in `~/Library/Application Support/macos-video-wallpaper/settings.json`.
+- A lock screen video is a converted copy in `~/Library/Application Support/com.apple.wallpaper/aerials/videos/`, plus a backup copy (used to restore it) in `~/Library/Application Support/macos-video-wallpaper/library/`. Removing it from the lock screen deletes both; your original file is never changed.
+
+Lock screen videos can also be managed from the command line:
 
 ```bash
 swift build
-.build/debug/vwall add <video> [--name <name>]   # then choose it under "My Videos" in System Settings > Wallpaper
+.build/debug/vwall add <video> [--name <name>]
 .build/debug/vwall list
 .build/debug/vwall remove <name or id>
-.build/debug/DesktopPlayer <video>               # plays on the desktop until Control-C
+.build/debug/vwall restore   # also done each time the app starts
 ```
 
-Tested only on macOS 27.2.1. `vwall` crops to 16:9, drops audio, and has not been tested with HDR.
+Tested only on macOS 27. Lock screen videos are cropped to 16:9, lose their audio and have not been tested with HDR.
 
 ## Repository Layout
 
 ```text
 .
-├── Sources/vwall/          # Register videos for the lock screen
-├── Sources/DesktopPlayer/  # Desktop video prototype
-├── scripts/                # Test helpers
+├── Sources/WallpaperCore/  # Lock screen catalog, conversion, saved settings
+├── Sources/VideoWallpaper/ # Menu bar app and desktop player
+├── Sources/vwall/          # Command line for lock screen videos
+├── Tests/                  # swift test (uses a throwaway catalog)
+├── packaging/              # Info.plist for the app bundle
+├── scripts/                # App build and test helpers
 └── docs/                   # Investigation, test results, design, roadmap
 ```
 
+Set `VWALL_ROOT` to a copy of the aerials folder to try the app or `vwall` without touching the real catalog or settings.
+
 ## Next Steps
 
-See section 7 of [`docs/report.md`](./docs/report.md).
+Battery- and heat-aware playback, then the [feature roadmap](./docs/feature-roadmap.md).
 
 ## Safety & Undo
 

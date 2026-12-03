@@ -6,7 +6,7 @@ Instructions for every agent working in this repository. Start by reading [`docs
 
 ## 1. Goal & Scope
 
-Build and test a **clean-room** macOS tool/app (Swift 6, AppKit + AVFoundation; `ffmpeg` is used for conversion for now) that plays custom looping videos continuously on the desktop and natively on the macOS lock screen.
+Build and test a **clean-room** macOS tool/app (Swift 6, AppKit + AVFoundation, SwiftUI for the main window; `ffmpeg` is used for conversion for now) that plays custom looping videos continuously on the desktop and natively on the macOS lock screen.
 
 - **Target OS:** macOS 14.6+ (investigation verified on macOS 27.2.1 / Build 26B131).
 - **Clean-room rule:** Never copy, decompile, or redistribute third-party app binaries, licensing code, or bundled assets. Use only macOS public APIs (`AppKit`, `AVFoundation`, `CoreGraphics`) and the observed user-space macOS `com.apple.wallpaper` data formats documented in [`docs/report.md`](./docs/report.md).
@@ -17,7 +17,7 @@ Build and test a **clean-room** macOS tool/app (Swift 6, AppKit + AVFoundation; 
 
 ```text
 Lock screen video                          Desktop video
-  vwall add                                  Player (app-owned)
+  vwall add or the app                       Player (the menu bar app)
   • ffmpeg: silent 4K HEVC Main 10 hvc1,     • One borderless NSWindow per NSScreen
     60 fps, full range, ~8 Mbps                at (kCGDesktopWindowLevel + 1)
   • Edit-list entry repeated to ~3600 s      • ignoresMouseEvents, canJoinAllSpaces
@@ -58,7 +58,7 @@ plutil -p ~/Library/Application\ Support/com.apple.wallpaper/Store/Index.plist
 killall WallpaperAgent WallpaperAerialsExtension
 ```
 
-### SwiftPM / Builds (when Swift code is added)
+### SwiftPM / Builds
 If SwiftPM hits disk I/O errors in-tree on this filesystem, pass an explicit scratch path in `/tmp`:
 ```bash
 swift build --scratch-path /tmp/macos-video-wallpaper-build
@@ -72,6 +72,6 @@ Do not claim a test or live lock-screen check passed unless you ran it and obser
 ## 5. Next Testing Priorities
 
 1. Restart and monitor reconnect: do registered videos and selections persist?
-2. Desktop player with a different video per monitor (once built): does the lock screen still show only the Settings choice? Confirmed with one video.
+2. Desktop player with a different video per monitor: does the lock screen still show only the Settings choice? Confirmed with one video.
 3. Real footage, including HDR and vertical video, through `vwall add`.
 4. Space switches and full screen with the desktop player; display sleep.
