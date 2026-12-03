@@ -336,7 +336,8 @@ private struct VideoCard: View {
                     Button("Set on \(display.name)") { store.setOnDesktop(item, display: display.id) }
                         .disabled(store.isMissing(item))
                 }
-                Button("Span Across All Monitors") { store.span(item) }
+                // While spanning, this swaps the video on the monitors already spanned.
+                Button(store.isSpanning ? "Span Instead" : "Span Across All Monitors") { store.span(item) }
                     .disabled(store.isMissing(item) || item.isPanorama || store.displays.count < 2)
             }
             if item.lockID != nil {

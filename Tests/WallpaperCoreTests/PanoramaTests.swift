@@ -82,6 +82,15 @@ struct PanoramaFitTests {
         settings.panoramaDisplays = nil
         #expect(settings.spannedDisplays(connected: ["A", "C"]) == ["A", "C"])
     }
+
+    @Test func forgettingThePanoramaForgetsItsMonitors() {
+        var settings = AppSettings(library: ["/v/wide.mov", "/v/b.mov"], panorama: "/v/wide.mov")
+        settings.panoramaDisplays = ["A", "B"]
+        settings.forget("/v/wide.mov")
+        #expect(settings.panorama == nil && settings.panoramaDisplays == nil)
+        settings.panorama = "/v/b.mov"
+        #expect(settings.spannedDisplays(connected: ["A", "B", "C"]) == ["A", "B", "C"])
+    }
 }
 
 struct FocusTests {
