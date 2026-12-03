@@ -8,6 +8,8 @@ let package = Package(
         .target(name: "WallpaperCore"),
         .executableTarget(name: "VideoWallpaper", dependencies: ["WallpaperCore"]),
         .executableTarget(name: "vwall", dependencies: ["WallpaperCore"]),
+        // Development tool for issue #3: plays one video through each render pipeline to compare cost.
+        .executableTarget(name: "render-bench", path: "Sources/RenderBench"),
         .testTarget(name: "WallpaperCoreTests", dependencies: ["WallpaperCore"]),
     ]
 )
