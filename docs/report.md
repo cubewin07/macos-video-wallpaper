@@ -387,3 +387,15 @@ The format is specified in [`docs/scene-format.md`](./scene-format.md). A deskto
 
 - **Observed:** `vwall scene new` on the 4480 x 1440 test video with `--loop 0.5-3 --focus 0.3,0.5` wrote a valid scene; on the 2560 x 1440 monitor its layer was placed at x = -64 (centred focus would be -960). A loop ending past a 3 s video was refused with the reason and left no folder. A `format: 2` file was refused. The gallery showed scene folders with thumbnails and the "On Left" line.
 - **Not checked:** that playback stays inside the loop range by eye, a scene added through the open panel in the packaged app, and scenes with several variants (only `any` plays until #10).
+
+### Lock screen status in the app (2026-12-04, read only)
+
+`LockScreenChoices` reads each connected monitor's desktop choice on every saved Space from `Index.plist` and never writes it. Monitors are numbered left to right. A gallery card carries a lock badge with the numbers of the monitors using it (filled: every Space; outlined: some). The menu bar popover lists each monitor's choice. The app refreshes when its window becomes active.
+
+- **Observed:** on two monitors and three saved Spaces it read the same aerial as `Index.plist` for each; unit tests cover differing Spaces and fallbacks.
+- **Observed bug, fixed:** with separate Spaces per monitor, each Space belongs to one monitor. Applying every saved Space to every monitor put a badge on the wrong monitor. The Space-to-monitor list now comes from `com.apple.spaces` (`SpacesDisplayConfiguration`, read only).
+- **Inferred:** a listed Space with no saved entry for its monitor shows that monitor's general choice.
+- **Not tested:** "Displays have separate Spaces" turned off.
+- **Observed by the user:** the card badges showed in the gallery (that is how the bug above was found).
+- **Not tested:** the badges by eye after that fix, the menu bar lines, and an `AllSpacesAndDisplays` desktop entry ("Show on all Spaces").
+- **Where it was observed:** on `feature/evening-lighting` plus these changes. As applied to `feature/basic-app`, only the build and unit tests were run.
