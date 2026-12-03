@@ -176,7 +176,9 @@ final class GalleryStore {
         // The video being converted must not disappear under the conversion.
         guard progress == nil else { return }
         guard let path = item.path else { return removeFromLockScreen(item) }
-        var detail = "The file itself is not deleted."
+        let isStudio = isStudioScene(item)
+        var detail = isStudio ? "The scene was made in the studio, so it is moved to the Trash."
+            : "The file itself is not deleted."
         if !item.displays.isEmpty {
             let names = displays.filter { item.displays.contains($0.id) }.map(\.name)
             detail += names.isEmpty ? " It also stops playing on a disconnected monitor."
@@ -185,10 +187,15 @@ final class GalleryStore {
         if item.lockID != nil { detail += " It is also removed from the lock screen videos." }
         confirm("Remove \"\(item.name)\" from My Videos?", detail) { [weak self] in
             guard let self else { return }
-            guard let lockID = item.lockID else { return save { $0.forget(path) } }
+            // Only the studio's own copy goes, and to the Trash, so it can be put back.
+            let forget = { [weak self] in
+                self?.save { $0.forget(path) }
+                if isStudio { try? FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil) }
+            }
+            guard let lockID = item.lockID else { return forget() }
             let library = model.library
             change("Removing \(item.name)…", subject: item.name, { try library.remove(lockID).video.id }) { _ in
-                self.save { $0.forget(path) }
+                forget()
             }
         }
     }
@@ -323,21 +330,13 @@ final class GalleryStore {
         let library = model.library
         let base = item.name
         change("Converting \(base) for the lock screen…", subject: base, {
-            // Two files can share a name; the catalog needs them apart.
-            let taken = Set(try library.videos().map(\.name))
-            var name = base
-            var number = 2
-            while taken.contains(name) {
-                name = "\(base) \(number)"
-                number += 1
-            }
-            // A scene's shipped lock screen video, else the video it plays.
+            let name = try Self.unusedLockName(base, in: library)
+            // A scene's shipped lock screen video needs no conversion; otherwise convert what it plays.
             let source = URL(fileURLWithPath: path)
-            var input = try WallpaperScene.Playback.of(source).video
             if WallpaperScene.isBundle(source), let ready = try WallpaperScene.load(from: source).lockScreenVideo {
-                input = WallpaperScene.resolve(ready, in: source)
+                return try library.addPrepared(WallpaperScene.resolve(ready, in: source), name: name).video.id
             }
-            return try library.add(input, name: name).video.id
+            return try library.add(WallpaperScene.Playback.of(source).video, name: name).video.id
         }) { [weak self] id in
             self?.save { settings in
                 settings.addToLibrary(path)
@@ -364,13 +363,63 @@ final class GalleryStore {
     }
 
     /// Converting takes a while, so catalog changes run off the main thread.
+    /// Two files can share a name; the catalog needs them apart.
+    nonisolated private static func unusedLockName(_ base: String, in library: Library) throws -> String {
+        let taken = Set(try library.videos().map(\.name))
+        var name = base
+        var number = 2
+        while taken.contains(name) {
+            name = "\(base) \(number)"
+            number += 1
+        }
+        return name
+    }
+
+    // MARK: - Studio
+
+    /// Scenes made in the studio live in the app's data folder.
+    var scenesFolder: URL { model.library.support.appending(path: "scenes") }
+
+    /// Whether removing the item should also move its scene folder to the Trash.
+    func isStudioScene(_ item: GalleryItem) -> Bool {
+        guard let path = item.path else { return false }
+        return path.hasPrefix(scenesFolder.path + "/")
+    }
+
+    /// Runs the studio pipeline, adds the scene to My Videos and, if a lock screen copy was
+    /// made and asked for, to the lock screen. `done` gets true on success.
+    func makeScene(from source: URL, options: Studio.Options, addsToLockScreen: Bool,
+                   done: @escaping @MainActor (Bool) -> Void) {
+        guard progress == nil else { return done(false) }
+        let folder = scenesFolder, library = model.library
+        change("Making \(options.name)…", subject: options.name, { [weak self] in
+            let bundle = try await Studio.make(source, in: folder, options: options) { line in
+                Task { @MainActor in self?.progress = line }
+            }
+            guard addsToLockScreen, options.makesLockScreenVideo else { return (bundle.path, String?.none) }
+            let name = try Self.unusedLockName(options.name, in: library)
+            let id = try library.addPrepared(bundle.appending(path: "lock.mov"), name: name).video.id
+            return (bundle.path, id)
+        }, then: { [weak self] (made: (path: String, lockID: String?)) in
+            self?.save { settings in
+                settings.addToLibrary(made.path)
+                if let id = made.lockID { settings.lockScreen[made.path] = id }
+            }
+            self?.selectedID = made.path
+            done(true)
+        }, failed: { done(false) })
+    }
+
     private func change<T: Sendable>(_ description: String, subject: String,
-                                     _ work: @escaping @Sendable () throws -> T,
-                                     then: @escaping @MainActor (T) -> Void) {
+                                     _ work: @escaping @Sendable () async throws -> T,
+                                     then: @escaping @MainActor (T) -> Void,
+                                     failed: @escaping @MainActor () -> Void = {}) {
         progress = description
         model.isChangingLockScreen = true
         Task {
-            let result = await Task.detached { Result { try work() } }.value
+            let result: Result<T, Error> = await Task.detached {
+                do { return .success(try await work()) } catch { return .failure(error) }
+            }.value
             progress = nil
             defer { model.isChangingLockScreen = false }
             switch result {
@@ -379,6 +428,7 @@ final class GalleryStore {
                 refresh()
             case .failure(let error):
                 refresh()
+                failed()
                 window?.makeKeyAndOrderFront(nil)
                 report("\(subject): \(error)")
             }
