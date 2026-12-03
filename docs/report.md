@@ -387,3 +387,12 @@ The format is specified in [`docs/scene-format.md`](./scene-format.md). A deskto
 
 - **Observed:** `vwall scene new` on the 4480 x 1440 test video with `--loop 0.5-3 --focus 0.3,0.5` wrote a valid scene; on the 2560 x 1440 monitor its layer was placed at x = -64 (centred focus would be -960). A loop ending past a 3 s video was refused with the reason and left no folder. A `format: 2` file was refused. The gallery showed scene folders with thumbnails and the "On Left" line.
 - **Not checked:** that playback stays inside the loop range by eye, a scene added through the open panel in the packaged app, and scenes with several variants (only `any` plays until #10).
+
+### Studio (issue #9, 2026-12-03)
+
+How the pipeline works is in [`docs/scene-format.md`](./scene-format.md#studio-issue-9).
+
+- **Seam check:** `vwall scene make` on the 48 s test clip (a 3 s test pattern repeated, with a frame counter) with `--trim 4-24 --crossfade 2` gave an 18 s loop of 540 frames. Its first frame shows pattern frame 0 (source 6.000 s) and its last frame 89 (source 5.967 s): neighbours in the source, so the loop continues without a jump. HEVC `hvc1`, 960 x 540 with `--height 540`, 30 fps.
+- **Lock copy:** the same run with `--lock` wrote a 3840 x 2160 60 fps HEVC `lock.mov` that `SceneMedia.check` accepted (padded to about an hour). The whole run took about 20 s on this Mac.
+- **In the app (test catalog):** "New Scene…" → Make Scene with the defaults made `scenes/long.wallpaperscene`, added and selected it. Through the store with a lock copy, the copy was registered in the catalog without converting again and the card read "Lock screen".
+- **Not checked:** the studio's preview by eye (video layers do not show in window snapshots), dragging the focus point and sliders by hand, the lock copy on the real lock screen, and clips with rotation or variable frame rate.
