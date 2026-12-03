@@ -1,15 +1,16 @@
 import Foundation
 
 /// The user's Aerials catalog. Only entries in our own category are ever changed or removed.
-struct Catalog {
-    static let category = "7E57CA7E-0000-4000-8000-000000000001"
+public struct Catalog: Sendable {
+    public static let category = "7E57CA7E-0000-4000-8000-000000000001"
     static let subcategory = "7E57CA7E-0000-4000-8000-000000000002"
-    static let title = "My Videos"
+    public static let title = "My Videos"
 
-    let root: URL
-    var manifest: URL { root.appending(path: "manifest/entries.json") }
-    func video(_ id: String) -> URL { root.appending(path: "videos/\(id).mov") }
-    func thumbnail(_ id: String) -> URL { root.appending(path: "thumbnails/\(id).png") }
+    public let root: URL
+    public init(root: URL) { self.root = root }
+    public var manifest: URL { root.appending(path: "manifest/entries.json") }
+    public func video(_ id: String) -> URL { root.appending(path: "videos/\(id).mov") }
+    public func thumbnail(_ id: String) -> URL { root.appending(path: "thumbnails/\(id).png") }
 
     func load() throws -> [String: Any] {
         let object = try JSONSerialization.jsonObject(with: Data(contentsOf: manifest))
@@ -19,7 +20,7 @@ struct Catalog {
         return json
     }
 
-    func ours() throws -> [(id: String, name: String)] {
+    public func ours() throws -> [(id: String, name: String)] {
         let assets = try load()["assets"] as! [[String: Any]]
         return assets.compactMap { asset in
             guard (asset["categories"] as? [String])?.contains(Self.category) == true,
@@ -28,7 +29,7 @@ struct Catalog {
         }
     }
 
-    func backUp(into directory: URL) throws -> URL {
+    public func backUp(into directory: URL) throws -> URL {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmmss-SSS"
         let folder = directory.appending(path: formatter.string(from: Date()))
@@ -61,7 +62,7 @@ struct Catalog {
         json["categories"] = categories
     }
 
-    func add(id: String, name: String) throws {
+    public func add(id: String, name: String) throws {
         var json = try load()
         var assets = json["assets"] as! [[String: Any]]
         let short = String(id.prefix(8))
@@ -77,7 +78,7 @@ struct Catalog {
         try save(json)
     }
 
-    func remove(id: String) throws {
+    public func remove(id: String) throws {
         var json = try load()
         var assets = json["assets"] as! [[String: Any]]
         assets.removeAll { $0["id"] as? String == id }

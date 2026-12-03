@@ -1,13 +1,14 @@
 import Foundation
 
-struct ToolError: Error, CustomStringConvertible {
-    let description: String
-    init(_ description: String) { self.description = description }
+public struct ToolError: LocalizedError, CustomStringConvertible {
+    public let description: String
+    public var errorDescription: String? { description }
+    public init(_ description: String) { self.description = description }
 }
 
 /// Pads a single-track .mov to about an hour by repeating its edit-list entry (frames are not copied).
 /// Expects ffmpeg's layout: `moov` after `mdat`, version 0 headers, one edit-list entry.
-enum Pad {
+public enum Pad {
     private typealias Atom = (kind: String, body: Data)
 
     private static func read32(_ data: Data, _ offset: Int) -> UInt32 {
@@ -50,7 +51,7 @@ enum Pad {
         return copy
     }
 
-    static func pad(_ input: URL, to output: URL, seconds: Double = 3600) throws {
+    public static func pad(_ input: URL, to output: URL, seconds: Double = 3600) throws {
         var top = try atoms(Data(contentsOf: input, options: .mappedIfSafe))
         guard let movieIndex = top.firstIndex(where: { $0.kind == "moov" }), movieIndex == top.count - 1 else {
             throw ToolError("expected moov at the end of the file")
