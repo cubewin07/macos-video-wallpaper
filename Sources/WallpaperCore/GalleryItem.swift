@@ -8,23 +8,31 @@ public struct GalleryItem: Identifiable, Equatable, Sendable {
     public let name: String
     /// Display UUIDs whose desktop plays this file.
     public let displays: [String]
+    /// Spread across all monitors.
+    public var isPanorama = false
 
     public var id: String { path ?? "lock:\(lockID ?? "")" }
 }
 
 extension AppSettings {
-    public func gallery(lockVideos: [Library.Video]) -> [GalleryItem] {
+    /// `connected` lists the monitors now attached, to tell which ones a panorama covers.
+    public func gallery(lockVideos: [Library.Video], connected: [String] = []) -> [GalleryItem] {
+        let spanned = spannedDisplays(connected: connected)
         var paths = library
         // Choices saved before the gallery existed are not in `library`.
         for path in videos.values.sorted() where !paths.contains(path) { paths.append(path) }
+        if let panorama, !paths.contains(panorama) { paths.append(panorama) }
 
         var claimed: Set<String> = []
         let files = paths.map { path in
             let lockID = lockScreen[path].flatMap { id in lockVideos.contains { $0.id == id } ? id : nil }
             if let lockID { claimed.insert(lockID) }
+            // Monitors under a panorama show it, not their own video.
+            let displays = path == panorama ? spanned
+                : videos.filter { $0.value == path && !spanned.contains($0.key) }.map(\.key).sorted()
             return GalleryItem(path: path, lockID: lockID,
                                name: URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent,
-                               displays: videos.filter { $0.value == path }.map(\.key).sorted())
+                               displays: displays, isPanorama: path == panorama)
         }
         let others = lockVideos.filter { !claimed.contains($0.id) }.map {
             GalleryItem(path: nil, lockID: $0.id, name: $0.name, displays: [])

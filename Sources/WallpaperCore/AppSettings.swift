@@ -11,13 +11,39 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var lockScreen: [String: String]
     /// Shows the app in the Dock and the app switcher, not only in the menu bar.
     public var showsInDock: Bool
+    /// Desktop videos stop while the Mac runs on battery.
+    public var pausesOnBattery: Bool
+    /// Desktop videos stop while macOS reports the Mac is hot.
+    public var pausesWhenHot: Bool
+    /// A monitor's video stops while windows hide all of it, as a full-screen app does.
+    public var pausesWhenCovered: Bool
+    /// One video spread across all monitors as they are arranged. While set, it replaces
+    /// `videos`, which are kept for switching back to a video per monitor.
+    public var panorama: String?
+    /// Monitors the panorama covers; nil means all. The others keep their own `videos`.
+    public var panoramaDisplays: [String]?
 
     public init(videos: [String: String] = [:], library: [String] = [], lockScreen: [String: String] = [:],
-                showsInDock: Bool = false) {
+                showsInDock: Bool = false, pausesOnBattery: Bool = true, pausesWhenHot: Bool = true,
+                pausesWhenCovered: Bool = true, panorama: String? = nil) {
         self.videos = videos
         self.library = library
         self.lockScreen = lockScreen
         self.showsInDock = showsInDock
+        self.pausesOnBattery = pausesOnBattery
+        self.pausesWhenHot = pausesWhenHot
+        self.pausesWhenCovered = pausesWhenCovered
+        self.panorama = panorama
+    }
+
+    /// Whether any desktop plays a video, spread or per monitor.
+    public var hasDesktopVideo: Bool { panorama != nil || !videos.isEmpty }
+
+    /// Connected monitors the panorama covers, in the order given.
+    public func spannedDisplays(connected: [String]) -> [String] {
+        guard panorama != nil else { return [] }
+        guard let chosen = panoramaDisplays else { return connected }
+        return connected.filter(chosen.contains)
     }
 
     /// Keys added in later versions may be missing.
@@ -27,6 +53,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
         library = try values.decodeIfPresent([String].self, forKey: .library) ?? []
         lockScreen = try values.decodeIfPresent([String: String].self, forKey: .lockScreen) ?? [:]
         showsInDock = try values.decodeIfPresent(Bool.self, forKey: .showsInDock) ?? false
+        pausesOnBattery = try values.decodeIfPresent(Bool.self, forKey: .pausesOnBattery) ?? true
+        pausesWhenHot = try values.decodeIfPresent(Bool.self, forKey: .pausesWhenHot) ?? true
+        pausesWhenCovered = try values.decodeIfPresent(Bool.self, forKey: .pausesWhenCovered) ?? true
+        panorama = try values.decodeIfPresent(String.self, forKey: .panorama)
+        panoramaDisplays = try values.decodeIfPresent([String].self, forKey: .panoramaDisplays)
     }
 
     public mutating func addToLibrary(_ path: String) {
@@ -37,6 +68,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public mutating func forget(_ path: String) {
         library.removeAll { $0 == path }
         videos = videos.filter { $0.value != path }
+        if panorama == path {
+            panorama = nil
+            // Otherwise the next panorama would start on this one's monitors only.
+            panoramaDisplays = nil
+        }
         lockScreen[path] = nil
     }
 

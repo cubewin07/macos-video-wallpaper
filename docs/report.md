@@ -344,6 +344,43 @@ Build order: (1) one desktop video per monitor, remembered; (2) re-add missing v
 - **Observed (copy of the catalog, gallery actions called from code):** set and cleared a monitor, added a lock screen video whose name was already taken (listed as "dusk 2"), and removed it after confirming.
 - **Not tested:** the real catalog and lock screen with this code, choosing files and pressing buttons by clicking, Start at login, restart, monitor reconnect, and a real catalog refresh.
 
+### Step 4: battery and heat (issue #6, 2026-12-03)
+
+Desktop videos pause while the Mac runs on battery (`IOPSGetProvidingPowerSourceType`, change notice `kIOPSNotifyPowerSource`) and while `ProcessInfo.thermalState` is `.serious` or `.critical`. Each is a separate pause reason in the player and a setting that is on by default. A paused `AVPlayerLayer` keeps showing its last frame.
+
+- **Observed:** on the power adapter at nominal thermal state the app read `battery=false thermal=0` and kept playing.
+- **Observed (battery simulated in a test build):** playback paused and the popover said "Paused on battery power".
+- **Not tested:** unplugging the power adapter, real thermal pressure, and the lock screen video (macOS plays it, so these settings do not affect it).
+- **Not done:** lower frame rate instead of pausing (needs the render pipeline decision, #3).
+
+### Window geometry and hidden monitors (issues #5 and #6, 2026-12-03)
+
+`WindowGeometry` reads `CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements])` once a second, keeping only bounds, layer, owner and alpha (titles need Screen Recording permission; bounds do not). A display counts as covered when opaque layer-0 windows of other apps hide every point of `CGDisplayBounds`. The monitor's video then pauses, while the setting is on and a desktop has a video.
+
+- **Observed (no Screen Recording permission):** bounds and owners were returned for all 8 on-screen windows; one read took about 10 ms.
+- **Observed:** a full-screen browser window (2560 x 1440 at 0,0, the whole main display including the menu bar area) made the main monitor covered; its video paused and the popover said so. A zoomed window below the menu bar does not count (unit test).
+- **Not tested:** resuming when leaving full screen, Space switches, and Stage Manager.
+
+### Overlay windows (issue #2, 2026-12-03)
+
+`OverlayWindows` makes one borderless, non-activating `NSPanel` per monitor: transparent, no shadow, `ignoresMouseEvents`, `hidesOnDeactivate = false`, collection behavior `canJoinAllSpaces, fullScreenAuxiliary, stationary, ignoresCycle`. Windows exist only between `show()` and `hide()` and follow monitor changes. Owners draw with sublayers of each monitor's root layer.
+
+Level decision: `.statusBar` (25), not `.screenSaver` (1000). It sits above app windows, the Dock (20) and the menu bar (24), and below menus (101), alerts and the screen saver, so an overlay never hides something the user must answer.
+
+- **Observed (test border, two monitors):** both overlays were on screen at layer 25, in front of the menu bar and of a browser window covering the whole main display.
+- **Not tested:** a macOS full-screen Space (the browser window was on the regular desktop), clicks passing through, Mission Control, and energy use while animating. No feature draws on it yet.
+
+### Panorama across monitors (issue #7, 2026-12-03)
+
+One `AVQueuePlayer` + `AVPlayerLooper` drives an `AVPlayerLayer` in each monitor's desktop window, so the slices share one clock and the video is decoded once. Each layer is the size of the union of all monitor frames (points, AppKit coordinates), offset by its monitor's origin, with `resizeAspectFill`; the window clips it to its monitor. The arrangement has no physical gaps, so none are added, and monitors of different density get the same slice per point. While set, the panorama replaces the per-monitor videos, which are kept for switching back. It pauses only when every monitor is hidden.
+
+- **Observed (wide test video, two monitors, 4480 x 1440 point union):** one window per monitor at the desktop level; the gallery preview, drawn with the same math, showed a diagonal line continuing from one monitor to the next.
+- **Not tested by eye:** the seam on the real desktops, monitors with different scale factors, a vertical arrangement, and per-scene crop hints (they need the scene format, #4).
+
+**Chosen monitors and fit (same day).** `panoramaDisplays` in `settings.json` lists the spanned monitors (absent means all); the others play their own videos. The layers are laid out over the union of the spanned monitors only. `Panorama.fit` compares the video's aspect ratio (track `naturalSize` with `preferredTransform`) with that union: the share of the picture that shows, whether the top and bottom or the sides are cut, and how many monitors wide the video is (its aspect over the average monitor's). At 90% or more it counts as a fit. `Panorama.bestSpan` tries every left-to-right run of 2+ monitors and picks the one that shows the most, preferring more monitors within 2 points; spanning starts there and the gallery offers it when the current choice is worse.
+
+- **Observed (4480 x 1440 test video, 2560 x 1440 + 1920 x 1080 monitors):** across both, 100% shows; across the left one only, 43% is cut off at the sides and the gallery offers "Left + Right". Spanning the left only, the right monitor kept `b.mp4`. Setting a video on the right kept the span; on the last spanned monitor it ended it.
+
 ### Lock screen status in the app (2026-12-04, read only)
 
 `LockScreenChoices` reads each connected monitor's desktop choice on every saved Space from `Index.plist` and never writes it. Monitors are numbered left to right. A gallery card carries a lock badge with the numbers of the monitors using it (filled: every Space; outlined: some). The menu bar popover lists each monitor's choice. The app refreshes when its window becomes active.

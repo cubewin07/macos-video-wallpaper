@@ -16,7 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         buildStatusItem()
         model.start()
         // Nothing added yet, so open the gallery. Later launches, such as at login, stay quiet.
-        if model.settings.library.isEmpty && model.settings.videos.isEmpty { gallery.show() }
+        if model.settings.library.isEmpty && !model.settings.hasDesktopVideo { gallery.show() }
         restoreLockScreenVideos()
     }
 

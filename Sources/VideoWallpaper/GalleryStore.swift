@@ -36,12 +36,32 @@ final class GalleryStore {
     private(set) var isPaused = false
     private(set) var pausedDisplays: Set<String> = []
     private(set) var showsInDock = false
+    private(set) var pausesOnBattery = true
+    private(set) var pausesWhenHot = true
+    /// Battery or heat pausing playback right now.
+    private(set) var powerPauses: Set<PowerPause> = []
+    private(set) var pausesWhenCovered = true
+    /// Monitors paused because windows hide them.
+    private(set) var coveredDisplays: Set<String> = []
+    /// The video spread across all monitors, if any.
+    private(set) var panorama: URL?
+    var isSpanning: Bool { panorama != nil }
+    /// Connected monitors the panorama covers, left to right as listed.
+    private(set) var spannedIDs: [String] = []
+    /// Short names from the arrangement: Left, Right, Top, Bottom.
+    private(set) var labels: [String: String] = [:]
+    /// Picture sizes of the user's videos, read in the background.
+    private(set) var videoSizes: [String: CGSize] = [:]
+    @ObservationIgnored private var sizesLoading: Set<String> = []
     let isPackagedApp = Bundle.main.bundleURL.pathExtension == "app"
 
     @ObservationIgnored private let model: AppModel
     @ObservationIgnored weak var window: NSWindow?
 
-    init(model: AppModel) { self.model = model }
+    init(model: AppModel) {
+        self.model = model
+        model.onPlaybackChange = { [weak self] in self?.refresh() }
+    }
 
     var target: Display? { displays.first { $0.id == targetID } }
     var selected: GalleryItem? { items.first { $0.id == selectedID } }
@@ -76,12 +96,21 @@ final class GalleryStore {
             LockScreenChoices(plist: $0, displays: connected, spacesByDisplay: spaces)
         }
         aerialNames = (try? model.library.catalog.names()) ?? [:]
-        items = model.settings.gallery(lockVideos: lockVideos)
+        items = model.settings.gallery(lockVideos: lockVideos, connected: connected)
+        spannedIDs = model.settings.spannedDisplays(connected: connected)
+        labels = Panorama.labels(displays.map { (id: $0.id, frame: $0.frame) })
+        loadSizes()
         if selected == nil { selectedID = nil }
         if isPackagedApp { loginStatus = SMAppService.mainApp.status }
         isPaused = model.player.isPausedByUser
         pausedDisplays = model.player.pausedDisplays
         showsInDock = model.settings.showsInDock
+        pausesOnBattery = model.settings.pausesOnBattery
+        pausesWhenHot = model.settings.pausesWhenHot
+        powerPauses = model.settings.powerPauses(model.power.conditions)
+        pausesWhenCovered = model.settings.pausesWhenCovered
+        coveredDisplays = model.player.coveredDisplays
+        panorama = model.settings.panorama.map { URL(fileURLWithPath: $0) }
         model.refreshPlayer()
     }
 
@@ -166,9 +195,19 @@ final class GalleryStore {
 
     func setOnDesktop(_ item: GalleryItem, display: String) {
         guard let path = item.path, !isMissing(item) else { return }
+        // A monitor given its own video leaves the panorama; the other spanned monitors keep it.
+        let rest = spannedIDs.filter { $0 != display }
+        let leavesSpan = spannedIDs.contains(display)
         save { settings in
             settings.addToLibrary(path)
             settings.videos[display] = path
+            guard leavesSpan else { return }
+            if rest.isEmpty {
+                settings.panorama = nil
+                settings.panoramaDisplays = nil
+            } else {
+                settings.panoramaDisplays = rest
+            }
         }
     }
 
@@ -177,6 +216,109 @@ final class GalleryStore {
             if let path = settings.videos[display] { settings.addToLibrary(path) }
             settings.videos[display] = nil
         }
+    }
+
+    /// Spreads the video across all monitors.
+    func span(_ item: GalleryItem) {
+        guard let path = item.path, !isMissing(item) else { return }
+        save { settings in
+            settings.addToLibrary(path)
+            settings.panorama = path
+        }
+    }
+
+    /// Starts a panorama with the selected video, or else the selected monitor's, or the first one.
+    func startSpanning() {
+        let usable = desktopVideos
+        let choice = usable.first { $0.id == selectedID }
+            ?? usable.first { $0.path == target?.video?.path }
+            ?? usable.first
+        guard let choice, let path = choice.path else { return }
+        // Start on the monitors the video fills best, when its size is known.
+        let best = videoSizes[path].map { Panorama.bestSpan(video: $0, displays: arrangement) } ?? []
+        save { settings in
+            settings.addToLibrary(path)
+            settings.panorama = path
+            settings.panoramaDisplays = best.isEmpty ? nil : best
+        }
+    }
+
+    /// Back to a video per monitor, as they were before the panorama.
+    func stopSpanning() {
+        save { settings in
+            settings.panorama = nil
+            settings.panoramaDisplays = nil
+        }
+    }
+
+    /// Adds a monitor to the panorama or takes it out; taking out the last one ends it.
+    func toggleSpan(_ display: String) {
+        var chosen = spannedIDs
+        if let index = chosen.firstIndex(of: display) { chosen.remove(at: index) } else { chosen.append(display) }
+        guard !chosen.isEmpty else { return stopSpanning() }
+        let ordered = displays.map(\.id).filter(chosen.contains)
+        save { $0.panoramaDisplays = ordered.count == self.displays.count ? nil : ordered }
+    }
+
+    /// Spans the monitors the current panorama video fills best.
+    func useBestFit() {
+        guard let best = bestSpan, !best.isEmpty else { return }
+        save { $0.panoramaDisplays = best.count == self.displays.count ? nil : best }
+    }
+
+    private var arrangement: [(id: String, frame: CGRect)] { displays.map { (id: $0.id, frame: $0.frame) } }
+
+    /// How well a video fills the spanned monitors (or all of them before spanning starts).
+    func fit(_ path: String) -> PanoramaFit? {
+        guard let size = videoSizes[path] else { return nil }
+        let ids = spannedIDs.isEmpty ? displays.map(\.id) : spannedIDs
+        return Panorama.fit(video: size, displays: displays.filter { ids.contains($0.id) }.map(\.frame))
+    }
+
+    /// Better monitors for the current panorama video, if they would show clearly more of it.
+    var bestSpan: [String]? {
+        guard let path = panorama?.path, let size = videoSizes[path], let now = fit(path) else { return nil }
+        let best = Panorama.bestSpan(video: size, displays: arrangement)
+        guard !best.isEmpty, Set(best) != Set(spannedIDs),
+              let then = Panorama.fit(video: size, displays: displays.filter { best.contains($0.id) }.map(\.frame)),
+              then.visible > now.visible + 0.05 else { return nil }
+        return best
+    }
+
+    /// "Left + Right" for a list of monitors.
+    func names(_ ids: [String]) -> String {
+        ids.map { labels[$0] ?? "Monitor" }.joined(separator: " + ")
+    }
+
+    /// Plain words for how a video fits the spanned monitors.
+    func fitText(_ path: String) -> String? {
+        guard let fit = fit(path) else { return nil }
+        let wide = fit.monitorsWide < 1.15 ? "about 1 monitor" : String(format: "about %.1f monitors", fit.monitorsWide)
+        let span = names(spannedIDs.isEmpty ? displays.map(\.id) : spannedIDs)
+        if fit.isGood { return "Fits \(span): \(Int((fit.visible * 100).rounded()))% of the picture shows." }
+        let cut = Int(((1 - fit.visible) * 100).rounded())
+        let edges = fit.cutsTopAndBottom ? "top and bottom" : "sides"
+        return "This video is \(wide) wide. Across \(span), \(cut)% is cut off (\(edges))."
+    }
+
+    private func loadSizes() {
+        for item in items {
+            guard let path = item.path, videoSizes[path] == nil, !sizesLoading.contains(path), !isMissing(item) else { continue }
+            sizesLoading.insert(path)
+            Task {
+                let size = await Self.pictureSize(URL(fileURLWithPath: path))
+                sizesLoading.remove(path)
+                if let size { videoSizes[path] = size }
+            }
+        }
+    }
+
+    /// The video's size as shown, after rotation.
+    nonisolated private static func pictureSize(_ url: URL) async -> CGSize? {
+        guard let track = try? await AVURLAsset(url: url).loadTracks(withMediaType: .video).first,
+              let (size, transform) = try? await track.load(.naturalSize, .preferredTransform) else { return nil }
+        let shown = size.applying(transform)
+        return CGSize(width: abs(shown.width), height: abs(shown.height))
     }
 
     // MARK: - Lock screen
@@ -278,6 +420,10 @@ final class GalleryStore {
     }
 
     // MARK: - General
+
+    func setPausesOnBattery(_ pauses: Bool) { save { $0.pausesOnBattery = pauses } }
+    func setPausesWhenHot(_ pauses: Bool) { save { $0.pausesWhenHot = pauses } }
+    func setPausesWhenCovered(_ pauses: Bool) { save { $0.pausesWhenCovered = pauses } }
 
     func setShowsInDock(_ shows: Bool) {
         save { $0.showsInDock = shows }
