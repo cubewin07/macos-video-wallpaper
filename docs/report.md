@@ -396,3 +396,15 @@ How the pipeline works is in [`docs/scene-format.md`](./scene-format.md#studio-i
 - **Lock copy:** the same run with `--lock` wrote a 3840 x 2160 60 fps HEVC `lock.mov` that `SceneMedia.check` accepted (padded to about an hour). The whole run took about 20 s on this Mac.
 - **In the app (test catalog):** "New Scene…" → Make Scene with the defaults made `scenes/long.wallpaperscene`, added and selected it. Through the store with a lock copy, the copy was registered in the catalog without converting again and the card read "Lock screen".
 - **Not checked:** the studio's preview by eye (video layers do not show in window snapshots), dragging the focus point and sliders by hand, the lock copy on the real lock screen, and clips with rotation or variable frame rate.
+
+### Lock screen status in the app (2026-12-04, read only)
+
+`LockScreenChoices` reads each connected monitor's desktop choice on every saved Space from `Index.plist` and never writes it. Monitors are numbered left to right. A gallery card carries a lock badge with the numbers of the monitors using it (filled: every Space; outlined: some). The menu bar popover lists each monitor's choice. The app refreshes when its window becomes active.
+
+- **Observed:** on two monitors and three saved Spaces it read the same aerial as `Index.plist` for each; unit tests cover differing Spaces and fallbacks.
+- **Observed bug, fixed:** with separate Spaces per monitor, each Space belongs to one monitor. Applying every saved Space to every monitor put a badge on the wrong monitor. The Space-to-monitor list now comes from `com.apple.spaces` (`SpacesDisplayConfiguration`, read only).
+- **Inferred:** a listed Space with no saved entry for its monitor shows that monitor's general choice.
+- **Not tested:** "Displays have separate Spaces" turned off.
+- **Observed by the user:** the card badges showed in the gallery (that is how the bug above was found).
+- **Not tested:** the badges by eye after that fix, the menu bar lines, and an `AllSpacesAndDisplays` desktop entry ("Show on all Spaces").
+- **Where it was observed:** on `feature/evening-lighting` plus these changes. As applied to `feature/basic-app`, only the build and unit tests were run.
