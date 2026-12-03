@@ -3,10 +3,15 @@ import AVFoundation
 import ColorSync
 
 extension NSScreen {
+    /// Changes when a monitor reconnects; use `displayUUID` to remember a monitor.
+    var displayID: CGDirectDisplayID? {
+        (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
+
     /// Stays the same across reconnects and restarts, unlike the display ID.
     var displayUUID: String? {
-        guard let number = deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
-              let uuid = CGDisplayCreateUUIDFromDisplayID(number.uint32Value)?.takeRetainedValue()
+        guard let number = displayID,
+              let uuid = CGDisplayCreateUUIDFromDisplayID(number)?.takeRetainedValue()
         else { return nil }
         return CFUUIDCreateString(nil, uuid) as String
     }
