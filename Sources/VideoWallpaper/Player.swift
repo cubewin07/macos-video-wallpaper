@@ -32,7 +32,9 @@ final class Player {
         /// An `AVPlayerLayer`, or an `EffectLayer` while effects are on.
         let layer: CALayer
         let effect: EffectSource?
-        let focus: WallpaperScene.Focus?
+        /// What `url` resolved to: for a scene, the variant that plays.
+        let playback: WallpaperScene.Playback
+        var focus: WallpaperScene.Focus? { playback.focus }
         /// Known once loaded; needed only to place a focus point.
         var videoSize: CGSize?
     }
@@ -44,7 +46,8 @@ final class Player {
         let player: AVQueuePlayer
         let looper: AVPlayerLooper
         let effect: EffectSource?
-        let focus: WallpaperScene.Focus?
+        let playback: WallpaperScene.Playback
+        var focus: WallpaperScene.Focus? { playback.focus }
         var videoSize: CGSize?
         var windows: [String: NSWindow] = [:]
     }
@@ -55,6 +58,9 @@ final class Player {
     var panorama: URL? { didSet { if panorama != oldValue { apply() } } }
     /// The monitors the panorama covers; nil means all.
     var panoramaDisplays: Set<String>? { didSet { if panoramaDisplays != oldValue { apply() } } }
+    /// A scene variant kind to play where a scene has it, such as "night" during the wind-down
+    /// (#11); other scenes and plain videos are not touched.
+    var preferredVariant: String? { didSet { if preferredVariant != oldValue { apply() } } }
     private var outputs: [String: Output] = [:]
     private var span: Span?
 
@@ -151,7 +157,7 @@ final class Player {
             wanted[id] = (screen, url, playback)
         }
 
-        for (id, output) in outputs where wanted[id]?.url != output.url {
+        for (id, output) in outputs where wanted[id]?.url != output.url || wanted[id]?.playback != output.playback {
             close(output)
             outputs[id] = nil
         }
@@ -162,7 +168,7 @@ final class Player {
             } else {
                 outputs[id] = makeOutput(target.url, target.playback, on: target.screen, playing: shouldPlay(id))
                 loadSize(target.playback) { [weak self] size in
-                    guard let self, var output = outputs[id], output.url == target.url else { return }
+                    guard let self, var output = outputs[id], output.playback == target.playback else { return }
                     output.videoSize = size
                     outputs[id] = output
                     layOut(output)
@@ -175,7 +181,7 @@ final class Player {
     /// What a video or scene folder plays, or nil (logged) when it cannot play.
     private func playback(of url: URL, for place: String) -> WallpaperScene.Playback? {
         do {
-            let playback = try WallpaperScene.Playback.of(url)
+            let playback = try WallpaperScene.Playback.of(url, preferring: preferredVariant)
             guard FileManager.default.fileExists(atPath: playback.video.path) else {
                 log("missing video for \(place): \(playback.video.path)")
                 return nil
@@ -213,13 +219,12 @@ final class Player {
     }
 
     private func applySpan(_ url: URL, _ playback: WallpaperScene.Playback, on ids: Set<String>) {
-        if span?.url != url {
+        if span?.url != url || span?.playback != playback {
             closeSpan()
             let (player, looper) = makePlayer(playback)
-            span = Span(url: url, player: player, looper: looper, effect: makeEffect(player),
-                        focus: playback.focus)
+            span = Span(url: url, player: player, looper: looper, effect: makeEffect(player), playback: playback)
             loadSize(playback) { [weak self] size in
-                guard let self, self.span?.url == url else { return }
+                guard let self, self.span?.playback == playback else { return }
                 self.span?.videoSize = size
                 self.apply()
             }
@@ -319,7 +324,7 @@ final class Player {
         window.orderFront(nil)
 
         let output = Output(url: url, window: window, player: player, looper: looper, layer: layer, effect: effect,
-                            focus: playback.focus)
+                            playback: playback)
         layOut(output)
         if playing { player.play() }
         return output
