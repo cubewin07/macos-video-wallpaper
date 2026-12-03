@@ -1,0 +1,30 @@
+import Foundation
+
+/// What the Mac is running on and how hot it is, as far as playback cares.
+public struct PowerConditions: Equatable, Sendable {
+    public var onBattery: Bool
+    public var thermalState: ProcessInfo.ThermalState
+
+    public init(onBattery: Bool, thermalState: ProcessInfo.ThermalState) {
+        self.onBattery = onBattery
+        self.thermalState = thermalState
+    }
+}
+
+/// Why desktop videos stop to save power. Each one clears on its own.
+public enum PowerPause: String, CaseIterable, Sendable {
+    case battery
+    case heat
+}
+
+extension AppSettings {
+    /// macOS asks apps to cut work from `.serious` on; `.fair` is normal warm running.
+    public func powerPauses(_ conditions: PowerConditions) -> Set<PowerPause> {
+        var pauses: Set<PowerPause> = []
+        if pausesOnBattery && conditions.onBattery { pauses.insert(.battery) }
+        if pausesWhenHot && conditions.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue {
+            pauses.insert(.heat)
+        }
+        return pauses
+    }
+}

@@ -67,6 +67,24 @@ struct LibraryTests {
         #expect(folder.lastPathComponent.wholeMatch(of: /20\d{6}-\d{6}-\d{3}/) != nil)
     }
 
+    @Test func powerPausesFollowConditionsAndSettings() {
+        var settings = AppSettings()
+        let cool = PowerConditions(onBattery: false, thermalState: .fair)
+        #expect(settings.powerPauses(cool).isEmpty)
+        #expect(settings.powerPauses(PowerConditions(onBattery: true, thermalState: .nominal)) == [.battery])
+        #expect(settings.powerPauses(PowerConditions(onBattery: false, thermalState: .serious)) == [.heat])
+        #expect(settings.powerPauses(PowerConditions(onBattery: true, thermalState: .critical)) == [.battery, .heat])
+
+        settings.pausesOnBattery = false
+        settings.pausesWhenHot = false
+        #expect(settings.powerPauses(PowerConditions(onBattery: true, thermalState: .critical)).isEmpty)
+    }
+
+    @Test func settingsWithoutPowerKeysPauseByDefault() throws {
+        let settings = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"videos":{}}"#.utf8))
+        #expect(settings.pausesOnBattery && settings.pausesWhenHot && !settings.showsInDock)
+    }
+
     @Test func removedVideoStaysRemoved() throws {
         try library.restore()
         try library.remove("rain")

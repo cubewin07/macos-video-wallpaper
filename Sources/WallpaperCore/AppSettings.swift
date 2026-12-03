@@ -11,13 +11,19 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var lockScreen: [String: String]
     /// Shows the app in the Dock and the app switcher, not only in the menu bar.
     public var showsInDock: Bool
+    /// Desktop videos stop while the Mac runs on battery.
+    public var pausesOnBattery: Bool
+    /// Desktop videos stop while macOS reports the Mac is hot.
+    public var pausesWhenHot: Bool
 
     public init(videos: [String: String] = [:], library: [String] = [], lockScreen: [String: String] = [:],
-                showsInDock: Bool = false) {
+                showsInDock: Bool = false, pausesOnBattery: Bool = true, pausesWhenHot: Bool = true) {
         self.videos = videos
         self.library = library
         self.lockScreen = lockScreen
         self.showsInDock = showsInDock
+        self.pausesOnBattery = pausesOnBattery
+        self.pausesWhenHot = pausesWhenHot
     }
 
     /// Keys added in later versions may be missing.
@@ -27,6 +33,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         library = try values.decodeIfPresent([String].self, forKey: .library) ?? []
         lockScreen = try values.decodeIfPresent([String: String].self, forKey: .lockScreen) ?? [:]
         showsInDock = try values.decodeIfPresent(Bool.self, forKey: .showsInDock) ?? false
+        pausesOnBattery = try values.decodeIfPresent(Bool.self, forKey: .pausesOnBattery) ?? true
+        pausesWhenHot = try values.decodeIfPresent(Bool.self, forKey: .pausesWhenHot) ?? true
     }
 
     public mutating func addToLibrary(_ path: String) {
