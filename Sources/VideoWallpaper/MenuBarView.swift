@@ -15,7 +15,22 @@ struct MenuBarView: View {
                 if store.displays.isEmpty {
                     Text("No monitors found.").foregroundStyle(.secondary)
                 }
-                ForEach(store.displays) { MonitorRow(store: store, display: $0) }
+                if store.displays.count > 1 {
+                    Picker("Layout", selection: Binding(
+                        get: { store.isSpanning },
+                        set: { $0 ? store.startSpanning() : store.stopSpanning() })) {
+                        Text("Separate").tag(false)
+                        Text("Spanned").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .disabled(!store.isSpanning && store.desktopVideos.isEmpty)
+                }
+                if let panorama = store.panorama {
+                    PanoramaRow(store: store, video: panorama)
+                } else {
+                    ForEach(store.displays) { MonitorRow(store: store, display: $0) }
+                }
             }
             Divider()
             section("Lock Screen") { LockScreenStatus(store: store) }
@@ -56,12 +71,18 @@ struct MenuBarView: View {
         }
     }
 
-    private var playingCount: Int { store.displays.filter { $0.video != nil && !$0.isMissing }.count }
+    private var playingCount: Int {
+        store.isSpanning ? 1 : store.displays.filter { $0.video != nil && !$0.isMissing }.count
+    }
 
     private var summary: String {
         if store.isPaused { return "Paused" }
         if store.powerPauses.contains(.heat) { return "Paused while your Mac is hot" }
         if store.powerPauses.contains(.battery) { return "Paused on battery power" }
+        if store.isSpanning {
+            let allHidden = !store.displays.isEmpty && store.displays.allSatisfy { store.coveredDisplays.contains($0.id) }
+            return allHidden ? "Paused behind a full-screen app" : "Spanning all monitors"
+        }
         let playing = store.displays.filter {
             $0.video != nil && !$0.isMissing && !store.pausedDisplays.contains($0.id) && !store.coveredDisplays.contains($0.id)
         }
@@ -177,6 +198,40 @@ private struct MonitorRow: View {
         guard let video = display.video else { return "System wallpaper" }
         let name = video.deletingPathExtension().lastPathComponent
         return display.isMissing ? "\(name) (not found)" : name
+    }
+}
+
+/// The one video spread across all monitors, with a menu to pick another.
+private struct PanoramaRow: View {
+    let store: GalleryStore
+    let video: URL
+
+    var body: some View {
+        HStack(spacing: 10) {
+            VideoFrame(url: video)
+                .frame(width: 64, height: 36)
+                .clipShape(RoundedRectangle(cornerRadius: 5))
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.primary.opacity(0.15)))
+                .opacity(store.isPaused || !store.powerPauses.isEmpty ? 0.55 : 1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("All monitors").fontWeight(.medium)
+                Menu {
+                    ForEach(store.desktopVideos) { item in
+                        Button {
+                            store.span(item)
+                        } label: {
+                            if item.isPanorama { Label(item.name, systemImage: "checkmark") } else { Text(item.name) }
+                        }
+                    }
+                } label: {
+                    Text(video.deletingPathExtension().lastPathComponent).lineLimit(1).truncationMode(.middle)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 190, alignment: .leading)
+            }
+            Spacer(minLength: 0)
+        }
     }
 }
 
