@@ -28,8 +28,9 @@ struct MenuBarView: View {
                 }
                 if let panorama = store.panorama {
                     PanoramaRow(store: store, video: panorama)
-                } else {
-                    ForEach(store.displays) { MonitorRow(store: store, display: $0) }
+                }
+                ForEach(store.displays.filter { !store.spannedIDs.contains($0.id) }) {
+                    MonitorRow(store: store, display: $0)
                 }
             }
             Divider()
@@ -72,21 +73,28 @@ struct MenuBarView: View {
     }
 
     private var playingCount: Int {
-        store.isSpanning ? 1 : store.displays.filter { $0.video != nil && !$0.isMissing }.count
+        (store.isSpanning ? 1 : 0) + store.displays.filter {
+            !store.spannedIDs.contains($0.id) && $0.video != nil && !$0.isMissing
+        }.count
     }
 
     private var summary: String {
         if store.isPaused { return "Paused" }
         if store.powerPauses.contains(.heat) { return "Paused while your Mac is hot" }
         if store.powerPauses.contains(.battery) { return "Paused on battery power" }
-        if store.isSpanning {
-            let allHidden = !store.displays.isEmpty && store.displays.allSatisfy { store.coveredDisplays.contains($0.id) }
-            return allHidden ? "Paused behind a full-screen app" : "Spanning all monitors"
-        }
+        let spanned = store.spannedIDs
         let playing = store.displays.filter {
-            $0.video != nil && !$0.isMissing && !store.pausedDisplays.contains($0.id) && !store.coveredDisplays.contains($0.id)
+            !spanned.contains($0.id) && $0.video != nil && !$0.isMissing
+                && !store.pausedDisplays.contains($0.id) && !store.coveredDisplays.contains($0.id)
         }
-        let hidden = store.displays.contains { $0.video != nil && store.coveredDisplays.contains($0.id) }
+        // A hidden span falls through to the count of the other monitors.
+        if store.isSpanning, !spanned.isEmpty, !spanned.allSatisfy(store.coveredDisplays.contains) {
+            let rest = playing.isEmpty ? "" : " + \(playing.count) more"
+            return "Spanning \(store.names(spanned))\(rest)"
+        }
+        let hidden = store.displays.contains {
+            ($0.video != nil || spanned.contains($0.id)) && store.coveredDisplays.contains($0.id)
+        }
         switch playing.count {
         case 0 where hidden: return "Paused behind a full-screen app"
         case 0: return "No desktop videos playing"
@@ -201,7 +209,7 @@ private struct MonitorRow: View {
     }
 }
 
-/// The one video spread across all monitors, with a menu to pick another.
+/// The one video spread across the chosen monitors, with a menu to pick another.
 private struct PanoramaRow: View {
     let store: GalleryStore
     let video: URL
@@ -214,7 +222,7 @@ private struct PanoramaRow: View {
                 .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.primary.opacity(0.15)))
                 .opacity(store.isPaused || !store.powerPauses.isEmpty ? 0.55 : 1)
             VStack(alignment: .leading, spacing: 1) {
-                Text("All monitors").fontWeight(.medium)
+                Text("Spanned: \(store.names(store.spannedIDs))").fontWeight(.medium).lineLimit(1)
                 Menu {
                     ForEach(store.desktopVideos) { item in
                         Button {
@@ -229,9 +237,17 @@ private struct PanoramaRow: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 190, alignment: .leading)
+                if let fit = store.fit(video.path) {
+                    Text(fit.isGood ? "\(Int((fit.visible * 100).rounded()))% of the picture shows"
+                         : "\(Int(((1 - fit.visible) * 100).rounded()))% cut off; change it in the gallery")
+                        .font(.caption)
+                        .foregroundStyle(fit.isGood ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.orange))
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 0)
         }
+        .help(store.fitText(video.path) ?? "")
     }
 }
 
