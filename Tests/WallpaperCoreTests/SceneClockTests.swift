@@ -1,0 +1,103 @@
+import Foundation
+import Testing
+@testable import WallpaperCore
+
+struct SceneClockTests {
+    /// 19:00 evening, 23:00 bedtime, 07:00 wake, full warmth, 0.4 dimming.
+    let lighting = EveningLighting(isOn: true, warmth: 1, dimming: 0.4)
+
+    private func at(_ hour: Int, _ minute: Int = 0, _ lighting: EveningLighting? = nil) -> SceneClockState {
+        SceneClock.state(atMinute: Double(hour * 60 + minute), lighting: lighting ?? self.lighting)
+    }
+
+    @Test func dayIsExactlyNeutral() {
+        for hour in [8, 12, 18] {
+            #expect(at(hour).phase == .day)
+            #expect(at(hour).effects.isNeutral)
+        }
+        #expect(at(18, 59).effects.isNeutral)
+    }
+
+    @Test func offIsAlwaysNeutral() {
+        var off = lighting
+        off.isOn = false
+        #expect(at(23, 30, off) == SceneClockState(phase: .day, effects: .none))
+    }
+
+    @Test func eveningWarmsWithoutDimming() {
+        #expect(at(19).effects.isNeutral, "the ramp starts at zero")
+        #expect(at(19).phase == .evening)
+        let half = at(19, 45).effects
+        #expect(half.warmth > 0.3 && half.warmth < 0.7)
+        #expect(half.brightness == 1 && half.saturation == 1)
+        #expect(at(20, 30).effects == VideoEffects(warmth: 1))
+        #expect(at(21, 59).effects == VideoEffects(warmth: 1))
+    }
+
+    @Test func hourBeforeBedDims() {
+        #expect(at(22).phase == .beforeBed)
+        let halfway = at(22, 30).effects
+        #expect(halfway.brightness < 1 && halfway.brightness > 0.6)
+        #expect(at(22, 30).preferredVariant == nil)
+    }
+
+    @Test func windDownCrossesMidnight() {
+        for (hour, minute) in [(23, 0), (0, 0), (3, 30), (6, 59)] {
+            let state = at(hour, minute)
+            #expect(state.phase == .windDown, "\(hour):\(minute)")
+            #expect(state.effects == VideoEffects(saturation: 0.8, brightness: 0.6, warmth: 1))
+            #expect(state.preferredVariant == "night")
+        }
+    }
+
+    @Test func morningFadesBack() {
+        #expect(at(7).phase == .morning)
+        #expect(at(7).effects == VideoEffects(saturation: 0.8, brightness: 0.6, warmth: 1))
+        let half = at(7, 15).effects
+        #expect(half.warmth > 0.3 && half.warmth < 0.7)
+        #expect(at(7, 30).phase == .day)
+        #expect(at(7, 30).effects.isNeutral)
+    }
+
+    @Test func eveningAfterMidnightAndLateWake() {
+        // A night owl: warm from 22:00, bed at 02:00, up at 10:00.
+        let owl = EveningLighting(isOn: true, evening: 22 * 60, bedtime: 2 * 60, wake: 10 * 60, warmth: 1, dimming: 0.4)
+        #expect(at(21, 0, owl).phase == .day)
+        #expect(at(1, 0, owl).phase == .beforeBed)
+        #expect(at(2, 0, owl).phase == .windDown)
+        #expect(at(9, 59, owl).phase == .windDown)
+        #expect(at(10, 40, owl).phase == .day)
+    }
+
+    @Test func strengthsAreClamped() {
+        let strong = EveningLighting(isOn: true, warmth: 3, dimming: 2)
+        #expect(at(0, 0, strong).effects == VideoEffects(saturation: 0.8, brightness: 0.4, warmth: 1))
+    }
+
+    @Test func nextChangeNamesTheComingEdge() {
+        #expect(SceneClock.nextChange(after: 12 * 60, lighting: lighting)?.minute == 19 * 60)
+        #expect(SceneClock.nextChange(after: 20 * 60, lighting: lighting)?.minute == 22 * 60)
+        #expect(SceneClock.nextChange(after: 23 * 60, lighting: lighting)?.minute == 7 * 60)
+        #expect(EveningLighting.clockText(7 * 60 + 5) == "07:05")
+    }
+
+    @Test func oldSettingsDecodeWithEveningOff() throws {
+        let settings = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"videos":{}}"#.utf8))
+        #expect(settings.evening == .standard)
+        #expect(!settings.evening.isOn)
+        let partial = try JSONDecoder().decode(EveningLighting.self, from: Data(#"{"isOn":true,"bedtime":1380}"#.utf8))
+        #expect(partial.isOn && partial.evening == 19 * 60 && partial.warmth == EveningLighting.standard.warmth)
+    }
+
+    @Test func scenePrefersTheNightVariant() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "vwall-tests-\(UUID().uuidString)/Sea.wallpaperscene")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let scene = WallpaperScene(name: "Sea", variants: [.init(kind: "any", video: "day.mov"),
+                                                           .init(kind: "night", video: "night.mov")])
+        try scene.save(to: folder)
+        #expect(try WallpaperScene.Playback.of(folder).video.lastPathComponent == "day.mov")
+        #expect(try WallpaperScene.Playback.of(folder, preferring: "night").video.lastPathComponent == "night.mov")
+        #expect(try WallpaperScene.Playback.of(folder, preferring: "rain").video.lastPathComponent == "day.mov")
+    }
+}
