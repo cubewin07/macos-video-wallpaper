@@ -31,7 +31,15 @@ struct VWall {
         switch arguments.first {
         case "add" where arguments.count == 2 || (arguments.count == 4 && arguments[2] == "--name"):
             let name = arguments.count == 4 ? arguments[3] : nil
-            let (video, backup) = try library.add(URL(fileURLWithPath: arguments[1]), name: name)
+            let shown = Shown()
+            let (video, backup) = try library.add(URL(fileURLWithPath: arguments[1]), name: name) { stage in
+                let line = switch stage {
+                case .converting(let done): "converting" + (done.map { " \(Int($0 * 100))%" } ?? "")
+                case .looping: "making it loop for an hour"
+                case .adding: "adding it to the wallpaper list"
+                }
+                if shown.replace(line) { FileHandle.standardError.write(Data("\(line)\n".utf8)) }
+            }
             print("added \"\(video.name)\" (\(video.id))\nbackup: \(backup.path)\nChoose it in System Settings > Wallpaper.")
 
         case "list" where arguments.count == 1:
@@ -65,6 +73,13 @@ struct VWall {
             print(usage)
             exit(64)
         }
+    }
+
+    /// The last progress line, so each is printed once.
+    final class Shown: @unchecked Sendable {
+        private let lock = NSLock()
+        private var last = ""
+        func replace(_ line: String) -> Bool { lock.withLock { defer { last = line }; return last != line } }
     }
 
     /// UUIDs of the connected displays, and of the main one.
