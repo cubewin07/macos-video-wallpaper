@@ -232,10 +232,10 @@ private struct VideoCard: View {
                 }
             }
             if item.lockID != nil {
-                Button("Remove from Lock Screen") { store.removeFromLockScreen(item) }
+                Button("Remove from Lock Screen List") { store.removeFromLockScreen(item) }
                     .disabled(store.progress != nil)
             } else {
-                Button("Add to Lock Screen") { store.addToLockScreen(item) }
+                Button("Add to Lock Screen List") { store.addToLockScreen(item) }
                     .disabled(store.progress != nil || store.isCatalogUnreadable || store.isMissing(item))
             }
             if let path = item.path {
@@ -373,10 +373,10 @@ private struct ActionBar: View {
                 .disabled(isBusy)
         }
         if item.lockID != nil {
-            Button("Remove from Lock Screen") { store.removeFromLockScreen(item) }
+            Button("Remove from Lock Screen List") { store.removeFromLockScreen(item) }
                 .disabled(isBusy)
         } else {
-            Button("Add to Lock Screen") { store.addToLockScreen(item) }
+            Button("Add to Lock Screen List") { store.addToLockScreen(item) }
                 .disabled(isBusy || store.isCatalogUnreadable || store.isMissing(item))
                 .help(store.isCatalogUnreadable ? "Open Wallpaper Settings once first." : "Converts a copy for macOS")
         }

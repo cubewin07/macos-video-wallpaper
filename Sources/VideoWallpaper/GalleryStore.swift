@@ -235,8 +235,9 @@ final class GalleryStore {
 
     func removeFromLockScreen(_ item: GalleryItem) {
         guard let lockID = item.lockID, progress == nil else { return }
-        confirm("Remove \"\(item.name)\" from the lock screen videos?",
-                "If it is selected in Wallpaper Settings, choose another wallpaper there.") { [weak self] in
+        let inUse = lockPlaces(lockID).map { "It is the lock screen on \($0) now, so choose another wallpaper there afterwards. " }
+        confirm("Remove \"\(item.name)\" from the lock screen list?",
+                (inUse ?? "") + "This deletes the converted copy. Your video file and desktop choices are kept.") { [weak self] in
             guard let self else { return }
             let library = model.library
             change("Removing \(item.name)…", subject: item.name, { try library.remove(lockID).video.id }) { _ in
