@@ -377,6 +377,23 @@ final class GalleryStore {
 
     // MARK: - Studio
 
+    /// The clip the studio sheet is open for.
+    var studio: StudioSource?
+
+    /// Opens the studio for a clip, asking for one when none is given.
+    func openStudio(_ source: URL? = nil) {
+        if let source { return studio = StudioSource(url: source) }
+        guard let window else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.movie]
+        panel.prompt = "Choose"
+        panel.message = "Choose a clip to make into a looping scene."
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in self?.studio = StudioSource(url: url) }
+        }
+    }
+
     /// Scenes made in the studio live in the app's data folder.
     var scenesFolder: URL { model.library.support.appending(path: "scenes") }
 
