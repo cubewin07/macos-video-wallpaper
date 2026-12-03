@@ -69,6 +69,7 @@ final class AppModel {
         change(&changed)
         try changed.save(to: file)
         let desktopsChanged = changed.videos != settings.videos || changed.panorama != settings.panorama
+            || changed.panoramaDisplays != settings.panoramaDisplays
         settings = changed
         if desktopsChanged { applySettings() }
         applyPowerPauses()
@@ -87,6 +88,7 @@ final class AppModel {
 
     private func applySettings() {
         // Panorama first, so per-monitor windows are not opened just to be closed.
+        player.panoramaDisplays = settings.panoramaDisplays.map(Set.init)
         player.panorama = settings.panorama.map { URL(fileURLWithPath: $0) }
         player.videos = settings.videos.mapValues { URL(fileURLWithPath: $0) }
     }

@@ -40,8 +40,10 @@ final class Player {
 
     /// Display UUID to video.
     var videos: [String: URL] = [:] { didSet { apply() } }
-    /// Spread across all monitors; while set it replaces `videos`.
+    /// Spread across monitors; on those it replaces `videos`.
     var panorama: URL? { didSet { if panorama != oldValue { apply() } } }
+    /// The monitors the panorama covers; nil means all.
+    var panoramaDisplays: Set<String>? { didSet { if panoramaDisplays != oldValue { apply() } } }
     private var outputs: [String: Output] = [:]
     private var span: Span?
     /// Playback resumes only when every reason has cleared (e.g. unlock while displays still sleep).
@@ -76,21 +78,20 @@ final class Player {
 
     /// Matches the windows to the connected monitors. Unchanged videos keep playing.
     func apply() {
-        if let panorama, FileManager.default.fileExists(atPath: panorama.path) {
-            for output in outputs.values {
-                output.player.pause()
-                output.window.close()
+        var spanned: Set<String> = []
+        if let panorama {
+            if FileManager.default.fileExists(atPath: panorama.path) {
+                let connected = NSScreen.screens.compactMap(\.displayUUID)
+                spanned = Set(connected.filter { panoramaDisplays?.contains($0) ?? true })
+            } else {
+                log("missing panorama video: \(panorama.path)")
             }
-            outputs = [:]
-            applySpan(panorama)
-            return
         }
-        if let panorama { log("missing panorama video: \(panorama.path)") }
-        closeSpan()
+        if let panorama, !spanned.isEmpty { applySpan(panorama, on: spanned) } else { closeSpan() }
 
         var wanted: [String: (screen: NSScreen, url: URL)] = [:]
         for screen in NSScreen.screens {
-            guard let id = screen.displayUUID, let url = videos[id] else { continue }
+            guard let id = screen.displayUUID, !spanned.contains(id), let url = videos[id] else { continue }
             guard FileManager.default.fileExists(atPath: url.path) else {
                 log("missing video for \(screen.localizedName): \(url.path)")
                 continue
@@ -113,14 +114,16 @@ final class Player {
         log("showing \(outputs.count) window(s)")
     }
 
-    private func applySpan(_ url: URL) {
+    private func applySpan(_ url: URL, on ids: Set<String>) {
         if span?.url != url {
             closeSpan()
             let (player, looper) = makePlayer(url)
             span = Span(url: url, player: player, looper: looper)
         }
         guard var span else { return }
-        let screens = NSScreen.screens.compactMap { screen in screen.displayUUID.map { ($0, screen) } }
+        let screens = NSScreen.screens.compactMap { screen in
+            screen.displayUUID.flatMap { ids.contains($0) ? ($0, screen) : nil }
+        }
         let union = Panorama.union(screens.map(\.1.frame))
 
         CATransaction.begin()
