@@ -8,6 +8,8 @@ final class AppModel {
     let library = Library.standard()
     let power = PowerMonitor()
     let windows = WindowGeometry()
+    /// Shown only by features that draw above other apps.
+    let overlays = OverlayWindows()
     /// Called after power conditions or covered monitors change, so open views can update.
     var onPlaybackChange: (() -> Void)?
     private let file: URL
