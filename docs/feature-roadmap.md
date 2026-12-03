@@ -29,7 +29,7 @@ Each item links to its GitHub issue.
 ## Phase 2: Scene intelligence
 
 - **[#10](https://github.com/cubewin07/macos-video-wallpaper/issues/10) Time-of-day & real-weather scenes.** Dawn / day / dusk / night variants crossfaded by real sun position (compute locally from lat/long); rain variant from a weather API.
-- **[#11](https://github.com/cubewin07/macos-video-wallpaper/issues/11) Screen-time aware lighting.** Evening warm/dim grade on top of the scene; late-night "wind down" scene. *Overlaps with #10. Implement both as one "scene clock" that outputs variant + color grade.*
+- **[#11](https://github.com/cubewin07/macos-video-wallpaper/issues/11) Screen-time aware lighting.** Evening warm/dim grade on top of the scene; late-night "wind down" scene. *Overlaps with #10. Implement both as one "scene clock" that outputs variant + color grade.* **Done 2026-12-03:** `SceneClock` in the core turns the user's evening, bedtime and wake times into `VideoEffects` and a preferred variant (`night` during the wind-down). Times come from a schedule, not the sun; #10 adds sun times and the other variants to the same clock.
 - **[#12](https://github.com/cubewin07/macos-video-wallpaper/issues/12) Window-aware wallpaper.** Blur/dim behind the focused window; subtle zoom / reveal on uncovered regions. Needs F3 + F5.
 - **[#13](https://github.com/cubewin07/macos-video-wallpaper/issues/13) Parallax depth wallpaper.** Split image/video into depth layers (Vision / Core ML depth estimation at import time) and shift slightly with cursor position.
 
