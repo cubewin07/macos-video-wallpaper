@@ -17,10 +17,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var pausesWhenHot: Bool
     /// A monitor's video stops while windows hide all of it, as a full-screen app does.
     public var pausesWhenCovered: Bool
+    /// One video spread across all monitors as they are arranged. While set, it replaces
+    /// `videos`, which are kept for switching back to a video per monitor.
+    public var panorama: String?
 
     public init(videos: [String: String] = [:], library: [String] = [], lockScreen: [String: String] = [:],
                 showsInDock: Bool = false, pausesOnBattery: Bool = true, pausesWhenHot: Bool = true,
-                pausesWhenCovered: Bool = true) {
+                pausesWhenCovered: Bool = true, panorama: String? = nil) {
         self.videos = videos
         self.library = library
         self.lockScreen = lockScreen
@@ -28,7 +31,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.pausesOnBattery = pausesOnBattery
         self.pausesWhenHot = pausesWhenHot
         self.pausesWhenCovered = pausesWhenCovered
+        self.panorama = panorama
     }
+
+    /// Whether any desktop plays a video, spread or per monitor.
+    public var hasDesktopVideo: Bool { panorama != nil || !videos.isEmpty }
 
     /// Keys added in later versions may be missing.
     public init(from decoder: Decoder) throws {
@@ -40,6 +47,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         pausesOnBattery = try values.decodeIfPresent(Bool.self, forKey: .pausesOnBattery) ?? true
         pausesWhenHot = try values.decodeIfPresent(Bool.self, forKey: .pausesWhenHot) ?? true
         pausesWhenCovered = try values.decodeIfPresent(Bool.self, forKey: .pausesWhenCovered) ?? true
+        panorama = try values.decodeIfPresent(String.self, forKey: .panorama)
     }
 
     public mutating func addToLibrary(_ path: String) {
@@ -50,6 +58,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public mutating func forget(_ path: String) {
         library.removeAll { $0 == path }
         videos = videos.filter { $0.value != path }
+        if panorama == path { panorama = nil }
         lockScreen[path] = nil
     }
 
