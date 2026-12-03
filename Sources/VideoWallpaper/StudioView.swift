@@ -70,7 +70,8 @@ final class StudioModel {
         outPoint = duration
         inPoint = 0
         pictureSize = await SceneMedia.pictureSize(source)
-        player.play()
+        // The sheet may have closed while this loaded; stop() removed the observer then.
+        if observer != nil { player.play() }
     }
 
     private func seek(_ seconds: Double) {
