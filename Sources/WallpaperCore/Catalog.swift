@@ -29,6 +29,15 @@ public struct Catalog: Sendable {
         }
     }
 
+    /// Asset ID to display name for every entry, Apple's and other apps' included.
+    public func names() throws -> [String: String] {
+        let assets = try load()["assets"] as! [[String: Any]]
+        return Dictionary(assets.compactMap { asset in
+            guard let id = asset["id"] as? String else { return nil }
+            return (id, asset["accessibilityLabel"] as? String ?? id)
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
     public func backUp(into directory: URL) throws -> URL {
         let formatter = DateFormatter()
         // Fixed, so names sort by time whatever the user's calendar and digits are.

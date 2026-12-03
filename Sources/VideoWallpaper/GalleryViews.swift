@@ -202,7 +202,7 @@ private struct MonitorTile: View {
         Button(action: select) {
             ZStack(alignment: .bottomLeading) {
                 if showsScreen { screen } else { Color.clear }
-                Text(display.name)
+                Text("\(display.number) · \(display.name)")
                     .font(.caption2.weight(.medium))
                     .lineLimit(1)
                     .padding(.horizontal, 7)
@@ -302,6 +302,9 @@ private struct VideoCard: View {
                 preview
                     .aspectRatio(16 / 9, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 9))
+                    .overlay(alignment: .topTrailing) {
+                        if let id = item.lockID { LockBadge(store: store, id: id) }
+                    }
                     .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.primary.opacity(0.12)))
                     .padding(3)
                     .overlay(RoundedRectangle(cornerRadius: 12)
@@ -337,10 +340,10 @@ private struct VideoCard: View {
                     .disabled(store.isMissing(item) || item.isPanorama || store.displays.count < 2)
             }
             if item.lockID != nil {
-                Button("Remove from Lock Screen") { store.removeFromLockScreen(item) }
+                Button("Remove from Lock Screen List") { store.removeFromLockScreen(item) }
                     .disabled(store.progress != nil)
             } else {
-                Button("Add to Lock Screen") { store.addToLockScreen(item) }
+                Button("Add to Lock Screen List") { store.addToLockScreen(item) }
                     .disabled(store.progress != nil || store.isCatalogUnreadable || store.isMissing(item))
             }
             if let path = item.path, !WallpaperScene.isBundle(URL(fileURLWithPath: path)) {
@@ -376,7 +379,7 @@ private struct VideoCard: View {
 
 }
 
-/// One short line under a card's name: where the video shows right now.
+/// One short line under a card's name: where the video shows on the desktop.
 private struct WhereShown: View {
     let store: GalleryStore
     let item: GalleryItem
@@ -392,13 +395,12 @@ private struct WhereShown: View {
             let names = store.names(monitors.map(\.id))
             places.append(item.isPanorama ? "Spanned: \(names)" : names == "Desktop" ? "Desktop" : "On \(names)")
         }
-        if item.lockID != nil { places.append("Lock screen") }
         return places
     }
 
     var body: some View {
         let places = places
-        Text(places.isEmpty ? "Not in use" : places.joined(separator: " · "))
+        Text(places.isEmpty ? "Not on desktop" : places.joined(separator: " · "))
             .font(.caption)
             .foregroundStyle(places.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color.accentColor))
             .lineLimit(1)
@@ -408,8 +410,44 @@ private struct WhereShown: View {
 
     private var tooltip: String {
         var lines = monitors.map { item.isPanorama ? "Spanned across \($0.name)" : "Plays on \($0.name)" }
-        if item.lockID != nil { lines.append("In the lock screen list (pick it in Wallpaper Settings)") }
-        return lines.isEmpty ? "Not on any monitor or the lock screen" : lines.joined(separator: "\n")
+        if let id = item.lockID {
+            lines.append(store.lockPlaces(id).map { "Lock screen on \($0)" }
+                ?? "In the lock screen list (pick it in Wallpaper Settings)")
+        }
+        return lines.isEmpty ? "Not on any desktop or lock screen" : lines.joined(separator: "\n")
+    }
+}
+
+/// A lock and the numbers of the monitors whose lock screen shows the video.
+/// A filled number means every Space of that monitor; an outlined one, only some.
+private struct LockBadge: View {
+    let store: GalleryStore
+    let id: String
+
+    var body: some View {
+        let use = store.lockUse(id)
+        if !use.isEmpty {
+            HStack(spacing: 4) {
+                Image(systemName: "lock.fill")
+                ForEach(use, id: \.display.id) { entry in
+                    Text("\(entry.display.number)")
+                        .monospacedDigit()
+                        .foregroundStyle(entry.everySpace ? .black : .white)
+                        .frame(width: 16, height: 16)
+                        .background(entry.everySpace ? .white : .clear, in: Circle())
+                        .overlay(Circle().strokeBorder(.white, lineWidth: 1))
+                }
+            }
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .background(.black.opacity(0.65), in: Capsule())
+            .padding(6)
+            .help("Lock screen on \(store.lockPlaces(id) ?? "")")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Lock screen on \(store.lockPlaces(id) ?? "")")
+        }
     }
 }
 
@@ -472,10 +510,10 @@ private struct ActionBar: View {
                 .disabled(isBusy)
         }
         if item.lockID != nil {
-            Button("Remove from Lock Screen") { store.removeFromLockScreen(item) }
+            Button("Remove from Lock Screen List") { store.removeFromLockScreen(item) }
                 .disabled(isBusy)
         } else {
-            Button("Add to Lock Screen") { store.addToLockScreen(item) }
+            Button("Add to Lock Screen List") { store.addToLockScreen(item) }
                 .disabled(isBusy || store.isCatalogUnreadable || store.isMissing(item))
                 .help(store.isCatalogUnreadable ? "Open Wallpaper Settings once first." : "Converts a copy for macOS")
         }
