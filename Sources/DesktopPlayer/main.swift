@@ -1,107 +1,58 @@
 import AppKit
-import AVFoundation
+import WallpaperCore
 
-/// Test 2 prototype: one click-through looping video window per display. Writes no system files.
-/// Usage: DesktopPlayer <video> [--seconds N]
-@MainActor
-final class Controller {
-    private let url: URL
-    private var windows: [NSWindow] = []
-    private var players: [AVQueuePlayer] = []
-    private var loopers: [AVPlayerLooper] = []
-    /// Playback resumes only when every reason has cleared (e.g. unlock while displays still sleep).
-    private var pauseReasons: Set<String> = []
+/// Plays the remembered video of each monitor until Control-C.
+let usage = """
+usage: DesktopPlayer [<video> [--display <number>]] [--seconds N]
+       DesktopPlayer --list
+A <video> is remembered for one monitor, or for all connected monitors without --display.
+"""
 
-    init(url: URL) { self.url = url }
-
-    func rebuild() {
-        players.forEach { $0.pause() }
-        windows.forEach { $0.close() }
-        windows = []; players = []; loopers = []
-
-        for screen in NSScreen.screens {
-            let window = NSWindow(contentRect: screen.frame, styleMask: .borderless,
-                                  backing: .buffered, defer: false)
-            window.setFrame(screen.frame, display: false)
-            window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1)
-            window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
-            window.ignoresMouseEvents = true
-            window.hasShadow = false
-            window.backgroundColor = .black
-            window.isReleasedWhenClosed = false
-
-            let player = AVQueuePlayer()
-            player.isMuted = true
-            player.preventsDisplaySleepDuringVideoPlayback = false
-            loopers.append(AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url)))
-
-            let layer = AVPlayerLayer(player: player)
-            layer.videoGravity = .resizeAspectFill
-            let view = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
-            view.layer = layer
-            view.wantsLayer = true
-            window.contentView = view
-            window.orderFront(nil)
-
-            if pauseReasons.isEmpty { player.play() }
-            windows.append(window)
-            players.append(player)
-        }
-        log("showing \(windows.count) window(s)")
-    }
-
-    func set(_ reason: String, paused: Bool) {
-        if paused { pauseReasons.insert(reason) } else { pauseReasons.remove(reason) }
-        players.forEach { pauseReasons.isEmpty ? $0.play() : $0.pause() }
-        log("\(reason) \(paused ? "began" : "ended"); playing=\(pauseReasons.isEmpty)")
-    }
-
-    func status() {
-        let times = players.map { String(format: "%.1f(rate %.0f)", $0.currentTime().seconds, $0.rate) }
-        log("position \(times.joined(separator: " ")) loops=\(loopers.map(\.loopCount))")
-    }
-
-    func log(_ message: String) {
-        print("\(Date().ISO8601Format()) \(message)")
-        fflush(stdout)
-    }
-}
-
-let arguments = Array(CommandLine.arguments.dropFirst())
-guard let path = arguments.first, FileManager.default.fileExists(atPath: path) else {
-    print("usage: DesktopPlayer <video> [--seconds N]")
-    exit(64)
+var arguments = Array(CommandLine.arguments.dropFirst())
+/// Removes `name <number>` from the arguments and returns the number.
+func option(_ name: String, in arguments: inout [String]) -> Double? {
+    guard let i = arguments.firstIndex(of: name), i + 1 < arguments.count,
+          let value = Double(arguments[i + 1]) else { return nil }
+    arguments.removeSubrange(i...i + 1)
+    return value
 }
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
-let controller = Controller(url: URL(fileURLWithPath: path))
+let file = DesktopSettings.file(in: Library.standard().support)
+var settings = DesktopSettings.load(from: file)
+let screens = NSScreen.screens
+let seconds = option("--seconds", in: &arguments)
+let display = option("--display", in: &arguments).map { Int($0) }
 
-@MainActor
-func observe(_ center: NotificationCenter, _ name: String, _ reason: String, paused: Bool) {
-    center.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { _ in
-        MainActor.assumeIsolated { controller.set(reason, paused: paused) }
+if arguments == ["--list"] {
+    for (number, screen) in screens.enumerated() {
+        let video = screen.displayUUID.flatMap { settings.videos[$0] } ?? "no video"
+        print("\(number + 1)  \(screen.localizedName)  \(video)")
     }
+    exit(0)
+}
+if let path = arguments.first {
+    guard arguments.count == 1, FileManager.default.fileExists(atPath: path),
+          display.map({ screens.indices.contains($0 - 1) }) ?? true
+    else {
+        print(usage)
+        exit(64)
+    }
+    let targets = display.map { [screens[$0 - 1]] } ?? screens
+    for id in targets.compactMap(\.displayUUID) {
+        settings.videos[id] = URL(fileURLWithPath: path).path
+    }
+    try settings.save(to: file)
 }
 
-let distributed = DistributedNotificationCenter.default()
-observe(distributed, "com.apple.screenIsLocked", "lock", paused: true)
-observe(distributed, "com.apple.screenIsUnlocked", "lock", paused: false)
-observe(distributed, "com.apple.screensaver.didstart", "screensaver", paused: true)
-observe(distributed, "com.apple.screensaver.didstop", "screensaver", paused: false)
-let workspace = NSWorkspace.shared.notificationCenter
-observe(workspace, NSWorkspace.screensDidSleepNotification.rawValue, "display-sleep", paused: true)
-observe(workspace, NSWorkspace.screensDidWakeNotification.rawValue, "display-sleep", paused: false)
-
-NotificationCenter.default.addObserver(
-    forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
-) { _ in MainActor.assumeIsolated { controller.rebuild() } }
-
-controller.rebuild()
+let player = Player()
+player.observeSystem()
+player.videos = settings.videos.mapValues { URL(fileURLWithPath: $0) }
 Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
-    MainActor.assumeIsolated { controller.status() }
+    MainActor.assumeIsolated { player.status() }
 }
-if let i = arguments.firstIndex(of: "--seconds"), i + 1 < arguments.count, let n = Double(arguments[i + 1]) {
-    Timer.scheduledTimer(withTimeInterval: n, repeats: false) { _ in exit(0) }
+if let seconds {
+    Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { _ in exit(0) }
 }
 app.run()
