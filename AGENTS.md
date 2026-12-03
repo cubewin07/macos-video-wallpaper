@@ -6,7 +6,7 @@ Instructions for every agent working in this repository. Start by reading [`docs
 
 ## 1. Goal & Scope
 
-Build and test a **clean-room** macOS tool/app (Swift 6, AppKit + AVFoundation; `ffmpeg` is used for conversion for now) that plays custom looping videos continuously on the desktop and natively on the macOS lock screen.
+Build and test a **clean-room** macOS tool/app (Swift 6, AppKit + AVFoundation, SwiftUI for the settings window; `ffmpeg` is used for conversion for now) that plays custom looping videos continuously on the desktop and natively on the macOS lock screen.
 
 - **Target OS:** macOS 14.6+ (investigation verified on macOS 27.2.1 / Build 26B131).
 - **Clean-room rule:** Never copy, decompile, or redistribute third-party app binaries, licensing code, or bundled assets. Use only macOS public APIs (`AppKit`, `AVFoundation`, `CoreGraphics`) and the observed user-space macOS `com.apple.wallpaper` data formats documented in [`docs/report.md`](./docs/report.md).
