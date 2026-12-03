@@ -295,15 +295,17 @@ private struct VideoCard: View {
                     .aspectRatio(16 / 9, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 9))
                     .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.primary.opacity(0.12)))
-                    .overlay(alignment: .topTrailing) { badges }
                     .padding(3)
                     .overlay(RoundedRectangle(cornerRadius: 12)
                         .strokeBorder(Color.accentColor, lineWidth: 3)
                         .opacity(isSelected ? 1 : 0))
-                Text(item.name)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .padding(.horizontal, 3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.name)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    WhereShown(store: store, item: item)
+                }
+                .padding(.horizontal, 3)
             }
             .contentShape(Rectangle())
         }
@@ -360,23 +362,42 @@ private struct VideoCard: View {
         }
     }
 
-    private var badges: some View {
-        HStack(spacing: 4) {
-            if !item.displays.isEmpty { badge("display", "On a desktop") }
-            if item.isPanorama { badge("display.2", "Spread across monitors") }
-            if item.lockID != nil { badge("lock.fill", "On the lock screen list") }
-        }
-        .padding(6)
+}
+
+/// One short line under a card's name: where the video shows right now.
+private struct WhereShown: View {
+    let store: GalleryStore
+    let item: GalleryItem
+
+    /// The monitors showing it, left to right as the stage draws them.
+    private var monitors: [GalleryStore.Display] {
+        store.displays.filter { item.displays.contains($0.id) }
     }
 
-    private func badge(_ symbol: String, _ meaning: String) -> some View {
-        Image(systemName: symbol)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.white)
-            .frame(width: 22, height: 18)
-            .background(.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 5))
-            .help(meaning)
-            .accessibilityLabel(meaning)
+    private var places: [String] {
+        var places: [String] = []
+        if !monitors.isEmpty {
+            let names = store.names(monitors.map(\.id))
+            places.append(item.isPanorama ? "Spanned: \(names)" : names == "Desktop" ? "Desktop" : "On \(names)")
+        }
+        if item.lockID != nil { places.append("Lock screen") }
+        return places
+    }
+
+    var body: some View {
+        let places = places
+        Text(places.isEmpty ? "Not in use" : places.joined(separator: " · "))
+            .font(.caption)
+            .foregroundStyle(places.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color.accentColor))
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .help(tooltip)
+    }
+
+    private var tooltip: String {
+        var lines = monitors.map { item.isPanorama ? "Spanned across \($0.name)" : "Plays on \($0.name)" }
+        if item.lockID != nil { lines.append("In the lock screen list (pick it in Wallpaper Settings)") }
+        return lines.isEmpty ? "Not on any monitor or the lock screen" : lines.joined(separator: "\n")
     }
 }
 
