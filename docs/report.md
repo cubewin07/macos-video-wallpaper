@@ -439,3 +439,8 @@ Converted copies follow use: after a change, at launch, and when the gallery win
 - **Observed (`vwall add` on a copy of the catalog, Cat Pond, 14 s):** converting 29%, 62%, 94%, then looping and adding.
 - **Not checked:** the app's progress line and bar by eye.
 - **Later the same day:** the line became a step tracker (dots: done, current, waiting), and the card being set shows a progress ring, then a check for 2.5 s. The user confirmed the plain steps worked; the tracker and ring are not checked by eye. Then, as converting takes almost all the time and the other steps finish at once, the track after the current dot fills with the step and the time left is shown (`TimeLeft`, from the average rate so far).
+
+**Lock Screen view (same day).** The gallery's monitors can be shown as lock screens: each monitor draws the still of its lock screen copy (the converted thumbnail, so the same crop the lock screen plays) under a drawn clock and account, and a video can be previewed on one monitor before setting it.
+
+- **Not shown:** Apple wallpapers' pictures (only their names; their stills are not in the user's catalog).
+- **Not checked:** the view by eye, and how close the drawn clock is to the real lock screen.
