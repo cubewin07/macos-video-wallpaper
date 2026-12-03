@@ -590,11 +590,13 @@ private struct SettingsPopover: View {
         VStack(alignment: .leading, spacing: 10) {
             SettingsControls(store: store)
             Divider()
+            EveningControls(store: store)
+            Divider()
             Text("Desktop videos play while Video Wallpaper is running.")
             Text(verbatim: "Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development")")
         }
         .font(.callout)
         .padding(16)
-        .frame(width: 260, alignment: .leading)
+        .frame(width: 320, alignment: .leading)
     }
 }

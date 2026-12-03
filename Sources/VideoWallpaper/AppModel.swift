@@ -14,6 +14,13 @@ final class AppModel {
     var onPlaybackChange: (() -> Void)?
     private let file: URL
     private(set) var settings: AppSettings
+    /// What evening lighting says now (#11); updated every minute while it is on.
+    private(set) var clock = SceneClock.state(atMinute: 0, lighting: .standard)
+    private var clockTimer: Timer?
+    /// `VWALL_EFFECTS`, a developer switch that replaces the clock's look (docs/render-pipeline.md).
+    private var fixedEffects: VideoEffects?
+    /// Shows the bedtime look now, while the user tunes it.
+    var previewsBedtime = false { didSet { if previewsBedtime != oldValue { applyClock() } } }
     /// True while a lock screen video is being added or removed. Quitting waits for it.
     var isChangingLockScreen = false {
         didSet {
@@ -33,12 +40,12 @@ final class AppModel {
     }
 
     func start() {
-        // A developer switch until a feature (screen-time lighting, #11) sets effects; see docs/render-pipeline.md.
         if let text = ProcessInfo.processInfo.environment["VWALL_EFFECTS"] {
-            if let effects = VideoEffects(parsing: text) { player.effects = effects }
-            else { player.log("VWALL_EFFECTS not understood: \(text)") }
+            fixedEffects = VideoEffects(parsing: text)
+            if fixedEffects == nil { player.log("VWALL_EFFECTS not understood: \(text)") }
         }
         player.observeSystem()
+        applyClock()
         applySettings()
         applyDockPolicy()
         power.onChange = { [weak self] in
@@ -77,7 +84,9 @@ final class AppModel {
         try changed.save(to: file)
         let desktopsChanged = changed.videos != settings.videos || changed.panorama != settings.panorama
             || changed.panoramaDisplays != settings.panoramaDisplays
+        let eveningChanged = changed.evening != settings.evening
         settings = changed
+        if eveningChanged { applyClock() }
         if desktopsChanged { applySettings() }
         applyPowerPauses()
         applyWindowWatching()
@@ -88,6 +97,36 @@ final class AppModel {
         let pauses = settings.powerPauses(power.conditions)
         player.log("power: battery=\(power.conditions.onBattery) thermal=\(power.conditions.thermalState.rawValue)")
         for pause in PowerPause.allCases { player.set(pause.rawValue, paused: pauses.contains(pause)) }
+    }
+
+    /// Sets the look and scene variant for the time of day, and checks again each minute while
+    /// evening lighting is on. Off, the timer stops and videos keep the plain, free layers.
+    private func applyClock() {
+        let now = Date()
+        let phase = clock.phase
+        clock = SceneClock.state(at: now, lighting: settings.evening)
+        var bedtime = settings.evening
+        bedtime.isOn = true
+        let shown = previewsBedtime ? SceneClock.state(atMinute: Double(bedtime.bedtime), lighting: bedtime) : clock
+        let effects = fixedEffects ?? shown.effects
+        if effects != player.effects || shown.preferredVariant != player.preferredVariant {
+            player.log("clock: \(shown.phase.rawValue)\(previewsBedtime ? " (preview)" : "") at \(now.formatted(date: .omitted, time: .shortened))")
+        }
+        player.effects = effects
+        player.preferredVariant = shown.preferredVariant
+        if clock.phase != phase { onPlaybackChange?() }
+
+        if settings.evening.isOn, clockTimer == nil {
+            let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.applyClock() }
+            }
+            timer.tolerance = 5
+            RunLoop.main.add(timer, forMode: .common)
+            clockTimer = timer
+        } else if !settings.evening.isOn {
+            clockTimer?.invalidate()
+            clockTimer = nil
+        }
     }
 
     /// Picks up video files that were missing and are back.

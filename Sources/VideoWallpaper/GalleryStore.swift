@@ -41,6 +41,9 @@ final class GalleryStore {
     /// Battery or heat pausing playback right now.
     private(set) var powerPauses: Set<PowerPause> = []
     private(set) var pausesWhenCovered = true
+    /// Warm and dim through the evening (#11), and what it is doing now.
+    private(set) var evening = EveningLighting.standard
+    private(set) var clock = SceneClock.state(atMinute: 0, lighting: .standard)
     /// Monitors paused because windows hide them.
     private(set) var coveredDisplays: Set<String> = []
     /// The video spread across all monitors, if any.
@@ -109,6 +112,8 @@ final class GalleryStore {
         pausesWhenHot = model.settings.pausesWhenHot
         powerPauses = model.settings.powerPauses(model.power.conditions)
         pausesWhenCovered = model.settings.pausesWhenCovered
+        evening = model.settings.evening
+        clock = model.clock
         coveredDisplays = model.player.coveredDisplays
         panorama = model.settings.panorama.map { URL(fileURLWithPath: $0) }
         model.refreshPlayer()
@@ -511,6 +516,28 @@ final class GalleryStore {
     func setPausesOnBattery(_ pauses: Bool) { save { $0.pausesOnBattery = pauses } }
     func setPausesWhenHot(_ pauses: Bool) { save { $0.pausesWhenHot = pauses } }
     func setPausesWhenCovered(_ pauses: Bool) { save { $0.pausesWhenCovered = pauses } }
+
+    // MARK: - Evening lighting
+
+    func setEvening(_ change: (inout EveningLighting) -> Void) {
+        save { change(&$0.evening) }
+    }
+
+    /// While true, the desktop shows the bedtime look instead of the look for now, until the
+    /// user stops it or closes the panel.
+    var previewsBedtime = false { didSet { model.previewsBedtime = previewsBedtime } }
+
+    /// One line on what evening lighting does now and next.
+    var eveningStatus: String {
+        let text = EveningLighting.clockText
+        switch clock.phase {
+        case .day: return "Normal look now · warmer from \(text(evening.start))"
+        case .evening: return "Warm now · starts dimming at \(text(evening.bedtime - EveningLighting.dimLead))"
+        case .beforeBed: return "Getting darker · darkest at \(text(evening.bedtime))"
+        case .windDown: return "Bedtime look until \(text(evening.wake))"
+        case .morning: return "Fading back · normal by \(text(evening.wake + EveningLighting.fadeOut))"
+        }
+    }
 
     func setShowsInDock(_ shows: Bool) {
         save { $0.showsInDock = shows }

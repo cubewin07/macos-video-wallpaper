@@ -30,9 +30,11 @@ final class Player {
         let player: AVQueuePlayer
         let looper: AVPlayerLooper
         /// An `AVPlayerLayer`, or an `EffectLayer` while effects are on.
-        let layer: CALayer
-        let effect: EffectSource?
-        let focus: WallpaperScene.Focus?
+        var layer: CALayer
+        var effect: EffectSource?
+        /// What `url` resolved to: for a scene, the variant that plays.
+        let playback: WallpaperScene.Playback
+        var focus: WallpaperScene.Focus? { playback.focus }
         /// Known once loaded; needed only to place a focus point.
         var videoSize: CGSize?
     }
@@ -43,8 +45,9 @@ final class Player {
         let url: URL
         let player: AVQueuePlayer
         let looper: AVPlayerLooper
-        let effect: EffectSource?
-        let focus: WallpaperScene.Focus?
+        var effect: EffectSource?
+        let playback: WallpaperScene.Playback
+        var focus: WallpaperScene.Focus? { playback.focus }
         var videoSize: CGSize?
         var windows: [String: NSWindow] = [:]
     }
@@ -55,15 +58,18 @@ final class Player {
     var panorama: URL? { didSet { if panorama != oldValue { apply() } } }
     /// The monitors the panorama covers; nil means all.
     var panoramaDisplays: Set<String>? { didSet { if panoramaDisplays != oldValue { apply() } } }
+    /// A scene variant kind to play where a scene has it, such as "night" during the wind-down
+    /// (#11); other scenes and plain videos are not touched.
+    var preferredVariant: String? { didSet { if preferredVariant != oldValue { apply() } } }
     private var outputs: [String: Output] = [:]
     private var span: Span?
 
     /// Looks drawn on every desktop video. Neutral keeps the plain layers, which cost nothing extra;
-    /// turning effects on or off rebuilds the windows, changing them only redraws.
+    /// turning effects on or off swaps the layers, changing them only redraws.
     var effects = VideoEffects.none {
         didSet {
             guard effects != oldValue else { return }
-            if effects.isNeutral != oldValue.isNeutral { return rebuild() }
+            if effects.isNeutral != oldValue.isNeutral { return swapLayers() }
             outputs.values.forEach { $0.effect?.effects = effects }
             span?.effect?.effects = effects
         }
@@ -81,12 +87,42 @@ final class Player {
         return EffectSource(player: player, renderer: renderer, effects: effects)
     }
 
-    private func rebuild() {
-        for output in outputs.values { close(output) }
-        outputs = [:]
-        closeSpan()
+    /// Switches every window between the plain layer and the effect layer. The players are kept,
+    /// so the videos carry on from where they are instead of starting their loops again.
+    private func swapLayers() {
         log("effects \(effects.isNeutral ? "off" : "on: \(effects)")")
-        apply()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (id, var output) in outputs {
+            guard let view = output.window.contentView else { continue }
+            output.effect?.stop()
+            output.layer.removeFromSuperlayer()
+            output.effect = makeEffect(output.player)
+            output.layer = output.effect?.makeLayer(in: view) ?? {
+                let layer = AVPlayerLayer(player: output.player)
+                view.layer?.addSublayer(layer)
+                return layer
+            }()
+            outputs[id] = output
+            layOut(output)
+        }
+        if var span {
+            span.effect?.stop()
+            span.effect = makeEffect(span.player)
+            for view in span.windows.values.compactMap(\.contentView) {
+                view.layer?.sublayers?.forEach { $0.removeFromSuperlayer() }
+                if let effect = span.effect {
+                    _ = effect.makeLayer(in: view)
+                } else {
+                    view.layer?.addSublayer(AVPlayerLayer(player: span.player))
+                }
+            }
+            self.span = span
+        }
+        CATransaction.commit()
+        // Places the panorama's new layers.
+        if span != nil { apply() }
+        updatePlayback()
     }
 
     private func close(_ output: Output) {
@@ -151,7 +187,7 @@ final class Player {
             wanted[id] = (screen, url, playback)
         }
 
-        for (id, output) in outputs where wanted[id]?.url != output.url {
+        for (id, output) in outputs where wanted[id]?.url != output.url || wanted[id]?.playback != output.playback {
             close(output)
             outputs[id] = nil
         }
@@ -161,8 +197,9 @@ final class Player {
                 layOut(output)
             } else {
                 outputs[id] = makeOutput(target.url, target.playback, on: target.screen, playing: shouldPlay(id))
+                log("playing \(target.playback.video.lastPathComponent) on \(target.screen.localizedName)")
                 loadSize(target.playback) { [weak self] size in
-                    guard let self, var output = outputs[id], output.url == target.url else { return }
+                    guard let self, var output = outputs[id], output.playback == target.playback else { return }
                     output.videoSize = size
                     outputs[id] = output
                     layOut(output)
@@ -175,7 +212,7 @@ final class Player {
     /// What a video or scene folder plays, or nil (logged) when it cannot play.
     private func playback(of url: URL, for place: String) -> WallpaperScene.Playback? {
         do {
-            let playback = try WallpaperScene.Playback.of(url)
+            let playback = try WallpaperScene.Playback.of(url, preferring: preferredVariant)
             guard FileManager.default.fileExists(atPath: playback.video.path) else {
                 log("missing video for \(place): \(playback.video.path)")
                 return nil
@@ -213,13 +250,12 @@ final class Player {
     }
 
     private func applySpan(_ url: URL, _ playback: WallpaperScene.Playback, on ids: Set<String>) {
-        if span?.url != url {
+        if span?.url != url || span?.playback != playback {
             closeSpan()
             let (player, looper) = makePlayer(playback)
-            span = Span(url: url, player: player, looper: looper, effect: makeEffect(player),
-                        focus: playback.focus)
+            span = Span(url: url, player: player, looper: looper, effect: makeEffect(player), playback: playback)
             loadSize(playback) { [weak self] size in
-                guard let self, self.span?.url == url else { return }
+                guard let self, self.span?.playback == playback else { return }
                 self.span?.videoSize = size
                 self.apply()
             }
@@ -319,7 +355,7 @@ final class Player {
         window.orderFront(nil)
 
         let output = Output(url: url, window: window, player: player, looper: looper, layer: layer, effect: effect,
-                            focus: playback.focus)
+                            playback: playback)
         layOut(output)
         if playing { player.play() }
         return output

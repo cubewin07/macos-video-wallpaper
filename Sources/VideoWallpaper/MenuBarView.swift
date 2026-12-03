@@ -36,6 +36,8 @@ struct MenuBarView: View {
             Divider()
             section("Lock Screen") { LockScreenStatus(store: store) }
             Divider()
+            section("Evening") { EveningControls(store: store) }
+            Divider()
             section("Settings") {
                 SettingsControls(store: store)
                 Button("Open Data Folder") { store.openDataFolder() }

@@ -22,6 +22,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var panorama: String?
     /// Monitors the panorama covers; nil means all. The others keep their own `videos`.
     public var panoramaDisplays: [String]?
+    /// Warms and dims desktop videos through the evening (issue #11).
+    public var evening: EveningLighting = .standard
 
     public init(videos: [String: String] = [:], library: [String] = [], lockScreen: [String: String] = [:],
                 showsInDock: Bool = false, pausesOnBattery: Bool = true, pausesWhenHot: Bool = true,
@@ -58,6 +60,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         pausesWhenCovered = try values.decodeIfPresent(Bool.self, forKey: .pausesWhenCovered) ?? true
         panorama = try values.decodeIfPresent(String.self, forKey: .panorama)
         panoramaDisplays = try values.decodeIfPresent([String].self, forKey: .panoramaDisplays)
+        evening = try values.decodeIfPresent(EveningLighting.self, forKey: .evening) ?? .standard
     }
 
     public mutating func addToLibrary(_ path: String) {

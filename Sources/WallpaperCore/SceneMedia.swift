@@ -68,17 +68,23 @@ extension WallpaperScene {
         public let focus: Focus?
     }
 
-    public func playback(in bundle: URL) -> Playback? {
-        current.map { Playback(video: WallpaperScene.resolve($0.video, in: bundle), loop: $0.loop, focus: $0.focus) }
+    /// `preferring` a kind such as "night" plays that variant when the scene has it.
+    public func playback(in bundle: URL, preferring kind: String? = nil) -> Playback? {
+        let variant = kind.flatMap { kind in variants.first { $0.kind == kind } } ?? current
+        return variant.map { Playback(video: WallpaperScene.resolve($0.video, in: bundle), loop: $0.loop, focus: $0.focus) }
     }
+
+    /// Whether a variant of this kind exists.
+    public func has(_ kind: String) -> Bool { variants.contains { $0.kind == kind } }
 }
 
 extension WallpaperScene.Playback {
-    /// What a desktop entry plays: a plain video as it is, or a scene folder's current variant.
-    public static func of(_ url: URL) throws -> WallpaperScene.Playback {
+    /// What a desktop entry plays: a plain video as it is, or a scene folder's current variant
+    /// (the `preferring` kind when the scene has one).
+    public static func of(_ url: URL, preferring kind: String? = nil) throws -> WallpaperScene.Playback {
         guard WallpaperScene.isBundle(url) else { return .init(video: url, loop: nil, focus: nil) }
         let scene = try WallpaperScene.load(from: url)
-        guard let playback = scene.playback(in: url) else { throw ToolError("\(scene.name) has no variants") }
+        guard let playback = scene.playback(in: url, preferring: kind) else { throw ToolError("\(scene.name) has no variants") }
         return playback
     }
 

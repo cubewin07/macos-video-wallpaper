@@ -48,7 +48,7 @@ Rain.wallpaperscene/
 | `loop` | no | `start` and `end` in seconds: the part that loops. The whole video when absent. At least half a second, and inside the video. |
 | `focus` | no | The point to keep in view when a monitor's shape crops the picture: `x` and `y` from 0 (left, top) to 1 (right, bottom). The centre when absent. Applies to one monitor and to a span across monitors. |
 
-Which variant plays when is the scene clock's job ([#10](https://github.com/cubewin07/macos-video-wallpaper/issues/10)). Until then the `any` variant plays, or the first one.
+Which variant plays when is the scene clock's job (`SceneClock`). Today the `any` variant plays, or the first one, except during evening lighting's wind-down ([#11](https://github.com/cubewin07/macos-video-wallpaper/issues/11)), from bedtime until wake, when a `night` variant plays if the scene has one. Choosing `dawn`, `day` and `dusk` by the sun is [#10](https://github.com/cubewin07/macos-video-wallpaper/issues/10).
 
 ## Checks
 
