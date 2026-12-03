@@ -46,6 +46,13 @@ if let path = arguments.first {
     try settings.save(to: file)
 }
 
+// A catalog refresh may have dropped lock screen videos since the last run.
+do {
+    for video in try Library.standard().restore() { print("restored lock screen video \"\(video.name)\"") }
+} catch {
+    print("could not check lock screen videos: \(error)")
+}
+
 let player = Player()
 player.observeSystem()
 player.videos = settings.videos.mapValues { URL(fileURLWithPath: $0) }

@@ -8,5 +8,6 @@ let package = Package(
         .target(name: "WallpaperCore"),
         .executableTarget(name: "DesktopPlayer", dependencies: ["WallpaperCore"]),
         .executableTarget(name: "vwall", dependencies: ["WallpaperCore"]),
+        .testTarget(name: "WallpaperCoreTests", dependencies: ["WallpaperCore"]),
     ]
 )

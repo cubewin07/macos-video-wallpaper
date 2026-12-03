@@ -1,0 +1,69 @@
+import Foundation
+import Testing
+@testable import WallpaperCore
+
+/// Runs against a throwaway catalog; the real one is never touched.
+struct LibraryTests {
+    let root: URL
+    let library: Library
+    let video = Library.Video(id: "AAAA0000-0000-4000-8000-000000000000", name: "rain")
+    private let files = FileManager.default
+
+    init() throws {
+        root = files.temporaryDirectory.appending(path: "vwall-tests-\(UUID().uuidString)")
+        library = Library(catalog: Catalog(root: root), support: root.appending(path: "support"),
+                          reloadsDaemons: false)
+        try files.createDirectory(at: root.appending(path: "manifest"), withIntermediateDirectories: true)
+        try writeAppleCatalog()
+        // A video added by an earlier version: in the catalog, with no kept copy yet.
+        for folder in ["videos", "thumbnails"] {
+            try files.createDirectory(at: root.appending(path: folder), withIntermediateDirectories: true)
+        }
+        try Data("movie".utf8).write(to: library.catalog.video(video.id))
+        try Data("image".utf8).write(to: library.catalog.thumbnail(video.id))
+        try library.catalog.add(id: video.id, name: video.name)
+    }
+
+    /// What a catalog refresh leaves behind: Apple's entries only.
+    private func writeAppleCatalog() throws {
+        let json = #"{"assets":[{"id":"APPLE","categories":["C"]}],"categories":[{"id":"C"}]}"#
+        try Data(json.utf8).write(to: library.catalog.manifest)
+    }
+
+    private func appleAssetIsPresent() throws -> Bool {
+        let assets = try library.catalog.load()["assets"] as! [[String: Any]]
+        return assets.contains { $0["id"] as? String == "APPLE" }
+    }
+
+    @Test func restoresALostEntryAndFile() throws {
+        #expect(try library.restore().isEmpty)
+        try writeAppleCatalog()
+        try files.removeItem(at: library.catalog.video(video.id))
+
+        #expect(try library.restore() == [video])
+        #expect(try library.catalog.ours().map(\.id) == [video.id])
+        #expect(try Data(contentsOf: library.catalog.video(video.id)) == Data("movie".utf8))
+        #expect(try appleAssetIsPresent())
+        #expect(try library.restore().isEmpty)
+    }
+
+    @Test func removedVideoStaysRemoved() throws {
+        try library.restore()
+        try library.remove("rain")
+
+        #expect(try library.restore().isEmpty)
+        #expect(try library.videos().isEmpty)
+        #expect(try appleAssetIsPresent())
+    }
+
+    @Test func settingsSurviveASaveAndBadFilesAreKept() throws {
+        let file = DesktopSettings.file(in: library.support)
+        let settings = DesktopSettings(videos: ["DISPLAY": "/tmp/a.mov"])
+        try settings.save(to: file)
+        #expect(DesktopSettings.load(from: file) == settings)
+
+        try Data("not json".utf8).write(to: file)
+        #expect(DesktopSettings.load(from: file) == DesktopSettings())
+        #expect(files.fileExists(atPath: file.appendingPathExtension("bad").path))
+    }
+}

@@ -8,6 +8,7 @@ struct VWall {
     usage: vwall add <video> [--name <name>]
            vwall list
            vwall remove <name or id>
+           vwall restore
     """
 
     static func main() {
@@ -36,6 +37,11 @@ struct VWall {
         case "remove" where arguments.count == 2:
             let (video, backup) = try library.remove(arguments[1])
             print("removed \"\(video.name)\"\nbackup: \(backup.path)\nIf it was selected, choose another wallpaper in System Settings.")
+
+        case "restore" where arguments.count == 1:
+            let restored = try library.restore()
+            if restored.isEmpty { print("nothing was missing") }
+            for video in restored { print("restored \"\(video.name)\"") }
 
         default:
             print(usage)
