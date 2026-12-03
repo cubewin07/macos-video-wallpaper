@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import ColorSync
+import WallpaperCore
 
 extension NSScreen {
     /// Changes when a monitor reconnects; use `displayUUID` to remember a monitor.
@@ -17,7 +18,8 @@ extension NSScreen {
     }
 }
 
-/// One click-through looping video window per monitor that has a video. Writes no system files.
+/// One click-through looping video window per monitor that has a video, or one video spread
+/// across all monitors (a panorama). Writes no system files.
 @MainActor
 final class Player {
     private struct Output {
@@ -27,13 +29,25 @@ final class Player {
         let looper: AVPlayerLooper
     }
 
+    /// One player drives a layer in every monitor's window, so the slices stay frame-synced
+    /// and the video is decoded once.
+    private struct Span {
+        let url: URL
+        let player: AVQueuePlayer
+        let looper: AVPlayerLooper
+        var windows: [String: NSWindow] = [:]
+    }
+
     /// Display UUID to video.
     var videos: [String: URL] = [:] { didSet { apply() } }
+    /// Spread across all monitors; while set it replaces `videos`.
+    var panorama: URL? { didSet { if panorama != oldValue { apply() } } }
     private var outputs: [String: Output] = [:]
+    private var span: Span?
     /// Playback resumes only when every reason has cleared (e.g. unlock while displays still sleep).
     private var pauseReasons: Set<String> = []
     var isPlaying: Bool { pauseReasons.isEmpty }
-    /// Monitors the user paused one by one; the others keep playing.
+    /// Monitors the user paused one by one; the others keep playing. Not used by a panorama.
     var pausedDisplays: Set<String> = [] { didSet { updatePlayback() } }
     private(set) var isPausedByUser = false
     /// Monitors hidden behind full-screen windows; nobody can see them play.
@@ -49,12 +63,31 @@ final class Player {
         isPlaying && !pausedDisplays.contains(id) && !coveredDisplays.contains(id)
     }
 
+    /// A panorama stops only when every monitor showing it is hidden.
+    private var spanShouldPlay: Bool {
+        guard let span else { return false }
+        return isPlaying && !span.windows.keys.allSatisfy { coveredDisplays.contains($0) }
+    }
+
     private func updatePlayback() {
         for (id, output) in outputs { shouldPlay(id) ? output.player.play() : output.player.pause() }
+        if let span { spanShouldPlay ? span.player.play() : span.player.pause() }
     }
 
     /// Matches the windows to the connected monitors. Unchanged videos keep playing.
     func apply() {
+        if let panorama, FileManager.default.fileExists(atPath: panorama.path) {
+            for output in outputs.values {
+                output.player.pause()
+                output.window.close()
+            }
+            outputs = [:]
+            applySpan(panorama)
+            return
+        }
+        if let panorama { log("missing panorama video: \(panorama.path)") }
+        closeSpan()
+
         var wanted: [String: (screen: NSScreen, url: URL)] = [:]
         for screen in NSScreen.screens {
             guard let id = screen.displayUUID, let url = videos[id] else { continue }
@@ -80,7 +113,52 @@ final class Player {
         log("showing \(outputs.count) window(s)")
     }
 
-    private func makeOutput(_ url: URL, on screen: NSScreen, playing: Bool) -> Output {
+    private func applySpan(_ url: URL) {
+        if span?.url != url {
+            closeSpan()
+            let (player, looper) = makePlayer(url)
+            span = Span(url: url, player: player, looper: looper)
+        }
+        guard var span else { return }
+        let screens = NSScreen.screens.compactMap { screen in screen.displayUUID.map { ($0, screen) } }
+        let union = Panorama.union(screens.map(\.1.frame))
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (id, screen) in screens {
+            let window = span.windows[id] ?? makeWindow(on: screen)
+            if span.windows[id] == nil {
+                let view = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
+                view.wantsLayer = true
+                view.layer?.backgroundColor = .black
+                let layer = AVPlayerLayer(player: span.player)
+                layer.videoGravity = .resizeAspectFill
+                view.layer?.addSublayer(layer)
+                window.contentView = view
+                window.orderFront(nil)
+                span.windows[id] = window
+            }
+            window.setFrame(screen.frame, display: false)
+            window.contentView?.layer?.sublayers?.first?.frame = Panorama.layerFrame(for: screen.frame, in: union)
+        }
+        CATransaction.commit()
+        for (id, window) in span.windows where !screens.contains(where: { $0.0 == id }) {
+            window.close()
+            span.windows[id] = nil
+        }
+        self.span = span
+        updatePlayback()
+        log("spanning \(url.lastPathComponent) across \(span.windows.count) window(s), \(Int(union.width)) x \(Int(union.height))")
+    }
+
+    private func closeSpan() {
+        guard let span else { return }
+        span.player.pause()
+        span.windows.values.forEach { $0.close() }
+        self.span = nil
+    }
+
+    private func makeWindow(on screen: NSScreen) -> NSWindow {
         let window = NSWindow(contentRect: screen.frame, styleMask: .borderless,
                               backing: .buffered, defer: false)
         window.setFrame(screen.frame, display: false)
@@ -90,12 +168,19 @@ final class Player {
         window.hasShadow = false
         window.backgroundColor = .black
         window.isReleasedWhenClosed = false
+        return window
+    }
 
+    private func makePlayer(_ url: URL) -> (AVQueuePlayer, AVPlayerLooper) {
         let player = AVQueuePlayer()
         player.isMuted = true
         player.preventsDisplaySleepDuringVideoPlayback = false
-        let looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+        return (player, AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url)))
+    }
 
+    private func makeOutput(_ url: URL, on screen: NSScreen, playing: Bool) -> Output {
+        let window = makeWindow(on: screen)
+        let (player, looper) = makePlayer(url)
         let layer = AVPlayerLayer(player: player)
         layer.videoGravity = .resizeAspectFill
         let view = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))

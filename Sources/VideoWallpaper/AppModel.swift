@@ -46,7 +46,7 @@ final class AppModel {
 
     /// Reads windows only while it can matter: the setting is on and a desktop has a video.
     private func applyWindowWatching() {
-        let needed = settings.pausesWhenCovered && !settings.videos.isEmpty
+        let needed = settings.pausesWhenCovered && settings.hasDesktopVideo
         if needed && !windows.isRunning { windows.start() }
         if !needed && windows.isRunning { windows.stop() }
         applyCoveredDisplays()
@@ -68,7 +68,7 @@ final class AppModel {
         var changed = settings
         change(&changed)
         try changed.save(to: file)
-        let desktopsChanged = changed.videos != settings.videos
+        let desktopsChanged = changed.videos != settings.videos || changed.panorama != settings.panorama
         settings = changed
         if desktopsChanged { applySettings() }
         applyPowerPauses()
@@ -86,6 +86,8 @@ final class AppModel {
     func refreshPlayer() { applySettings() }
 
     private func applySettings() {
+        // Panorama first, so per-monitor windows are not opened just to be closed.
+        player.panorama = settings.panorama.map { URL(fileURLWithPath: $0) }
         player.videos = settings.videos.mapValues { URL(fileURLWithPath: $0) }
     }
 }
