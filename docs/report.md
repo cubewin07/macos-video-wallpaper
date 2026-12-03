@@ -330,14 +330,15 @@ Two independent paths, so two monitors can show four different videos:
 - **Observed (user):** with the desktop player running a test pattern (one video), the desktop showed the pattern and the lock screen showed only the wallpaper video.
 - **Not tested:** the same with a different desktop video on each monitor.
 - Settings previews the lock screen video, not what the desktop player shows.
-- Conversion uses `ffmpeg` (`Sources/vwall/Encode.swift`), the encoder the working format was verified with. This is a temporary exception to the public-API-only rule.
+- Conversion uses `ffmpeg` (`Sources/WallpaperCore/Encode.swift`), the encoder the working format was verified with. This is a temporary exception to the public-API-only rule.
 
-```bash
-swift build
-.build/debug/vwall add <video> [--name <name>]
-.build/debug/vwall list
-.build/debug/vwall remove <name or id>
-.build/debug/DesktopPlayer <video> [--seconds N]   # one video on all monitors for now
-```
+Usage is in the [README](../README.md).
 
 Build order: (1) one desktop video per monitor, remembered; (2) re-add missing videos at launch, which needs `vwall` to keep its own copy of each converted file; (3) menu bar app that starts at login; (4) battery and heat handling, then the feature roadmap.
+
+### Status of steps 1 to 3 (2026-12-03, macOS 27.2 `26B118`, two monitors)
+
+- **Observed:** two different test videos looped on the two monitors at window layer `-2147483622`; choices were saved by display UUID.
+- **Observed (copy of the catalog, `VWALL_ROOT`):** add, remove and restore after the entry and video file were lost.
+- **Observed:** the packaged app launched, and its Preferences window rendered with both monitors.
+- **Not tested:** the real catalog and lock screen with this code, choosing files and buttons by clicking, Start at login, restart, monitor reconnect, and a real catalog refresh.

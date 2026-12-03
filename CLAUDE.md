@@ -4,9 +4,10 @@ Clean-room macOS custom video wallpaper & animated lock-screen project (Swift 6,
 
 ## Current State
 
-- Tested on **macOS 27.2.1 (26B131)**: `vwall` registers videos that play on the lock screen, per monitor via System Settings. `Sources/DesktopPlayer` is a one-video prototype.
+- Lock screen playback tested on **macOS 27.2.1 (26B131)**, per monitor via System Settings.
+- `Sources/VideoWallpaper` is a menu bar app (per-monitor desktop videos, lock screen add/remove, start at login); `Sources/WallpaperCore` is shared with `vwall`. What is untested: end of section 7 in the report.
 - Design: lock screen and desktop videos are chosen separately; `Index.plist` is not written. See sections 6 and 7 of [`docs/report.md`](./docs/report.md).
-- Next step: one desktop video per monitor in the player.
+- Next step: battery and heat handling, then `docs/feature-roadmap.md`.
 
 ## Key macOS Paths
 
@@ -32,6 +33,10 @@ killall WallpaperAgent WallpaperAerialsExtension
 
 # SwiftPM builds (use /tmp scratch path if in-tree .build hits disk I/O errors)
 swift build --scratch-path /tmp/macos-video-wallpaper-build
+swift test --scratch-path /tmp/macos-video-wallpaper-build
+
+# Packaged app in dist/ (VWALL_ROOT=<copy of aerials folder> isolates it from real data)
+scripts/make-app.sh
 ```
 
 ## Invariants & Gotchas

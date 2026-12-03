@@ -1,6 +1,6 @@
 # macos-video-wallpaper
 
-Research notes and early tools for building a clean-room macOS utility/app that plays custom looping videos on **both the desktop and the lock screen**, using macOS's native Aerials pipeline for the lock screen and borderless desktop-level `AVPlayerLooper` windows for continuous desktop playback.
+A small clean-room macOS menu bar app that plays your own looping videos on **both the desktop and the lock screen**: the desktop through its own windows, the lock screen through macOS's native Aerials pipeline.
 
 ## Background
 
@@ -13,31 +13,52 @@ In short, macOS splits desktop and lock-screen video behavior:
 
 ## Usage
 
-Needs Swift 6 and `ffmpeg`.
+Needs Swift 6 and `ffmpeg` (`brew install ffmpeg`).
+
+```bash
+scripts/make-app.sh
+```
+
+```bash
+open "dist/Video Wallpaper.app"
+```
+
+The app lives in the menu bar (Pause, Preferences, Quit). In Preferences:
+
+- **Desktop:** choose a video for each monitor. It plays while the app runs and is remembered.
+- **Lock screen:** add or remove videos, then select one under "My Videos" in System Settings > Wallpaper. macOS plays it, with or without the app.
+- **General:** start at login. Move the app to its permanent folder (such as `/Applications`) before turning this on.
+
+Lock screen videos can also be managed from the command line:
 
 ```bash
 swift build
-.build/debug/vwall add <video> [--name <name>]   # then choose it under "My Videos" in System Settings > Wallpaper
+.build/debug/vwall add <video> [--name <name>]
 .build/debug/vwall list
 .build/debug/vwall remove <name or id>
-.build/debug/DesktopPlayer <video>               # plays on the desktop until Control-C
+.build/debug/vwall restore   # also done each time the app starts
 ```
 
-Tested only on macOS 27.2.1. `vwall` crops to 16:9, drops audio, and has not been tested with HDR.
+Tested only on macOS 27. Lock screen videos are cropped to 16:9, lose their audio and have not been tested with HDR.
 
 ## Repository Layout
 
 ```text
 .
-├── Sources/vwall/          # Register videos for the lock screen
-├── Sources/DesktopPlayer/  # Desktop video prototype
-├── scripts/                # Test helpers
+├── Sources/WallpaperCore/  # Lock screen catalog, conversion, saved settings
+├── Sources/VideoWallpaper/ # Menu bar app and desktop player
+├── Sources/vwall/          # Command line for lock screen videos
+├── Tests/                  # swift test (uses a throwaway catalog)
+├── packaging/              # Info.plist for the app bundle
+├── scripts/                # App build and test helpers
 └── docs/                   # Investigation, test results, design, roadmap
 ```
 
+Set `VWALL_ROOT` to a copy of the aerials folder to try the app or `vwall` without touching the real catalog or settings.
+
 ## Next Steps
 
-See section 7 of [`docs/report.md`](./docs/report.md).
+Battery- and heat-aware playback, then the [feature roadmap](./docs/feature-roadmap.md).
 
 ## Safety & Undo
 

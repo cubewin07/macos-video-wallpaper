@@ -17,7 +17,7 @@ Build and test a **clean-room** macOS tool/app (Swift 6, AppKit + AVFoundation; 
 
 ```text
 Lock screen video                          Desktop video
-  vwall add                                  Player (app-owned)
+  vwall add or the app                       Player (the menu bar app)
   • ffmpeg: silent 4K HEVC Main 10 hvc1,     • One borderless NSWindow per NSScreen
     60 fps, full range, ~8 Mbps                at (kCGDesktopWindowLevel + 1)
   • Edit-list entry repeated to ~3600 s      • ignoresMouseEvents, canJoinAllSpaces
@@ -58,7 +58,7 @@ plutil -p ~/Library/Application\ Support/com.apple.wallpaper/Store/Index.plist
 killall WallpaperAgent WallpaperAerialsExtension
 ```
 
-### SwiftPM / Builds (when Swift code is added)
+### SwiftPM / Builds
 If SwiftPM hits disk I/O errors in-tree on this filesystem, pass an explicit scratch path in `/tmp`:
 ```bash
 swift build --scratch-path /tmp/macos-video-wallpaper-build
@@ -72,6 +72,6 @@ Do not claim a test or live lock-screen check passed unless you ran it and obser
 ## 5. Next Testing Priorities
 
 1. Restart and monitor reconnect: do registered videos and selections persist?
-2. Desktop player with a different video per monitor (once built): does the lock screen still show only the Settings choice? Confirmed with one video.
+2. Desktop player with a different video per monitor: does the lock screen still show only the Settings choice? Confirmed with one video.
 3. Real footage, including HDR and vertical video, through `vwall add`.
 4. Space switches and full screen with the desktop player; display sleep.
