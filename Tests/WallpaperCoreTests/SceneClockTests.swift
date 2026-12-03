@@ -103,4 +103,30 @@ struct SceneClockTests {
         #expect(try WallpaperScene.Playback.of(folder, preferring: "night").video.lastPathComponent == "night.mov")
         #expect(try WallpaperScene.Playback.of(folder, preferring: "rain").video.lastPathComponent == "day.mov")
     }
+
+    @Test func presetsMatchTheirValues() {
+        var lighting = EveningLighting.standard
+        #expect(lighting.strength == .medium)
+        lighting.strength = .strong
+        #expect(lighting.warmth == 0.85 && lighting.dimming == 0.5)
+        lighting.warmth = 0.7
+        #expect(lighting.strength == nil)
+    }
+
+    @Test func stepsSayWhatHappensAndWhen() {
+        let steps = EveningLighting.standard.steps
+        #expect(steps.map(\.minute) == [19 * 60, 22 * 60, 23 * 60, 7 * 60])
+        #expect(steps[0].detail == "Videos start turning warmer, fully warm by 20:30.")
+        #expect(steps[1].setting == nil)
+        #expect(steps[3].detail.contains("07:30"))
+    }
+
+    @Test func timeChoicesAreHalfHoursAroundTheSetting() {
+        var lighting = EveningLighting.standard
+        #expect(lighting.choices(for: .bedtime).first == 20 * 60)
+        #expect(lighting.choices(for: .bedtime).contains(30))
+        lighting.bedtime = 23 * 60 + 10
+        let choices = lighting.choices(for: .bedtime)
+        #expect(choices.firstIndex(of: 23 * 60 + 10) == choices.firstIndex(of: 23 * 60)! + 1)
+    }
 }
