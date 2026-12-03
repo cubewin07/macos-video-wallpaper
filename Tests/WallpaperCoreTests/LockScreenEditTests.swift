@@ -127,3 +127,21 @@ struct EncodeProgressTests {
         #expect(Encode.fraction(fromProgressLine: "out_time_us=N/A", duration: 20) == nil)
     }
 }
+
+struct TimeLeftTests {
+    @Test func estimatesFromTheAverageRate() {
+        let start = Date(timeIntervalSince1970: 0)
+        var left = TimeLeft()
+        #expect(left.update(done: 0, now: start) == nil)
+        #expect(left.update(done: 0.1, now: start.addingTimeInterval(0.5)) == nil)
+        #expect(left.update(done: 0.01, now: start.addingTimeInterval(2)) == nil)
+        #expect(left.update(done: 0.25, now: start.addingTimeInterval(4)) == 12)
+        #expect(left.update(done: 1, now: start.addingTimeInterval(16)) == 0)
+    }
+
+    @Test func saysItInWords() {
+        #expect(TimeLeft.text(3) == "a few seconds left")
+        #expect(TimeLeft.text(12) == "about 12 s left")
+        #expect(TimeLeft.text(61) == "about 2 min left")
+    }
+}
