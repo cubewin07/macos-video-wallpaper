@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import UniformTypeIdentifiers
+import WallpaperCore
 
 @MainActor
 final class PreferencesWindow: NSObject {
@@ -8,6 +9,8 @@ final class PreferencesWindow: NSObject {
     private let window: NSWindow
     private let content = NSStackView()
     private static let width: CGFloat = 520
+    /// Name of the file being converted. Only one change to the catalog runs at a time.
+    private var busy: String?
 
     init(model: AppModel) {
         self.model = model
@@ -39,6 +42,8 @@ final class PreferencesWindow: NSObject {
     private func reload() {
         content.arrangedSubviews.forEach { $0.removeFromSuperview() }
         addDesktopSection()
+        add(separator())
+        addLockScreenSection()
         content.layoutSubtreeIfNeeded()
         window.setContentSize(content.fittingSize)
     }
@@ -85,6 +90,82 @@ final class PreferencesWindow: NSObject {
         reload()
     }
 
+    // MARK: - Lock screen videos
+
+    private func addLockScreenSection() {
+        add(heading("Lock screen"))
+        add(note("Added videos appear under \"\(Catalog.title)\" in System Settings > Wallpaper."))
+        do {
+            let videos = try model.library.videos()
+            if videos.isEmpty { add(note("No videos added yet")) }
+            for video in videos {
+                let remove = Button("Remove") { [weak self] in self?.removeLockScreenVideo(video) }
+                remove.isEnabled = busy == nil
+                add(row(NSTextField(labelWithString: video.name), [remove]))
+            }
+        } catch {
+            add(note("The wallpaper catalog could not be read. Open System Settings > Wallpaper once, then try again."))
+        }
+
+        let addButton = Button("Add Video…") { [weak self] in
+            self?.pickVideo { url in self?.addLockScreenVideo(url) }
+        }
+        addButton.isEnabled = busy == nil
+        let open = Button("Open Wallpaper Settings") {
+            let link = "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension"
+            if let url = URL(string: link) { NSWorkspace.shared.open(url) }
+        }
+        var controls: [NSView] = [addButton, open]
+        if let busy {
+            let spinner = NSProgressIndicator()
+            spinner.style = .spinning
+            spinner.controlSize = .small
+            spinner.startAnimation(nil)
+            controls += [spinner, note("Working on \(busy)…")]
+        }
+        add(NSStackView(views: controls))
+    }
+
+    private func addLockScreenVideo(_ url: URL) {
+        let library = model.library
+        change(url.lastPathComponent) { try library.add(url) }
+    }
+
+    private func removeLockScreenVideo(_ video: Library.Video) {
+        let alert = NSAlert()
+        alert.messageText = "Remove \"\(video.name)\" from the lock screen videos?"
+        alert.informativeText = "If it is selected in System Settings, choose another wallpaper there."
+        alert.addButton(withTitle: "Remove")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn, let self else { return }
+            let library = model.library
+            change(video.name) { try library.remove(video.id) }
+        }
+    }
+
+    /// Converting takes a while, so catalog changes run off the main thread.
+    private func change<T>(_ name: String, _ work: @escaping @Sendable () throws -> T) {
+        busy = name
+        reload()
+        Task {
+            let result = await Task.detached { () -> String? in
+                do {
+                    _ = try work()
+                    return nil
+                } catch {
+                    return "\(error)"
+                }
+            }.value
+            busy = nil
+            reload()
+            if let result {
+                window.makeKeyAndOrderFront(nil)
+                report("\(name): \(result)")
+            }
+        }
+    }
+
     // MARK: - Helpers
 
     private func pickVideo(_ completion: @escaping @MainActor (URL) -> Void) {
@@ -103,6 +184,13 @@ final class PreferencesWindow: NSObject {
 
     private func add(_ view: NSView) {
         content.addArrangedSubview(view)
+    }
+
+    private func separator() -> NSBox {
+        let line = NSBox()
+        line.boxType = .separator
+        line.widthAnchor.constraint(equalToConstant: Self.width - 40).isActive = true
+        return line
     }
 
     private func heading(_ text: String) -> NSTextField {
