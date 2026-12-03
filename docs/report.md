@@ -343,3 +343,12 @@ Build order: (1) one desktop video per monitor, remembered; (2) re-add missing v
 - **Observed:** the packaged app launched, and its video gallery window rendered with both monitors and sample videos, in light and dark.
 - **Observed (copy of the catalog, gallery actions called from code):** set and cleared a monitor, added a lock screen video whose name was already taken (listed as "dusk 2"), and removed it after confirming.
 - **Not tested:** the real catalog and lock screen with this code, choosing files and pressing buttons by clicking, Start at login, restart, monitor reconnect, and a real catalog refresh.
+
+### Step 4: battery and heat (issue #6, 2026-12-03)
+
+Desktop videos pause while the Mac runs on battery (`IOPSGetProvidingPowerSourceType`, change notice `kIOPSNotifyPowerSource`) and while `ProcessInfo.thermalState` is `.serious` or `.critical`. Each is a separate pause reason in the player and a setting that is on by default. A paused `AVPlayerLayer` keeps showing its last frame.
+
+- **Observed:** on the power adapter at nominal thermal state the app read `battery=false thermal=0` and kept playing.
+- **Observed (battery simulated in a test build):** playback paused and the popover said "Paused on battery power".
+- **Not tested:** unplugging the power adapter, real thermal pressure, and the lock screen video (macOS plays it, so these settings do not affect it).
+- **Not done:** lower frame rate instead of pausing (needs the render pipeline decision, #3) and pausing when a full-screen window covers a display (needs #5).

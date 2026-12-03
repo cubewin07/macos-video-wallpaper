@@ -7,7 +7,8 @@ Clean-room macOS custom video wallpaper & animated lock-screen project (Swift 6,
 - Lock screen playback tested on **macOS 27.2.1 (26B131)**, per monitor via System Settings.
 - `Sources/VideoWallpaper` is a menu bar app (per-monitor desktop videos, lock screen add/remove, start at login); `Sources/WallpaperCore` is shared with `vwall`. What is untested: end of section 7 in the report.
 - Design: lock screen and desktop videos are chosen separately; `Index.plist` is not written. See sections 6 and 7 of [`docs/report.md`](./docs/report.md).
-- Next step: battery and heat handling, then `docs/feature-roadmap.md`.
+- Desktop videos pause on battery and under serious thermal pressure (issue #6, both switchable). Pausing when a full-screen window covers a display waits for the window geometry service (#5).
+- Next step: #5, then the rest of `docs/feature-roadmap.md`.
 
 ## Key macOS Paths
 
