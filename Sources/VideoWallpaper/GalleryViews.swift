@@ -27,13 +27,20 @@ struct GalleryView: View {
         VStack(spacing: 8) {
             MonitorStage(store: store)
                 .frame(height: 210)
+            if let path = store.panorama?.path, let text = store.fitText(path) {
+                FitLine(store: store, text: text, isGood: store.fit(path)?.isGood ?? true)
+            }
             HStack(spacing: 8) {
                 if let panorama = store.panorama {
-                    Text("All monitors").fontWeight(.semibold)
-                    Text(verbatim: "\(Int(store.displays.reduce(CGRect.null) { $0.union($1.frame) }.width)) × \(Int(store.displays.reduce(CGRect.null) { $0.union($1.frame) }.height)) · \(panorama.lastPathComponent)")
+                    Text("Spanned: \(store.names(store.spannedIDs))").fontWeight(.semibold)
+                    Text(verbatim: panorama.lastPathComponent)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                    Text("Click a monitor’s Span button to add or remove it.")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
                 } else if let display = store.target {
                     Text(display.name).fontWeight(.semibold)
                     Text(verbatim: caption(display))
@@ -127,7 +134,7 @@ private struct MonitorStage: View {
                     .position(x: origin.x + union.width * scale / 2, y: origin.y + union.height * scale / 2)
                     .mask {
                         ZStack(alignment: .topLeading) {
-                            ForEach(store.displays) { display in
+                            ForEach(store.displays.filter { store.spannedIDs.contains($0.id) }) { display in
                                 let rect = place(display).insetBy(dx: 6, dy: 6)
                                 RoundedRectangle(cornerRadius: 7)
                                     .frame(width: rect.width, height: rect.height)
@@ -139,9 +146,11 @@ private struct MonitorStage: View {
             }
             ForEach(store.displays) { display in
                 let rect = place(display)
-                MonitorTile(display: display, isSelected: !store.isSpanning && display.id == store.targetID,
-                            showsScreen: !store.isSpanning) {
-                    store.targetID = display.id
+                let isSpanned = store.spannedIDs.contains(display.id)
+                MonitorTile(display: display, isSelected: !isSpanned && display.id == store.targetID,
+                            showsScreen: !isSpanned,
+                            spanToggle: store.isSpanning ? (isSpanned, { store.toggleSpan(display.id) }) : nil) {
+                    if !isSpanned { store.targetID = display.id }
                 }
                 .frame(width: rect.width - 6, height: rect.height - 6)
                 .position(x: rect.midX, y: rect.midY)
@@ -153,11 +162,35 @@ private struct MonitorStage: View {
     }
 }
 
+/// How well the panorama fills its monitors, with a quick way to a better choice.
+private struct FitLine: View {
+    let store: GalleryStore
+    let text: String
+    let isGood: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: isGood ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(isGood ? .green : .orange)
+            Text(text).lineLimit(1).truncationMode(.tail)
+            if let best = store.bestSpan {
+                Button("Span \(store.names(best)) instead") { store.useBestFit() }
+                    .buttonStyle(.link)
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+    }
+}
+
 private struct MonitorTile: View {
     let display: GalleryStore.Display
     let isSelected: Bool
     /// False when a panorama is drawn behind the tiles.
     var showsScreen = true
+    /// While spanning: whether this monitor is in the panorama, and how to change that.
+    var spanToggle: (isOn: Bool, toggle: () -> Void)?
     let select: () -> Void
 
     var body: some View {
@@ -182,6 +215,21 @@ private struct MonitorTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .overlay(alignment: .topTrailing) {
+            if let spanToggle {
+                Button(action: spanToggle.toggle) {
+                    Label(spanToggle.isOn ? "Spanned" : "Span", systemImage: spanToggle.isOn ? "checkmark.circle.fill" : "plus.circle")
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(spanToggle.isOn ? Color.accentColor : .black.opacity(0.55), in: Capsule())
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+                .padding(9)
+                .help(spanToggle.isOn ? "Take this monitor out of the panorama" : "Spread the panorama onto this monitor too")
+            }
+        }
         .accessibilityLabel("\(display.name), \(display.video?.lastPathComponent ?? "system wallpaper")")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
@@ -370,7 +418,8 @@ private struct ActionBar: View {
                 .lineLimit(1)
             } else {
                 Text(store.isMissing(item) ? "File not found. Move it back, or remove it here."
-                     : item.isPanorama ? "Spread across your monitors"
+                     : item.isPanorama ? (item.path.flatMap(store.fitText) ?? "Spread across your monitors")
+                     : store.isSpanning && item.displays.isEmpty ? (item.path.flatMap(store.fitText).map { "If spanned: \($0)" } ?? "Not in use")
                      : item.displays.isEmpty ? "Not in use" : "On your desktop")
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -398,6 +447,12 @@ private struct ActionBar: View {
                 .help(store.isCatalogUnreadable ? "Open Wallpaper Settings once first." : "Converts a copy for macOS")
         }
         if item.path != nil, store.isSpanning {
+            if let display = store.target, !store.spannedIDs.contains(display.id), !item.displays.contains(display.id) {
+                Button("Set on \(store.labels[display.id] ?? display.name)") {
+                    store.setOnDesktop(item, display: display.id)
+                }
+                .disabled(store.isMissing(item))
+            }
             if item.isPanorama {
                 Button("Spanning", systemImage: "checkmark") {}
                     .labelStyle(.titleAndIcon)
