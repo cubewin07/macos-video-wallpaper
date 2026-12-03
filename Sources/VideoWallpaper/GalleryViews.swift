@@ -28,7 +28,13 @@ struct GalleryView: View {
             MonitorStage(store: store)
                 .frame(height: 210)
             HStack(spacing: 8) {
-                if let display = store.target {
+                if let panorama = store.panorama {
+                    Text("All monitors").fontWeight(.semibold)
+                    Text(verbatim: "\(Int(store.displays.reduce(CGRect.null) { $0.union($1.frame) }.width)) × \(Int(store.displays.reduce(CGRect.null) { $0.union($1.frame) }.height)) · \(panorama.lastPathComponent)")
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                } else if let display = store.target {
                     Text(display.name).fontWeight(.semibold)
                     Text(verbatim: caption(display))
                         .foregroundStyle(.secondary)
@@ -40,6 +46,17 @@ struct GalleryView: View {
                     }
                 }
                 Spacer()
+                Picker("Layout", selection: Binding(
+                    get: { store.isSpanning },
+                    set: { $0 ? store.startSpanning() : store.stopSpanning() })) {
+                    Text("Separate").tag(false)
+                    Text("Spanned").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .disabled(!store.isSpanning && store.desktopVideos.isEmpty)
+                .help("Separate: a video per monitor. Spanned: one video across all monitors.")
                 Button { showsSettings.toggle() } label: { Image(systemName: "gearshape") }
                     .buttonStyle(.borderless)
                     .help("Settings")
@@ -98,14 +115,36 @@ private struct MonitorStage: View {
             let scale = min(space.width / union.width, space.height / union.height)
             let origin = CGPoint(x: (proxy.size.width - union.width * scale) / 2,
                                  y: (proxy.size.height - union.height * scale) / 2)
+            let place = { (display: GalleryStore.Display) -> CGRect in
+                CGRect(x: origin.x + (display.frame.minX - union.minX) * scale,
+                       y: origin.y + (union.maxY - display.frame.maxY) * scale,
+                       width: display.frame.width * scale, height: display.frame.height * scale)
+            }
+            // A panorama is one picture across the union, seen through each monitor.
+            if let panorama = store.panorama {
+                VideoFrame(url: panorama)
+                    .frame(width: union.width * scale, height: union.height * scale)
+                    .position(x: origin.x + union.width * scale / 2, y: origin.y + union.height * scale / 2)
+                    .mask {
+                        ZStack(alignment: .topLeading) {
+                            ForEach(store.displays) { display in
+                                let rect = place(display).insetBy(dx: 6, dy: 6)
+                                RoundedRectangle(cornerRadius: 7)
+                                    .frame(width: rect.width, height: rect.height)
+                                    .position(x: rect.midX, y: rect.midY)
+                            }
+                        }
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                    }
+            }
             ForEach(store.displays) { display in
-                let size = CGSize(width: display.frame.width * scale, height: display.frame.height * scale)
-                MonitorTile(display: display, isSelected: display.id == store.targetID) {
+                let rect = place(display)
+                MonitorTile(display: display, isSelected: !store.isSpanning && display.id == store.targetID,
+                            showsScreen: !store.isSpanning) {
                     store.targetID = display.id
                 }
-                .frame(width: size.width - 6, height: size.height - 6)
-                .position(x: origin.x + (display.frame.minX - union.minX) * scale + size.width / 2,
-                          y: origin.y + (union.maxY - display.frame.maxY) * scale + size.height / 2)
+                .frame(width: rect.width - 6, height: rect.height - 6)
+                .position(x: rect.midX, y: rect.midY)
             }
         }
         .background(
@@ -117,12 +156,14 @@ private struct MonitorStage: View {
 private struct MonitorTile: View {
     let display: GalleryStore.Display
     let isSelected: Bool
+    /// False when a panorama is drawn behind the tiles.
+    var showsScreen = true
     let select: () -> Void
 
     var body: some View {
         Button(action: select) {
             ZStack(alignment: .bottomLeading) {
-                screen
+                if showsScreen { screen } else { Color.clear }
                 Text(display.name)
                     .font(.caption2.weight(.medium))
                     .lineLimit(1)
@@ -222,7 +263,11 @@ private struct VideoCard: View {
         // Double-click puts the video on the selected monitor.
         .simultaneousGesture(TapGesture(count: 2).onEnded {
             guard item.path != nil, !store.isMissing(item) else { return NSSound.beep() }
-            if let display = store.targetID { store.setOnDesktop(item, display: display) }
+            if store.isSpanning {
+                store.span(item)
+            } else if let display = store.targetID {
+                store.setOnDesktop(item, display: display)
+            }
         })
         .contextMenu {
             if item.path != nil {
@@ -230,6 +275,8 @@ private struct VideoCard: View {
                     Button("Set on \(display.name)") { store.setOnDesktop(item, display: display.id) }
                         .disabled(store.isMissing(item))
                 }
+                Button("Span Across All Monitors") { store.span(item) }
+                    .disabled(store.isMissing(item) || item.isPanorama || store.displays.count < 2)
             }
             if item.lockID != nil {
                 Button("Remove from Lock Screen") { store.removeFromLockScreen(item) }
@@ -268,6 +315,7 @@ private struct VideoCard: View {
     private var badges: some View {
         HStack(spacing: 4) {
             if !item.displays.isEmpty { badge("display", "On a desktop") }
+            if item.isPanorama { badge("display.2", "Spread across monitors") }
             if item.lockID != nil { badge("lock.fill", "On the lock screen list") }
         }
         .padding(6)
@@ -322,6 +370,7 @@ private struct ActionBar: View {
                 .lineLimit(1)
             } else {
                 Text(store.isMissing(item) ? "File not found. Move it back, or remove it here."
+                     : item.isPanorama ? "Spread across your monitors"
                      : item.displays.isEmpty ? "Not in use" : "On your desktop")
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -348,7 +397,17 @@ private struct ActionBar: View {
                 .disabled(isBusy || store.isCatalogUnreadable || store.isMissing(item))
                 .help(store.isCatalogUnreadable ? "Open Wallpaper Settings once first." : "Converts a copy for macOS")
         }
-        if item.path != nil, let display = store.target {
+        if item.path != nil, store.isSpanning {
+            if item.isPanorama {
+                Button("Spanning", systemImage: "checkmark") {}
+                    .labelStyle(.titleAndIcon)
+                    .disabled(true)
+            } else {
+                Button("Span Across Monitors") { store.span(item) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(store.isMissing(item))
+            }
+        } else if item.path != nil, let display = store.target {
             if item.displays.contains(display.id) {
                 Button("On \(display.name)", systemImage: "checkmark") {}
                     .labelStyle(.titleAndIcon)

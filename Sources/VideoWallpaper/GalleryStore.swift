@@ -37,6 +37,9 @@ final class GalleryStore {
     private(set) var pausesWhenCovered = true
     /// Monitors paused because windows hide them.
     private(set) var coveredDisplays: Set<String> = []
+    /// The video spread across all monitors, if any.
+    private(set) var panorama: URL?
+    var isSpanning: Bool { panorama != nil }
     let isPackagedApp = Bundle.main.bundleURL.pathExtension == "app"
 
     @ObservationIgnored private let model: AppModel
@@ -78,6 +81,7 @@ final class GalleryStore {
         powerPauses = model.settings.powerPauses(model.power.conditions)
         pausesWhenCovered = model.settings.pausesWhenCovered
         coveredDisplays = model.player.coveredDisplays
+        panorama = model.settings.panorama.map { URL(fileURLWithPath: $0) }
         model.refreshPlayer()
     }
 
@@ -165,6 +169,8 @@ final class GalleryStore {
         save { settings in
             settings.addToLibrary(path)
             settings.videos[display] = path
+            // Choosing a video for one monitor ends a panorama.
+            settings.panorama = nil
         }
     }
 
@@ -174,6 +180,27 @@ final class GalleryStore {
             settings.videos[display] = nil
         }
     }
+
+    /// Spreads the video across all monitors.
+    func span(_ item: GalleryItem) {
+        guard let path = item.path, !isMissing(item) else { return }
+        save { settings in
+            settings.addToLibrary(path)
+            settings.panorama = path
+        }
+    }
+
+    /// Starts a panorama with the selected video, or else the selected monitor's, or the first one.
+    func startSpanning() {
+        let usable = desktopVideos
+        let choice = usable.first { $0.id == selectedID }
+            ?? usable.first { $0.path == target?.video?.path }
+            ?? usable.first
+        if let choice { span(choice) }
+    }
+
+    /// Back to a video per monitor, as they were before the panorama.
+    func stopSpanning() { save { $0.panorama = nil } }
 
     // MARK: - Lock screen
 
