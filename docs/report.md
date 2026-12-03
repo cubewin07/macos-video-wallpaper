@@ -258,3 +258,85 @@ final class DesktopVideoController {
 - **Permissions:** No `sudo` or SIP changes required. App must run **unsandboxed** (or obtain user folder access) to write `~/Library/Application Support/com.apple.wallpaper/`.
 - **Fragility:** `WallpaperAerialsExtension` refreshes `entries.json` periodically (`com.apple.wallpaper.aerial.plist`), and macOS updates can change `StoreIndexMigrationVersion` (`10`) or overwrite `entries.json`. Custom `.mov` files log a benign `WallpaperMediaAnalysisService` (`MADMLEnhancementRequest error`) warning but still play normally when encoded as valid HEVC (`hvc1`).
 - **Undo:** Pick any built-in wallpaper in **System Settings > Wallpaper**, remove custom files/entries from `~/Library/Application Support/com.apple.wallpaper/aerials/`, and run `killall WallpaperAgent WallpaperAerialsExtension`.
+
+---
+
+## 6. Own-Clip Test Results (2026-12-03, macOS 27.2.1 `26B131`, two 1920x1080 displays)
+
+### Desktop player (`Sources/DesktopPlayer`)
+- **Observed:** one window per display at layer `-2147483622`, below Finder's desktop icons; loops; windows disappear on quit.
+- **Observed (log):** pauses on lock and resumes on unlock. Starting the screen saver also posted a lock notification; playback resumed only after both had ended.
+- **Not confirmed:** visible playback across Space switches and full screen, the screen saver notification on its own, display sleep.
+
+### Lock screen with our own clip
+All clips were silent HEVC Main 10 `hvc1`, 3840x2160, `testsrc2` pattern. "Black" is what the user saw.
+
+| # | Format | Playable length | Result |
+|---|---|---|---|
+| 1 | 30 fps, ~20 Mbps, video range | 20 s | Black after first unlock |
+| 2 | 30 fps, ~20 Mbps, video range | 300 s (frames copied) | Black |
+| 3 | 60 fps, ~8 Mbps, full range | 13 s | Black |
+| control | Our catalog entry linked to the existing working `.mov` | 3600 s | Worked (2 locks) |
+| 4 | 60 fps, ~8 Mbps, full range | 3601 s (13 s x 277 edit-list entries) | Worked (3 locks of about 22-37 s) |
+
+- **Observed:** between #3 and #4 the intended change was the edit-list padding, and #4 worked.
+- **Observed:** `lsof` showed the extension holding our file open in failing runs too, so an open file does not prove it is on screen.
+- **Not tested:** padded 30 fps or higher bitrate; why short files go black; five locks with #4; sleep, restart, monitor reconnect, new Space.
+
+### Corrections and gotchas
+- `ffprobe` and `AVAssetTrack` reported the padded reference file as 12.95 s with one segment. Its `mvhd` duration (3600.1 s) and `elst` atom (278 entries) show the padding.
+- `AVAssetExportPresetPassthrough` on a repeated `AVMutableComposition` (section 4, Part A) **copied the frames** here: a 20 s, 50 MB clip became 9 GB. `AVMutableMovie.insertTimeRange(copySampleData: false)` produced a broken file. `scripts/pad.py` repeats the `elst` entry instead (about 3 KB added).
+- Changing the asset's `url-4K-SDR-240FPS` did not change which file the extension opened after one restart. **Inferred:** it resolves `videos/<assetID>.mov`.
+- `/usr/bin/log stream` and `log show` fail for a non-admin account. `scripts/watch-video.sh` records lock state and open video files instead.
+
+### Reproduce
+```bash
+ffmpeg -f lavfi -i testsrc2=size=3840x2160:rate=60 -t 13 \
+  -vf scale=in_range=tv:out_range=pc,format=p010le \
+  -c:v hevc_videotoolbox -profile:v main10 -color_range pc -g 60 -bf 0 -b:v 8M \
+  -tag:v hvc1 -video_track_timescale 600 -an tmp/clip.mov
+ffmpeg -ss 1 -i tmp/clip.mov -frames:v 1 -vf scale=900:506 -pix_fmt rgb24 tmp/thumb.png
+python3 -I scripts/pad.py tmp/clip.mov tmp/clip-1h.mov
+# back up entries.json and Index.plist first
+python3 -I scripts/test1.py add tmp/clip-1h.mov tmp/thumb.png   # undo: test1.py remove
+killall WallpaperAgent WallpaperAerialsExtension
+```
+
+### Per-monitor lock screen video (same day)
+- **Setup:** two padded clips registered; a different one chosen for each monitor in System Settings > Wallpaper. `Index.plist` was not edited by hand.
+- **Observed (user):** the two lock screens showed the two different videos.
+- **Observed (`Index.plist`, `lsof`):** each monitor's `Desktop` entry named its own clip; every `Idle` entry, including `AllSpacesAndDisplays`, still named another asset. Both clips were open while locked.
+- **Conclusion for this Mac:** the lock screen followed the per-display `Desktop` choice, not `Idle`. This supersedes the `Idle` hypothesis in section 2, Q4. Version 1 does not need to write `Index.plist`.
+- **Also observed:** each Space keeps its own choice and had to be set separately.
+- **Not tested:** "Show on all Spaces", other Macs and macOS versions.
+
+### Later checks (same day)
+- **Observed (user):** the video still played after sleep and wake. A video could be set on another Space by choosing it from that Space.
+- **Observed (user):** a clip registered with `vwall add` (a generated 20 s night scene) played; `vwall` had padded it to 3600 s.
+- **Not tested:** restart, monitor reconnect, catalog refresh or macOS update, real camera or HDR footage.
+
+---
+
+## 7. Design Adopted After Testing
+
+Two independent paths, so two monitors can show four different videos:
+
+| Path | What the app does | Who plays it |
+|---|---|---|
+| Lock screen | Converts, pads and registers the video; the user chooses it per monitor in System Settings > Wallpaper | macOS, app not required |
+| Desktop | Plays the user's file in its own window above the wallpaper | The app, only while running |
+
+- The app does not write `Index.plist`. This replaces the `Index.plist` step in section 4.
+- **Expected, not yet confirmed:** while the desktop player runs with different videos, the lock screen shows only the Settings choice.
+- Settings previews the lock screen video, not what the desktop player shows.
+- Conversion uses `ffmpeg` (`Sources/vwall/Encode.swift`), the encoder the working format was verified with. This is a temporary exception to the public-API-only rule.
+
+```bash
+swift build
+.build/debug/vwall add <video> [--name <name>]
+.build/debug/vwall list
+.build/debug/vwall remove <name or id>
+.build/debug/DesktopPlayer <video> [--seconds N]   # one video on all monitors for now
+```
+
+Build order: (1) one desktop video per monitor, remembered; (2) re-add missing videos at launch, which needs `vwall` to keep its own copy of each converted file; (3) menu bar app that starts at login; (4) battery and heat handling, then the feature roadmap.

@@ -4,8 +4,9 @@ Clean-room macOS custom video wallpaper & animated lock-screen project (Swift 6,
 
 ## Current State
 
-- Investigation phase complete on **macOS 27.2.1 (26B131)**; no Swift package or Xcode project exists yet.
-- Next step: test per-display `Displays.<UUID>.Idle` in `Index.plist` and build the minimal POC (video registration + AppKit desktop player).
+- Tested on **macOS 27.2.1 (26B131)**: `vwall` registers videos that play on the lock screen, per monitor via System Settings. `Sources/DesktopPlayer` is a one-video prototype.
+- Design: lock screen and desktop videos are chosen separately; `Index.plist` is not written. See sections 6 and 7 of [`docs/report.md`](./docs/report.md).
+- Next step: one desktop video per monitor in the player.
 
 ## Key macOS Paths
 
@@ -26,7 +27,7 @@ plutil -p ~/Library/Application\ Support/com.apple.wallpaper/Store/Index.plist
 # Reload wallpaper daemon after editing Index.plist or entries.json
 killall WallpaperAgent WallpaperAerialsExtension
 
-# Live wallpaper subsystem logs (without CoreMedia frame spam; note /usr/bin/log in zsh!)
+# Live wallpaper subsystem logs (admin accounts only; otherwise scripts/watch-video.sh) (without CoreMedia frame spam; note /usr/bin/log in zsh!)
 /usr/bin/log stream --predicate 'subsystem == "com.apple.wallpaper" AND subsystem != "com.apple.coremedia" AND subsystem != "com.apple.xpc"' --style compact
 
 # SwiftPM builds (use /tmp scratch path if in-tree .build hits disk I/O errors)
@@ -37,7 +38,7 @@ swift build --scratch-path /tmp/macos-video-wallpaper-build
 
 - **Unsandboxed, no `sudo`:** Never touch `/Library/Application Support/com.apple.idleassetsd/`. Always back up `Index.plist` and `entries.json` before editing.
 - **`zsh` builtin trap:** `log` is a `zsh` builtin; always invoke `/usr/bin/log`.
-- **Silent HEVC + 1-hour duration:** Lock-screen `.mov` files should be silent (`0` audio tracks) HEVC (`hvc1`). Repeat track segments via `AVMutableComposition` to ~3600 s so long lock sessions don't stop without duplicating video frames.
+- **Silent HEVC + 1-hour duration:** Lock-screen `.mov` files should be silent (`0` audio tracks) HEVC (`hvc1`). Pad to ~3600 s (`vwall`, or `scripts/pad.py` by hand) (repeated edit-list entries, no copied frames); unpadded test clips showed black. Passthrough export of an `AVMutableComposition` copied the frames in testing.
 - **Nested binary plist:** `Choices[0].Configuration` inside `Index.plist` is a binary plist `Data` blob (`{"assetID": "<UUID>"}`), not a plain dictionary.
 - **Desktop window level:** Place desktop `AVPlayerLayer` windows at `Int(CGWindowLevelForKey(.desktopWindow)) + 1` (`-2147483622`), with `ignoresMouseEvents = true`, and pause players on `com.apple.screenIsLocked`.
 - **Remote manifest refreshes:** `WallpaperAerialsExtension` periodically refreshes `entries.json` (`com.apple.wallpaper.aerial.plist`); re-verify/re-upsert custom entries on app launch.

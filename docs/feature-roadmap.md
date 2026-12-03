@@ -24,7 +24,7 @@ Each item links to its GitHub issue.
 - **[#6](https://github.com/cubewin07/macos-video-wallpaper/issues/6) Battery- and heat-aware playback.** Pause or lower the frame rate on battery, under thermal pressure (`ProcessInfo.thermalState`, or reuse iStats sensors), or when a full-screen window covers the display. Show the last frame instead of black.
 - **[#7](https://github.com/cubewin07/macos-video-wallpaper/issues/7) Multi-monitor panorama.** One wide video spread across displays, mapped from `NSScreen` frames (physical arrangement), with per-display crop and a "mirror vs span" toggle.
 - **[#8](https://github.com/cubewin07/macos-video-wallpaper/issues/8) Per-Space wallpaper.** Different scene per Space. Detect Space changes with `NSWorkspace.activeSpaceDidChangeNotification`; there is no public Space ID API, so identify Spaces heuristically and crossfade on switch.
-- **[#9](https://github.com/cubewin07/macos-video-wallpaper/issues/9) Wallpaper studio / import pipeline.** Drag in a clip → trim → auto seamless loop (crossfade the tail into the head) → HEVC encode → per-display sizing → also export a lock screen–ready `.mov` + `entries.json` / `Index.plist` registration (reuse the POC asset helper).
+- **[#9](https://github.com/cubewin07/macos-video-wallpaper/issues/9) Wallpaper studio / import pipeline.** Drag in a clip → trim → auto seamless loop (crossfade the tail into the head) → HEVC encode → per-display sizing → also export a lock screen–ready `.mov` + `entries.json` registration (reuse `vwall`).
 
 ## Phase 2: Scene intelligence
 
