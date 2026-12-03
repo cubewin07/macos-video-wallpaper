@@ -36,7 +36,7 @@ The app lives in the menu bar. Click its icon for quick controls: change or paus
 - **My Videos:** add MP4 or MOV files. The app remembers where they are; it does not copy or delete them.
 - **Desktop:** select a monitor and a video, then "Set on …" (or double-click the video). It plays while the app runs.
 - **Lock screen:** "Add to Lock Screen" converts a copy, then select it under "My Videos" in System Settings > Wallpaper. macOS plays it, with or without the app.
-- **Battery and heat:** desktop videos pause on battery power and while macOS reports the Mac is hot, keeping the last frame on screen. Both can be turned off in the menu bar popover or the gallery's gear.
+- **Saving power:** desktop videos pause on battery power, while macOS reports the Mac is hot, and on a monitor hidden behind a full-screen app, keeping the last frame on screen. Each can be turned off in the menu bar popover or the gallery's gear. Finding hidden monitors reads window positions only, so no Screen Recording permission is needed.
 - **Settings (gear):** start at login. Move the app to its permanent folder (such as `/Applications`) before turning this on.
 
 Where files go:
@@ -73,7 +73,7 @@ Set `VWALL_ROOT` to a copy of the aerials folder to try the app or `vwall` witho
 
 ## Next Steps
 
-Pause when a full-screen window covers a display (needs the window geometry service, #5), then the [feature roadmap](./docs/feature-roadmap.md).
+The rest of the [feature roadmap](./docs/feature-roadmap.md).
 
 ## Safety & Undo
 

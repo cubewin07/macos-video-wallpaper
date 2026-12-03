@@ -351,4 +351,12 @@ Desktop videos pause while the Mac runs on battery (`IOPSGetProvidingPowerSource
 - **Observed:** on the power adapter at nominal thermal state the app read `battery=false thermal=0` and kept playing.
 - **Observed (battery simulated in a test build):** playback paused and the popover said "Paused on battery power".
 - **Not tested:** unplugging the power adapter, real thermal pressure, and the lock screen video (macOS plays it, so these settings do not affect it).
-- **Not done:** lower frame rate instead of pausing (needs the render pipeline decision, #3) and pausing when a full-screen window covers a display (needs #5).
+- **Not done:** lower frame rate instead of pausing (needs the render pipeline decision, #3).
+
+### Window geometry and hidden monitors (issues #5 and #6, 2026-12-03)
+
+`WindowGeometry` reads `CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements])` once a second, keeping only bounds, layer, owner and alpha (titles need Screen Recording permission; bounds do not). A display counts as covered when opaque layer-0 windows of other apps hide every point of `CGDisplayBounds`. The monitor's video then pauses, while the setting is on and a desktop has a video.
+
+- **Observed (no Screen Recording permission):** bounds and owners were returned for all 8 on-screen windows; one read took about 10 ms.
+- **Observed:** a full-screen browser window (2560 x 1440 at 0,0, the whole main display including the menu bar area) made the main monitor covered; its video paused and the popover said so. A zoomed window below the menu bar does not count (unit test).
+- **Not tested:** resuming when leaving full screen, Space switches, and Stage Manager.
