@@ -23,12 +23,23 @@ scripts/make-app.sh
 open "dist/Video Wallpaper.app"
 ```
 
+To open it from Spotlight or Launchpad, copy it to Applications first:
+
+```bash
+ditto "dist/Video Wallpaper.app" "/Applications/Video Wallpaper.app"
+```
+
 The app lives in the menu bar (Pause, Open Video Wallpaper, Quit). Its window shows your monitors above your videos:
 
 - **My Videos:** add MP4 or MOV files. The app remembers where they are; it does not copy or delete them.
 - **Desktop:** select a monitor and a video, then "Set on …" (or double-click the video). It plays while the app runs.
 - **Lock screen:** "Add to Lock Screen" converts a copy, then select it under "My Videos" in System Settings > Wallpaper. macOS plays it, with or without the app.
 - **Settings (gear):** start at login. Move the app to its permanent folder (such as `/Applications`) before turning this on.
+
+Where files go:
+
+- Desktop videos play from where they are; the app only remembers the path in `~/Library/Application Support/macos-video-wallpaper/settings.json`.
+- A lock screen video is a converted copy in `~/Library/Application Support/com.apple.wallpaper/aerials/videos/`, plus a backup copy (used to restore it) in `~/Library/Application Support/macos-video-wallpaper/library/`. Removing it from the lock screen deletes both; your original file is never changed.
 
 Lock screen videos can also be managed from the command line:
 
