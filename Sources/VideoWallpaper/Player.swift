@@ -94,6 +94,7 @@ final class Player {
     }
 
     func set(_ reason: String, paused: Bool) {
+        guard pauseReasons.contains(reason) != paused else { return }
         if paused { pauseReasons.insert(reason) } else { pauseReasons.remove(reason) }
         if reason == "user" { isPausedByUser = paused }
         updatePlayback()

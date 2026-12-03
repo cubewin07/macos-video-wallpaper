@@ -6,6 +6,9 @@ import WallpaperCore
 final class AppModel {
     let player = Player()
     let library = Library.standard()
+    let power = PowerMonitor()
+    /// Called after power conditions change, so open views can update.
+    var onPowerChange: (() -> Void)?
     private let file: URL
     private(set) var settings: AppSettings
     /// True while a lock screen video is being added or removed. Quitting waits for it.
@@ -28,6 +31,12 @@ final class AppModel {
         player.observeSystem()
         applySettings()
         applyDockPolicy()
+        power.onChange = { [weak self] in
+            self?.applyPowerPauses()
+            self?.onPowerChange?()
+        }
+        power.start()
+        applyPowerPauses()
     }
 
     func applyDockPolicy() {
@@ -42,6 +51,14 @@ final class AppModel {
         let desktopsChanged = changed.videos != settings.videos
         settings = changed
         if desktopsChanged { applySettings() }
+        applyPowerPauses()
+    }
+
+    /// Battery and heat each pause playback until they clear; the user's own pause is separate.
+    private func applyPowerPauses() {
+        let pauses = settings.powerPauses(power.conditions)
+        player.log("power: battery=\(power.conditions.onBattery) thermal=\(power.conditions.thermalState.rawValue)")
+        for pause in PowerPause.allCases { player.set(pause.rawValue, paused: pauses.contains(pause)) }
     }
 
     /// Picks up video files that were missing and are back.
