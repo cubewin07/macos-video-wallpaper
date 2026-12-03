@@ -588,7 +588,6 @@ final class GalleryStore {
         if let url = URL(string: link) { NSWorkspace.shared.open(url) }
     }
 
-    /// Converting takes a while, so catalog changes run off the main thread.
     /// Two files can share a name; the catalog needs them apart.
     nonisolated private static func unusedLockName(_ base: String, in library: Library) throws -> String {
         let taken = Set(try library.videos().map(\.name))
@@ -636,7 +635,8 @@ final class GalleryStore {
         let folder = scenesFolder
         change("Making \(options.name)…", subject: options.name, { [weak self] in
             try await Studio.make(source, in: folder, options: options) { line in
-                Task { @MainActor in self?.progress = line }
+                // A line that arrives after the change has ended must not mark the store busy again.
+                Task { @MainActor in if self?.progress != nil { self?.progress = line } }
             }.path
         }, then: { [weak self] path in
             self?.save { $0.addToLibrary(path) }
@@ -645,10 +645,13 @@ final class GalleryStore {
         }, failed: { done(false) })
     }
 
+    /// Converting takes a while, so catalog changes run off the main thread.
     private func change<T: Sendable>(_ description: String, subject: String,
                                      _ work: @escaping @Sendable () async throws -> T,
                                      then: @escaping @MainActor (T) -> Void,
                                      failed: @escaping @MainActor () -> Void = {}) {
+        // Callers check too, but a confirmation sheet can outlive that check.
+        guard progress == nil, !model.isChangingLockScreen else { return failed() }
         progress = description
         model.isChangingLockScreen = true
         Task {
@@ -667,6 +670,8 @@ final class GalleryStore {
             case .failure(let error):
                 refresh()
                 failed()
+                // Quitting cancelled it on purpose; do not bring the window up as the app quits.
+                guard !model.isQuitting else { return }
                 window?.makeKeyAndOrderFront(nil)
                 report("\(subject): \(error)")
             }
@@ -693,7 +698,7 @@ final class GalleryStore {
     var eveningStatus: String {
         let text = EveningLighting.clockText
         switch clock.phase {
-        case .day: return "Normal look now · warmer from \(text(evening.evening))"
+        case .day: return "Normal look now · warmer from \(text(evening.start))"
         case .evening: return "Warm now · starts dimming at \(text(evening.bedtime - EveningLighting.dimLead))"
         case .beforeBed: return "Getting darker · darkest at \(text(evening.bedtime))"
         case .windDown: return "Bedtime look until \(text(evening.wake))"

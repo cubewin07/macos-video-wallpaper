@@ -41,7 +41,9 @@ final class EffectSource: NSObject {
     private let player: AVQueuePlayer
     private let renderer: FrameRenderer
     /// An output can belong to one item only, and the looper plays copies of the template item,
-    /// made once the file has loaded, so each copy gets its output when it first plays.
+    /// made once the file has loaded. Each copy gets its output while it waits in the queue, so
+    /// its first frames are ready when the loop comes round. The looper reuses its copies, so this
+    /// stays small; holding the items also keeps their identifiers from being reused.
     private var outputs: [ObjectIdentifier: (item: AVPlayerItem, output: AVPlayerItemVideoOutput)] = [:]
     private var layers: [EffectLayer] = []
     private var link: CADisplayLink?
@@ -100,6 +102,9 @@ final class EffectSource: NSObject {
     }
 
     @objc private func tick(_ link: CADisplayLink) {
+        // An output added to an item that is already playing has no frames for a moment, which
+        // would hold the last picture at every loop point.
+        for queued in player.items() { _ = output(for: queued) }
         guard let item = player.currentItem else { return }
         let output = output(for: item)
         let time = output.itemTime(forHostTime: CACurrentMediaTime())

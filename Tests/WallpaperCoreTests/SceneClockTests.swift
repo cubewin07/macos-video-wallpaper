@@ -130,3 +130,25 @@ struct SceneClockTests {
         #expect(choices.firstIndex(of: 23 * 60 + 10) == choices.firstIndex(of: 23 * 60)! + 1)
     }
 }
+
+struct EveningOrderTests {
+    /// Both menus allow an evening after bedtime: 22:00 evening, 21:00 bedtime, 07:00 wake.
+    let late = EveningLighting(isOn: true, evening: 22 * 60, bedtime: 21 * 60, wake: 7 * 60, warmth: 1, dimming: 0.4)
+
+    @Test func eveningAfterBedtimeDoesNotLastAllDay() {
+        // Midday must be the plain look, not a warm evening that runs until the next bedtime.
+        #expect(SceneClock.state(atMinute: 12 * 60, lighting: late) == SceneClockState(phase: .day, effects: .none))
+        #expect(SceneClock.state(atMinute: 18 * 60, lighting: late).phase == .day)
+        // The evening then starts an hour before bed, so bedtime still eases in.
+        #expect(late.start == 20 * 60)
+        #expect(SceneClock.state(atMinute: 20 * 60 + 30, lighting: late).phase == .beforeBed)
+        #expect(SceneClock.state(atMinute: 23 * 60, lighting: late).phase == .windDown)
+        #expect(SceneClock.state(atMinute: 23 * 60, lighting: late).preferredVariant == "night")
+        #expect(SceneClock.nextChange(after: 12 * 60, lighting: late)?.minute == 20 * 60)
+    }
+
+    @Test func bedtimeAfterMidnightIsStillAfterTheEvening() {
+        let owl = EveningLighting(isOn: true, evening: 15 * 60, bedtime: 3 * 60, wake: 10 * 60)
+        #expect(owl.start == 15 * 60)
+    }
+}

@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Quit Anyway")
         NSApp.activate()
         guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+        model.isQuitting = true
         Encode.cancelConversions()
         // The conversion cleans up its files once ffmpeg has stopped.
         model.whenIdle.append { NSApp.reply(toApplicationShouldTerminate: true) }

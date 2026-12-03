@@ -31,6 +31,15 @@ public struct EveningLighting: Codable, Equatable, Sendable {
 
     public static let standard = EveningLighting()
 
+    /// When the evening really starts. Both menus allow an evening after bedtime (22:00 with bed
+    /// at 21:00); counted from the evening, that bedtime would be the next day's and the warm look
+    /// would last almost all day. A bedtime more than 12 hours after `evening` is taken as before
+    /// it, and the evening then starts an hour before bed so bedtime still eases in.
+    public var start: Int {
+        let gap = ((bedtime - evening) % 1440 + 1440) % 1440
+        return gap > 720 ? bedtime - Self.dimLead : evening
+    }
+
     /// Keys added later may be missing.
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -88,8 +97,8 @@ public struct EveningLighting: Codable, Equatable, Sendable {
     public var steps: [Step] {
         let text = Self.clockText
         return [
-            Step(minute: evening, title: "Evening",
-                 detail: "Videos start turning warmer, fully warm by \(text(evening + Self.fadeIn)).",
+            Step(minute: start, title: "Evening",
+                 detail: "Videos start turning warmer, fully warm by \(text(start + Self.fadeIn)).",
                  setting: .evening, phase: .evening),
             Step(minute: bedtime - Self.dimLead, title: "Hour before bed",
                  detail: "Videos slowly get darker, darkest at bedtime.", setting: nil, phase: .beforeBed),
@@ -161,10 +170,11 @@ public enum SceneClock {
         // Count everything from the evening start, so a bedtime after midnight needs no special case.
         func since(_ start: Int) -> Double { (minute - Double(start)).truncatingRemainder(dividingBy: 1440) }
         func wrap(_ value: Double) -> Double { value < 0 ? value + 1440 : value }
-        let now = wrap(since(lighting.evening))
-        let bed = wrap(Double(lighting.bedtime - lighting.evening).truncatingRemainder(dividingBy: 1440))
+        let evening = lighting.start
+        let now = wrap(since(evening))
+        let bed = wrap(Double(lighting.bedtime - evening).truncatingRemainder(dividingBy: 1440))
         // Wake comes after bedtime; a wake set before it is taken as bedtime itself.
-        let wake = max(bed, wrap(Double(lighting.wake - lighting.evening).truncatingRemainder(dividingBy: 1440)))
+        let wake = max(bed, wrap(Double(lighting.wake - evening).truncatingRemainder(dividingBy: 1440)))
         let fadeOutEnd = wake + Double(EveningLighting.fadeOut)
 
         let warm: Double
@@ -197,7 +207,7 @@ public enum SceneClock {
     /// The next minute (after `minute`) at which the look starts changing, for a short caption.
     public static func nextChange(after minute: Int, lighting: EveningLighting) -> (minute: Int, what: String)? {
         guard lighting.isOn else { return nil }
-        let events = [(lighting.evening, "warmer from"), (lighting.bedtime - EveningLighting.dimLead, "dimmer from"),
+        let events = [(lighting.start, "warmer from"), (lighting.bedtime - EveningLighting.dimLead, "dimmer from"),
                       (lighting.wake, "back to normal from")]
         return events.map { (minute: (($0.0 % 1440) + 1440) % 1440, what: $0.1) }
             .min { distance(from: minute, to: $0.minute) < distance(from: minute, to: $1.minute) }

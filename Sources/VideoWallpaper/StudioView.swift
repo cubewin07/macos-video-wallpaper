@@ -15,8 +15,20 @@ final class StudioModel {
     var name: String
     private(set) var duration: Double = 0
     private(set) var pictureSize: CGSize?
-    var inPoint: Double = 0 { didSet { if inPoint > outPoint - 1 { outPoint = min(duration, inPoint + 1) }; seek(inPoint) } }
-    var outPoint: Double = 0 { didSet { if outPoint < inPoint + 1 { inPoint = max(0, outPoint - 1) }; seek(max(inPoint, outPoint - 1.5)) } }
+    // Each keeps the other at least 1 s away. A clip shorter than that (or one that did not load,
+    // so its duration is 0) has no such pair, and the two would set each other forever.
+    var inPoint: Double = 0 {
+        didSet {
+            if duration >= 1, inPoint > outPoint - 1 { outPoint = min(duration, inPoint + 1) }
+            seek(inPoint)
+        }
+    }
+    var outPoint: Double = 0 {
+        didSet {
+            if duration >= 1, outPoint < inPoint + 1 { inPoint = max(0, outPoint - 1) }
+            seek(max(inPoint, outPoint - 1.5))
+        }
+    }
     var isSeamless = true
     var crossfade: Double = 1
     var focus = WallpaperScene.Focus.center
@@ -57,7 +69,8 @@ final class StudioModel {
         outPoint = duration
         inPoint = 0
         pictureSize = await SceneMedia.pictureSize(source)
-        player.play()
+        // The sheet may have closed while this loaded; stop() removed the observer then.
+        if observer != nil { player.play() }
     }
 
     private func seek(_ seconds: Double) {
