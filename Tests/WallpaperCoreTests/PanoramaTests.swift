@@ -83,3 +83,36 @@ struct PanoramaFitTests {
         #expect(settings.spannedDisplays(connected: ["A", "C"]) == ["A", "C"])
     }
 }
+
+struct FocusTests {
+    let wide = CGSize(width: 3840, height: 1080)   // 32:9 on a 16:9 monitor: the sides are cut
+    let screen = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+
+    @Test func centreFocusIsAspectFill() {
+        #expect(Panorama.fillFrame(video: wide, in: screen, focus: .center) == CGRect(x: -960, y: 0, width: 3840, height: 1080))
+    }
+
+    @Test func focusMovesThePictureButNeverOpensAGap() {
+        // A point a quarter in from the left lands in the middle.
+        #expect(Panorama.fillFrame(video: wide, in: screen, focus: .init(x: 0.25, y: 0.5)).minX == 0)
+        #expect(Panorama.fillFrame(video: wide, in: screen, focus: .init(x: 0.4, y: 0.5)).minX == -576)
+        // Past the edges it stops at the edge.
+        #expect(Panorama.fillFrame(video: wide, in: screen, focus: .init(x: 0, y: 0.5)).minX == 0)
+        #expect(Panorama.fillFrame(video: wide, in: screen, focus: .init(x: 1, y: 0.5)).minX == -1920)
+    }
+
+    @Test func verticalFocusCountsFromTheTop() {
+        let tall = CGSize(width: 1920, height: 2160)
+        // Focus near the top keeps the top: the frame's top edge is the screen's top (y-up).
+        let top = Panorama.fillFrame(video: tall, in: screen, focus: .init(x: 0.5, y: 0.1))
+        #expect(top.maxY == screen.maxY)
+        let bottom = Panorama.fillFrame(video: tall, in: screen, focus: .init(x: 0.5, y: 0.9))
+        #expect(bottom.minY == screen.minY)
+    }
+
+    @Test func worksInsideAPanoramaUnion() {
+        let union = CGRect(x: 0, y: 0, width: 4480, height: 1440)
+        let frame = Panorama.fillFrame(video: CGSize(width: 3840, height: 1080), in: union, focus: .center)
+        #expect(frame.width == 5120 && frame.height == 1440 && frame.minX == -320)
+    }
+}

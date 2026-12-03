@@ -14,6 +14,21 @@ public enum Panorama {
     public static func layerFrame(for display: CGRect, in union: CGRect) -> CGRect {
         union.offsetBy(dx: -display.minX, dy: -display.minY)
     }
+
+    /// The video scaled to fill `area` (no bars), moved so `focus` sits as near the middle as the
+    /// edges allow. `area` is y-up like AppKit; `focus` is y-down from the picture's top left.
+    /// With the centre as focus this is what `resizeAspectFill` draws.
+    public static func fillFrame(video: CGSize, in area: CGRect, focus: WallpaperScene.Focus) -> CGRect {
+        guard video.width > 0, video.height > 0 else { return area }
+        let scale = max(area.width / video.width, area.height / video.height)
+        let size = CGSize(width: video.width * scale, height: video.height * scale)
+        func place(_ middle: CGFloat, _ point: CGFloat, _ length: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
+            min(low, max(high - length, middle - point * length))
+        }
+        return CGRect(x: place(area.midX, focus.x, size.width, area.minX, area.maxX),
+                      y: place(area.midY, 1 - focus.y, size.height, area.minY, area.maxY),
+                      width: size.width, height: size.height)
+    }
 }
 
 /// How well a video fills the monitors it is spread across.
