@@ -1,4 +1,5 @@
 import SwiftUI
+import WallpaperCore
 
 /// Steps as dots on a line: done ones checked, the current one pulsing (or filling while
 /// converting), the rest waiting. Used in the gallery's bottom bar and the menu bar popover.
@@ -18,10 +19,19 @@ struct StepTracker: View {
                         .animation(.snappy, value: Int(done * 100))
                         .foregroundStyle(Color.accentColor)
                 }
+                if let left = steps.secondsLeft {
+                    Text("· " + TimeLeft.text(left))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText(countsDown: true))
+                        .animation(.snappy, value: left)
+                        .lineLimit(1)
+                }
             }
             HStack(spacing: 0) {
                 ForEach(Array(steps.names.enumerated()), id: \.offset) { index, name in
-                    if index > 0 { line(filled: index < steps.step) }
+                    // The line after the current dot fills as the step goes, so a long step moves along.
+                    if index > 0 { line(fill: index < steps.step ? 1 : index == steps.step ? steps.done ?? 0 : 0) }
                     dot(index + 1, name)
                 }
             }
@@ -65,10 +75,15 @@ struct StepTracker: View {
         .frame(minWidth: compact ? 14 : 34)
     }
 
-    private func line(filled: Bool) -> some View {
-        Capsule()
-            .fill(filled ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary))
-            .frame(width: compact ? 18 : 22, height: 2)
+    private func line(fill: Double) -> some View {
+        let width: CGFloat = compact ? 18 : 22
+        return Capsule()
+            .fill(.quaternary)
+            .overlay(alignment: .leading) {
+                Capsule().fill(Color.accentColor).frame(width: width * fill)
+                    .animation(.linear(duration: 0.4), value: fill)
+            }
+            .frame(width: width, height: 2)
             .padding(.bottom, compact ? 0 : 14)
     }
 }
@@ -96,6 +111,14 @@ struct CardProgressOverlay: View {
                     ring(steps.done)
                     Text(steps.names[min(steps.step, steps.names.count) - 1] + " · \(steps.step)/\(steps.total)")
                         .font(.caption2.weight(.semibold))
+                    if let left = steps.secondsLeft {
+                        Text(TimeLeft.text(left))
+                            .font(.caption2)
+                            .monospacedDigit()
+                            .opacity(0.8)
+                            .contentTransition(.numericText(countsDown: true))
+                            .animation(.snappy, value: left)
+                    }
                 }
             }
         }
