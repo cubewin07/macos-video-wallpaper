@@ -273,10 +273,13 @@ struct VideoFrame: View {
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
             return CGImageSourceCreateImageAtIndex(source, 0, nil)
         }
-        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        // A scene shows a frame from its loop.
+        guard let playback = try? WallpaperScene.Playback.of(url) else { return nil }
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: playback.video))
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 800, height: 800)
-        return try? await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600)).image
+        let second = playback.loop.map { $0.start + min(1, $0.duration / 2) } ?? 1
+        return try? await generator.image(at: CMTime(seconds: second, preferredTimescale: 600)).image
     }
 }
 

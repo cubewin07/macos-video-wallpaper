@@ -72,3 +72,19 @@ extension WallpaperScene {
         current.map { Playback(video: WallpaperScene.resolve($0.video, in: bundle), loop: $0.loop, focus: $0.focus) }
     }
 }
+
+extension WallpaperScene.Playback {
+    /// What a desktop entry plays: a plain video as it is, or a scene folder's current variant.
+    public static func of(_ url: URL) throws -> WallpaperScene.Playback {
+        guard WallpaperScene.isBundle(url) else { return .init(video: url, loop: nil, focus: nil) }
+        let scene = try WallpaperScene.load(from: url)
+        guard let playback = scene.playback(in: url) else { throw ToolError("\(scene.name) has no variants") }
+        return playback
+    }
+
+    /// The video file, or nil when the scene cannot be read or its video is gone.
+    public static func video(_ url: URL) -> URL? {
+        guard let video = try? of(url).video, FileManager.default.fileExists(atPath: video.path) else { return nil }
+        return video
+    }
+}

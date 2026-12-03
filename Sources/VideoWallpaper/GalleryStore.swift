@@ -117,7 +117,8 @@ final class GalleryStore {
     }
 
     func isMissing(_ item: GalleryItem) -> Bool {
-        item.path.map { !FileManager.default.fileExists(atPath: $0) } ?? false
+        // A scene whose folder is there but whose video is gone cannot play either.
+        item.path.map { WallpaperScene.Playback.video(URL(fileURLWithPath: $0)) == nil } ?? false
     }
 
     // MARK: - Gallery
@@ -125,7 +126,7 @@ final class GalleryStore {
     func addVideos() {
         guard let window else { return }
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.movie]
+        panel.allowedContentTypes = [.movie, .wallpaperScene]
         panel.allowsMultipleSelection = true
         panel.prompt = "Add"
         panel.beginSheetModal(for: window) { [weak self] response in
@@ -138,8 +139,22 @@ final class GalleryStore {
     private func add(_ urls: [URL]) async {
         var playable: [String] = []
         var rejected: [String] = []
+        var badScenes: [String] = []
         for url in urls {
-            if (try? await AVURLAsset(url: url).load(.isPlayable)) == true {
+            if WallpaperScene.isBundle(url) {
+                // A scene plays only if it reads and has no errors; the reason goes to the user.
+                do {
+                    let scene = try WallpaperScene.load(from: url)
+                    let problems = scene.validate(in: url) + (await SceneMedia.check(scene, in: url))
+                    if let error = problems.first(where: \.isError) {
+                        badScenes.append("\(url.lastPathComponent): \(error.message)")
+                    } else {
+                        playable.append(url.path)
+                    }
+                } catch {
+                    badScenes.append("\(url.lastPathComponent): \(error)")
+                }
+            } else if (try? await AVURLAsset(url: url).load(.isPlayable)) == true {
                 playable.append(url.path)
             } else {
                 rejected.append(url.lastPathComponent)
@@ -147,9 +162,14 @@ final class GalleryStore {
         }
         save { settings in playable.forEach { settings.addToLibrary($0) } }
         if let last = playable.last { selectedID = last }
+        var reasons: [String] = []
         if !rejected.isEmpty {
-            report("Could not add \(rejected.joined(separator: ", ")). Use an MP4 or MOV (H.264 or HEVC).")
+            reasons.append("Could not add \(rejected.joined(separator: ", ")). Use an MP4 or MOV (H.264 or HEVC).")
         }
+        if !badScenes.isEmpty {
+            reasons.append("Could not add these scenes:\n" + badScenes.joined(separator: "\n"))
+        }
+        if !reasons.isEmpty { report(reasons.joined(separator: "\n\n")) }
     }
 
     func remove(_ item: GalleryItem) {
@@ -288,19 +308,12 @@ final class GalleryStore {
             guard let path = item.path, videoSizes[path] == nil, !sizesLoading.contains(path), !isMissing(item) else { continue }
             sizesLoading.insert(path)
             Task {
-                let size = await Self.pictureSize(URL(fileURLWithPath: path))
+                let video = WallpaperScene.Playback.video(URL(fileURLWithPath: path))
+                let size: CGSize? = if let video { await SceneMedia.pictureSize(video) } else { nil }
                 sizesLoading.remove(path)
                 if let size { videoSizes[path] = size }
             }
         }
-    }
-
-    /// The video's size as shown, after rotation.
-    nonisolated private static func pictureSize(_ url: URL) async -> CGSize? {
-        guard let track = try? await AVURLAsset(url: url).loadTracks(withMediaType: .video).first,
-              let (size, transform) = try? await track.load(.naturalSize, .preferredTransform) else { return nil }
-        let shown = size.applying(transform)
-        return CGSize(width: abs(shown.width), height: abs(shown.height))
     }
 
     // MARK: - Lock screen
@@ -318,7 +331,13 @@ final class GalleryStore {
                 name = "\(base) \(number)"
                 number += 1
             }
-            return try library.add(URL(fileURLWithPath: path), name: name).video.id
+            // A scene's shipped lock screen video, else the video it plays.
+            let source = URL(fileURLWithPath: path)
+            var input = try WallpaperScene.Playback.of(source).video
+            if WallpaperScene.isBundle(source), let ready = try WallpaperScene.load(from: source).lockScreenVideo {
+                input = WallpaperScene.resolve(ready, in: source)
+            }
+            return try library.add(input, name: name).video.id
         }) { [weak self] id in
             self?.save { settings in
                 settings.addToLibrary(path)
@@ -431,4 +450,9 @@ final class GalleryStore {
         }
         alert.beginSheetModal(for: window)
     }
+}
+
+extension UTType {
+    /// Declared in Info.plist as a package, so Finder and the open panel treat it as one file.
+    static let wallpaperScene = UTType(exportedAs: "io.github.cubewin07.wallpaperscene", conformingTo: .package)
 }

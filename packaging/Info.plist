@@ -20,5 +20,25 @@
     <string>14.6</string>
     <key>LSUIElement</key>
     <true/>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>io.github.cubewin07.wallpaperscene</string>
+            <key>UTTypeDescription</key>
+            <string>Wallpaper Scene</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>com.apple.package</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>wallpaperscene</string>
+                </array>
+            </dict>
+        </dict>
+    </array>
 </dict>
 </plist>
