@@ -164,7 +164,7 @@ private struct MonitorTile: View {
 }
 
 /// A still from the video (or the image itself), cropped the way the desktop player crops it.
-private struct VideoFrame: View {
+struct VideoFrame: View {
     let url: URL
     @State private var image: CGImage?
 
@@ -364,21 +364,41 @@ private struct ActionBar: View {
 
 // MARK: - Settings
 
-private struct SettingsPopover: View {
+/// The switches shared by the gallery's gear popover and the menu bar popover.
+struct SettingsControls: View {
     let store: GalleryStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Toggle("Start at login",
-                   isOn: Binding(get: { store.loginStatus == .enabled || store.loginStatus == .requiresApproval },
-                                 set: { store.setStartAtLogin($0) }))
-                .toggleStyle(.switch)
+        VStack(alignment: .leading, spacing: 8) {
+            row("Start at login", isOn: Binding(
+                get: { store.loginStatus == .enabled || store.loginStatus == .requiresApproval },
+                set: { store.setStartAtLogin($0) }))
                 .disabled(!store.isPackagedApp)
             if !store.isPackagedApp {
                 Text("Available in the packaged app.").font(.caption).foregroundStyle(.secondary)
             } else if store.loginStatus == .requiresApproval {
                 Button("Approve in Login Items…") { SMAppService.openSystemSettingsLoginItems() }
             }
+            row("Show in Dock", isOn: Binding(get: { store.showsInDock }, set: { store.setShowsInDock($0) }))
+        }
+    }
+
+    /// Label on the left, switch on the right edge.
+    private func row(_ title: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            Text(title).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(.switch)
+        .controlSize(.small)
+    }
+}
+
+private struct SettingsPopover: View {
+    let store: GalleryStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SettingsControls(store: store)
             Divider()
             Text("Desktop videos play while Video Wallpaper is running.")
             Text(verbatim: "Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development")")

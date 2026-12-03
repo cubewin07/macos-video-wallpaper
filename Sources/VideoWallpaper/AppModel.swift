@@ -27,6 +27,11 @@ final class AppModel {
     func start() {
         player.observeSystem()
         applySettings()
+        applyDockPolicy()
+    }
+
+    func applyDockPolicy() {
+        NSApp.setActivationPolicy(settings.showsInDock ? .regular : .accessory)
     }
 
     /// Saves the change before it takes effect.

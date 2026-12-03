@@ -1,14 +1,15 @@
 import AppKit
+import SwiftUI
 import WallpaperCore
 
 /// Menu bar item with pause, the gallery and quit.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = AppModel()
-    private lazy var gallery = GalleryWindow(model: model)
+    private lazy var store = GalleryStore(model: model)
+    private lazy var gallery = GalleryWindow(store: store)
     private var statusItem: NSStatusItem?
-    private let pauseItem = NSMenuItem(title: "Pause", action: #selector(togglePause), keyEquivalent: "")
-    private var pausedByUser = false
+    private let popover = NSPopover()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMainMenu()
@@ -19,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         restoreLockScreenVideos()
     }
 
-    /// Opening the app again while it runs shows the gallery.
+    /// Opening the app again while it runs (or clicking its Dock icon) shows the gallery.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         gallery.show()
         return false
@@ -28,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// A conversion stopped halfway leaves ffmpeg running and its files behind, so ask, then stop it.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard model.isChangingLockScreen else { return .terminateNow }
+        popover.performClose(nil)
         let alert = NSAlert()
         alert.messageText = "Lock screen videos are still being changed."
         alert.informativeText = "Quitting stops a conversion, and that video is not added."
@@ -41,24 +43,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
 
+    /// Left click opens the popover; right click shows a short menu.
     private func buildStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "play.rectangle", accessibilityDescription: "Video Wallpaper")
-        let menu = NSMenu()
-        let settings = NSMenuItem(title: "Open Video Wallpaper…", action: #selector(showGallery), keyEquivalent: ",")
-        let quit = NSMenuItem(title: "Quit Video Wallpaper", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        pauseItem.target = self
-        settings.target = self
-        for entry in [pauseItem, settings, .separator(), quit] { menu.addItem(entry) }
-        item.menu = menu
+        item.button?.target = self
+        item.button?.action = #selector(statusItemClicked)
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         statusItem = item
+
+        let host = NSHostingController(rootView: MenuBarView(store: store) { [weak self] in
+            self?.popover.performClose(nil)
+            self?.gallery.show()
+        })
+        host.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = host
+        popover.behavior = .transient
     }
 
-    /// Not visible for a menu bar app, but it gives the gallery window its shortcuts.
+    @objc private func statusItemClicked() {
+        guard let button = statusItem?.button else { return }
+        if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true {
+            let menu = NSMenu()
+            menu.addItem(withTitle: "Open Gallery…", action: #selector(showGallery), keyEquivalent: "").target = self
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "Quit Video Wallpaper", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
+            return
+        }
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            store.refresh()
+            NSApp.activate()
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
+    }
+
+    /// Hidden while the app stays out of the Dock, but it gives the gallery window its shortcuts.
     private func buildMainMenu() {
         let menu = NSMenu()
         menu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        menu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: "Quit Video Wallpaper", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let top = NSMenuItem()
         top.submenu = menu
         let main = NSMenu()
@@ -76,12 +102,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSLog("could not check lock screen videos: %@", "\(error)")
             }
         }
-    }
-
-    @objc private func togglePause() {
-        pausedByUser.toggle()
-        pauseItem.title = pausedByUser ? "Resume" : "Pause"
-        model.player.set("user", paused: pausedByUser)
     }
 
     @objc private func showGallery() {

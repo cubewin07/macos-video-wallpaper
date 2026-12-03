@@ -5,7 +5,7 @@ import ServiceManagement
 import UniformTypeIdentifiers
 import WallpaperCore
 
-/// What the gallery window shows, and what its buttons do.
+/// What the gallery window and the menu bar popover show, and what their buttons do.
 @MainActor @Observable
 final class GalleryStore {
     struct Display: Identifiable {
@@ -27,6 +27,9 @@ final class GalleryStore {
     /// Describes the running catalog change. Only one runs at a time.
     private(set) var progress: String?
     private(set) var loginStatus = SMAppService.Status.notRegistered
+    private(set) var isPaused = false
+    private(set) var pausedDisplays: Set<String> = []
+    private(set) var showsInDock = false
     let isPackagedApp = Bundle.main.bundleURL.pathExtension == "app"
 
     @ObservationIgnored private let model: AppModel
@@ -57,7 +60,26 @@ final class GalleryStore {
         items = model.settings.gallery(lockVideos: lockVideos)
         if selected == nil { selectedID = nil }
         if isPackagedApp { loginStatus = SMAppService.mainApp.status }
+        isPaused = model.player.isPausedByUser
+        pausedDisplays = model.player.pausedDisplays
+        showsInDock = model.settings.showsInDock
         model.refreshPlayer()
+    }
+
+    /// Videos the user can put on a desktop: their own files that are still there.
+    var desktopVideos: [GalleryItem] { items.filter { $0.path != nil && !isMissing($0) } }
+    var lockVideos: [GalleryItem] { items.filter { $0.lockID != nil } }
+
+    // MARK: - Playback
+
+    func setPaused(_ paused: Bool) {
+        model.player.set("user", paused: paused)
+        refresh()
+    }
+
+    func setPaused(_ paused: Bool, display: String) {
+        if paused { model.player.pausedDisplays.insert(display) } else { model.player.pausedDisplays.remove(display) }
+        refresh()
     }
 
     func lockThumbnail(_ id: String) -> URL {
@@ -203,6 +225,18 @@ final class GalleryStore {
 
     // MARK: - General
 
+    func setShowsInDock(_ shows: Bool) {
+        save { $0.showsInDock = shows }
+        model.applyDockPolicy()
+    }
+
+    /// Settings, kept copies of lock screen videos and catalog backups.
+    func openDataFolder() {
+        let folder = model.library.support
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(folder)
+    }
+
     func setStartAtLogin(_ enabled: Bool) {
         do {
             if enabled {
@@ -240,9 +274,14 @@ final class GalleryStore {
     }
 
     private func report(_ message: String) {
-        guard let window else { return }
         let alert = NSAlert()
         alert.messageText = message
+        // From the menu bar popover the window may be closed.
+        guard let window, window.isVisible else {
+            NSApp.activate()
+            alert.runModal()
+            return
+        }
         alert.beginSheetModal(for: window)
     }
 }

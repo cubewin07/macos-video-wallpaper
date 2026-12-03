@@ -29,7 +29,9 @@ To open it from Spotlight or Launchpad, copy it to Applications first:
 ditto "dist/Video Wallpaper.app" "/Applications/Video Wallpaper.app"
 ```
 
-The app lives in the menu bar (Pause, Open Video Wallpaper, Quit). Its window shows your monitors above your videos:
+The app lives in the menu bar. Click its icon for quick controls: change or pause the video on each monitor, pause everything, see lock screen videos, start at login, show in Dock, and open the data folder. Right-click it for Open Gallery and Quit.
+
+"Open Gallery…" opens the main window, which shows your monitors above your videos:
 
 - **My Videos:** add MP4 or MOV files. The app remembers where they are; it does not copy or delete them.
 - **Desktop:** select a monitor and a video, then "Set on …" (or double-click the video). It plays while the app runs.

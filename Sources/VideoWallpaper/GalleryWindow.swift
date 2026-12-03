@@ -7,8 +7,8 @@ final class GalleryWindow {
     private let store: GalleryStore
     private let window: NSWindow
 
-    init(model: AppModel) {
-        store = GalleryStore(model: model)
+    init(store: GalleryStore) {
+        self.store = store
         let host = NSHostingController(rootView: GalleryView(store: store))
         // Keeps the window from shrinking below what the view can lay out.
         host.sizingOptions = [.minSize]

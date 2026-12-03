@@ -9,11 +9,15 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var library: [String]
     /// Video file to the lock screen catalog ID made from it.
     public var lockScreen: [String: String]
+    /// Shows the app in the Dock and the app switcher, not only in the menu bar.
+    public var showsInDock: Bool
 
-    public init(videos: [String: String] = [:], library: [String] = [], lockScreen: [String: String] = [:]) {
+    public init(videos: [String: String] = [:], library: [String] = [], lockScreen: [String: String] = [:],
+                showsInDock: Bool = false) {
         self.videos = videos
         self.library = library
         self.lockScreen = lockScreen
+        self.showsInDock = showsInDock
     }
 
     /// Keys added in later versions may be missing.
@@ -22,6 +26,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         videos = try values.decodeIfPresent([String: String].self, forKey: .videos) ?? [:]
         library = try values.decodeIfPresent([String].self, forKey: .library) ?? []
         lockScreen = try values.decodeIfPresent([String: String].self, forKey: .lockScreen) ?? [:]
+        showsInDock = try values.decodeIfPresent(Bool.self, forKey: .showsInDock) ?? false
     }
 
     public mutating func addToLibrary(_ path: String) {

@@ -28,6 +28,15 @@ final class Player {
     /// Playback resumes only when every reason has cleared (e.g. unlock while displays still sleep).
     private var pauseReasons: Set<String> = []
     var isPlaying: Bool { pauseReasons.isEmpty }
+    /// Monitors the user paused one by one; the others keep playing.
+    var pausedDisplays: Set<String> = [] { didSet { updatePlayback() } }
+    private(set) var isPausedByUser = false
+
+    private func shouldPlay(_ id: String) -> Bool { isPlaying && !pausedDisplays.contains(id) }
+
+    private func updatePlayback() {
+        for (id, output) in outputs { shouldPlay(id) ? output.player.play() : output.player.pause() }
+    }
 
     /// Matches the windows to the connected monitors. Unchanged videos keep playing.
     func apply() {
@@ -50,13 +59,13 @@ final class Player {
             if let output = outputs[id] {
                 output.window.setFrame(target.screen.frame, display: true)
             } else {
-                outputs[id] = makeOutput(target.url, on: target.screen)
+                outputs[id] = makeOutput(target.url, on: target.screen, playing: shouldPlay(id))
             }
         }
         log("showing \(outputs.count) window(s)")
     }
 
-    private func makeOutput(_ url: URL, on screen: NSScreen) -> Output {
+    private func makeOutput(_ url: URL, on screen: NSScreen, playing: Bool) -> Output {
         let window = NSWindow(contentRect: screen.frame, styleMask: .borderless,
                               backing: .buffered, defer: false)
         window.setFrame(screen.frame, display: false)
@@ -80,13 +89,14 @@ final class Player {
         window.contentView = view
         window.orderFront(nil)
 
-        if isPlaying { player.play() }
+        if playing { player.play() }
         return Output(url: url, window: window, player: player, looper: looper)
     }
 
     func set(_ reason: String, paused: Bool) {
         if paused { pauseReasons.insert(reason) } else { pauseReasons.remove(reason) }
-        outputs.values.forEach { isPlaying ? $0.player.play() : $0.player.pause() }
+        if reason == "user" { isPausedByUser = paused }
+        updatePlayback()
         log("\(reason) \(paused ? "began" : "ended"); playing=\(isPlaying)")
     }
 
