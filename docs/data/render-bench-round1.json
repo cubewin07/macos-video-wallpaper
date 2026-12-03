@@ -1,0 +1,122 @@
+{
+  "idle": {
+    "bench": {
+      "cpu": 0.0,
+      "power": 0.0
+    },
+    "decoder": {
+      "cpu": 1.6,
+      "power": 1.6
+    },
+    "windowserver": {
+      "cpu": 59.5,
+      "power": 61.5
+    },
+    "total": {
+      "cpu": 61.1,
+      "power": 63.1
+    },
+    "gpu_util_pct": 0.5
+  },
+  "layer": {
+    "bench": {
+      "cpu": 2.8,
+      "power": 2.9
+    },
+    "decoder": {
+      "cpu": 6.0,
+      "power": 6.0
+    },
+    "windowserver": {
+      "cpu": 59.2,
+      "power": 61.5
+    },
+    "total": {
+      "cpu": 68.0,
+      "power": 70.4
+    },
+    "gpu_util_pct": 0
+  },
+  "layer-filters": {
+    "bench": {
+      "cpu": 2.9,
+      "power": 3.0
+    },
+    "decoder": {
+      "cpu": 6.2,
+      "power": 6.2
+    },
+    "windowserver": {
+      "cpu": 55.0,
+      "power": 58.1
+    },
+    "total": {
+      "cpu": 64.1,
+      "power": 67.3
+    },
+    "gpu_util_pct": 24.8
+  },
+  "ci-off": {
+    "bench": {
+      "cpu": 18.5,
+      "power": 18.9
+    },
+    "decoder": {
+      "cpu": 9.5,
+      "power": 9.5
+    },
+    "windowserver": {
+      "cpu": 59.0,
+      "power": 61.1
+    },
+    "total": {
+      "cpu": 87.0,
+      "power": 89.5
+    },
+    "gpu_util_pct": 5.1,
+    "fps": 59.8,
+    "gpu_ms_per_frame": 0.53
+  },
+  "ci": {
+    "bench": {
+      "cpu": 26.1,
+      "power": 34.5
+    },
+    "decoder": {
+      "cpu": 6.4,
+      "power": 6.4
+    },
+    "windowserver": {
+      "cpu": 51.8,
+      "power": 55.1
+    },
+    "total": {
+      "cpu": 84.3,
+      "power": 96.0
+    },
+    "gpu_util_pct": 35.4,
+    "fps": 59.8,
+    "gpu_ms_per_frame": 4.14
+  },
+  "metal": {
+    "bench": {
+      "cpu": 9.2,
+      "power": 9.5
+    },
+    "decoder": {
+      "cpu": 10.1,
+      "power": 10.1
+    },
+    "windowserver": {
+      "cpu": 59.4,
+      "power": 61.6
+    },
+    "total": {
+      "cpu": 78.7,
+      "power": 81.2
+    },
+    "gpu_util_pct": 13.0,
+    "fps": 59.6,
+    "gpu_ms_per_frame": 0.77
+  }
+}
