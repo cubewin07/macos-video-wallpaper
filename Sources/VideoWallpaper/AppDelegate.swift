@@ -93,15 +93,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = main
     }
 
-    /// A catalog refresh may have dropped lock screen videos since the last run.
+    /// A catalog refresh may have dropped lock screen videos since the last run. Then copies that
+    /// no lock screen uses any more (changed in System Settings meanwhile) are deleted.
     private func restoreLockScreenVideos() {
         let library = model.library
-        Task.detached {
-            do {
-                for video in try library.restore() { NSLog("restored lock screen video %@", video.name) }
-            } catch {
-                NSLog("could not check lock screen videos: %@", "\(error)")
-            }
+        Task {
+            await Task.detached {
+                do {
+                    for video in try library.restore() { NSLog("restored lock screen video %@", video.name) }
+                } catch {
+                    NSLog("could not check lock screen videos: %@", "\(error)")
+                }
+            }.value
+            store.removeUnusedLockVideos()
         }
     }
 

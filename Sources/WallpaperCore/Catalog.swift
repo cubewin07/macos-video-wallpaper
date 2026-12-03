@@ -38,7 +38,8 @@ public struct Catalog: Sendable {
         }, uniquingKeysWith: { first, _ in first })
     }
 
-    public func backUp(into directory: URL) throws -> URL {
+    /// Copies `entries.json`, and each of `also` that exists, into a new timestamped folder.
+    public func backUp(into directory: URL, also: [URL] = []) throws -> URL {
         let formatter = DateFormatter()
         // Fixed, so names sort by time whatever the user's calendar and digits are.
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -47,6 +48,9 @@ public struct Catalog: Sendable {
         let folder = directory.appending(path: formatter.string(from: Date()))
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: manifest, to: folder.appending(path: "entries.json"))
+        for file in also where FileManager.default.fileExists(atPath: file.path) {
+            try FileManager.default.copyItem(at: file, to: folder.appending(path: file.lastPathComponent))
+        }
         return folder
     }
 

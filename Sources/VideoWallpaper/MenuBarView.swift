@@ -258,28 +258,22 @@ private struct LockScreenStatus: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let progress = store.progress {
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.small)
-                    Text(progress).lineLimit(1).truncationMode(.middle)
-                }
+            if let steps = store.steps {
+                StepTracker(steps: steps, compact: true)
+            } else {
+                ProgressLine(store: store)
             }
             if store.isCatalogUnreadable {
                 Text("Open Wallpaper Settings once so macOS creates its video list.")
                     .foregroundStyle(.secondary)
-            } else if store.lockVideos.isEmpty {
-                Text("No lock screen videos. Add one in the gallery.")
+            } else if store.lockSummary.isEmpty {
+                Text("Could not read the lock screen settings.")
                     .foregroundStyle(.secondary)
             } else {
-                if store.lockSummary.isEmpty {
-                    Text(store.lockVideos.map(\.name).joined(separator: ", "))
-                        .lineLimit(2)
-                } else {
-                    ForEach(store.lockSummary, id: \.id) { line in
-                        Text("\(line.monitor): \(line.video)").lineLimit(2)
-                    }
+                ForEach(store.lockSummary, id: \.id) { line in
+                    Text("\(line.monitor): \(line.video)").lineLimit(2)
                 }
-                Text("Pick one under “My Videos” in Wallpaper Settings.")
+                Text("To change one, use Lock Screen on a video in the gallery.")
                     .foregroundStyle(.secondary)
             }
             Button("Open Wallpaper Settings") { store.openWallpaperSettings() }

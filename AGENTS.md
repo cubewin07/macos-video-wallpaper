@@ -23,12 +23,12 @@ Lock screen video                          Desktop video
   • Edit-list entry repeated to ~3600 s      • ignoresMouseEvents, canJoinAllSpaces
   • Registered under "My Videos" in          • AVQueuePlayer + AVPlayerLooper
     aerials/{videos,thumbnails,manifest}     • Pauses on lock, screen saver, sleep
-  User picks it in System Settings           • Plays the user's file as is
-  > Wallpaper, per monitor and Space
+  The app sets it per monitor (all Spaces)    • Plays the user's file as is
+  in Index.plist; unused copies are deleted
   macOS plays it
 ```
 
-The two paths are independent. The app does not write `Index.plist`. Details: [`docs/report.md`](./docs/report.md) sections 6 and 7.
+The two paths are independent. The app writes only the chosen monitor's `Desktop` choices in `Index.plist` (`LockScreenEdit`). Details: [`docs/report.md`](./docs/report.md) sections 6 and 7, and "Choosing the lock screen from the app".
 
 ---
 
@@ -38,7 +38,7 @@ The two paths are independent. The app does not write `Index.plist`. Details: [`
 2. **Non-sandboxed target:** App Sandbox blocks writes to `~/Library/Application Support/com.apple.wallpaper/`. Keep the app unsandboxed (or explicitly document user-granted folder access if exploring sandboxed variants).
 3. **Backup before mutating system stores:** Before any test or code modifies `~/Library/Application Support/com.apple.wallpaper/Store/Index.plist` or `entries.json`, create a timestamped backup first.
 4. **Preserve Apple's catalog entries:** When editing `entries.json`, parse and upsert only custom category/asset UUIDs; never strip Apple's entries or overwrite `TVIdleScreenStrings.bundle` unnecessarily.
-5. **Do not write `Index.plist`** without a decision to change the design. If that changes: **Binary plist encoding for `Configuration`:** In `Index.plist`, `Choices[0].Configuration` (and `EncodedOptionValues`) must be encoded as **binary plist `Data`** (`PropertyListSerialization.data(fromPropertyList:format:.binary)`), not raw XML strings.
+5. **Write `Index.plist` only through `LockScreenEdit`** (decided 2026-12-04): it changes a monitor's `Desktop` choice on that monitor's own Spaces, its general choice and `SystemDefault`, keeps everything else, and refuses while "Show on all Spaces" is on. Back up first, then restart `WallpaperAgent`. **Binary plist encoding for `Configuration`:** In `Index.plist`, `Choices[0].Configuration` (and `EncodedOptionValues`) must be encoded as **binary plist `Data`** (`PropertyListSerialization.data(fromPropertyList:format:.binary)`), not raw XML strings.
 6. **Power & decode hygiene:** Pause desktop `AVQueuePlayer` playback when the screen locks (`com.apple.screenIsLocked`) or sleeps (`NSWorkspace.screensDidSleepNotification`), and resume on unlock/wake. Set `preventsDisplaySleepDuringVideoPlayback = false` and `isMuted = true`.
 7. **Observed vs. inferred discipline:** Clearly distinguish verified behavior from untested hypotheses in docs and commit messages (for example, catalog survival across a macOS update is currently **untested**).
 

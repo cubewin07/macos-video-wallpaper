@@ -423,3 +423,24 @@ Decided and measured in [`docs/render-pipeline.md`](./render-pipeline.md). In sh
 - **Observed by the user:** the card badges showed in the gallery (that is how the bug above was found).
 - **Not tested:** the badges by eye after that fix, the menu bar lines, and an `AllSpacesAndDisplays` desktop entry ("Show on all Spaces").
 - **Where it was observed:** on `feature/evening-lighting` plus these changes. As applied to `feature/basic-app`, only the build and unit tests were run.
+
+### Choosing the lock screen from the app (2026-12-04)
+
+Decision: the app writes `Index.plist`, replacing "the app does not write `Index.plist`" in section 7. A video's "Lock Screen" menu lists every connected monitor; choosing one converts the video if needed, then `LockScreenEdit` sets the aerial in that monitor's `Desktop` slot on each of its own Spaces (from `com.apple.spaces`), in its general `Displays` entry and in `SystemDefault`, as System Settings does. A Space's `Default` changes only when no other monitor shares the Space. `Idle`, options, dates and other monitors are kept. It refuses while `AllSpacesAndDisplays` has a desktop choice ("Show on all Spaces"). `Index.plist` and `entries.json` are backed up first, the new file is written atomically, then `WallpaperAgent` and `WallpaperAerialsExtension` are restarted. `vwall lock <name> all | <display UUID>...` does the same.
+
+Converted copies follow use: after a change, at launch, and when the gallery window comes to the front, `Library.removeUnused` deletes our copies that no `Configuration` anywhere in `Index.plist` names (any monitor, connected or not, any Space or slot). Only copies of files still in My Videos are offered, since those can be converted again. If `Index.plist` cannot be read, nothing is deleted.
+
+- **Observed (copy of the real store and catalog, `VWALL_ROOT`):** setting Cat Pond on monitor 1 changed exactly its general entry and its two Spaces' entries and defaults (plus `SystemDefault`); monitor 2, the `Idle` entries and the stale entries of a disconnected monitor were unchanged, and the file stayed a binary plist. Afterwards the old monitor 1 copy was no longer named anywhere.
+- **Observed (user, real store, two monitors):** after choosing a video for a monitor from the app, its lock screen showed it.
+- **Not tested yet:** the agent keeping the edit after restart and over a logout, a Space that has never been saved, and "Displays have separate Spaces" turned off.
+
+**Progress (same day).** Setting a lock screen now shows its steps: checking, converting (with the share done, from ffmpeg `-progress` against the length from `ffprobe`), looping, adding, setting. `vwall add` prints the same stages.
+
+- **Observed (`vwall add` on a copy of the catalog, Cat Pond, 14 s):** converting 29%, 62%, 94%, then looping and adding.
+- **Not checked:** the app's progress line and bar by eye.
+- **Later the same day:** the line became a step tracker (dots: done, current, waiting), and the card being set shows a progress ring, then a check for 2.5 s. The user confirmed the plain steps worked; the tracker and ring are not checked by eye. Then, as converting takes almost all the time and the other steps finish at once, the track after the current dot fills with the step and the time left is shown (`TimeLeft`, from the average rate so far).
+
+**Lock Screen view (same day).** The gallery's monitors can be shown as lock screens: each monitor draws the still of its lock screen copy (the converted thumbnail, so the same crop the lock screen plays) under a drawn clock and account, and a video can be previewed on one monitor before setting it.
+
+- **Not shown:** Apple wallpapers' pictures (only their names; their stills are not in the user's catalog).
+- **Not checked:** the view by eye, and how close the drawn clock is to the real lock screen.
