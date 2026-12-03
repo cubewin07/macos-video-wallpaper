@@ -459,7 +459,8 @@ final class GalleryStore {
         let folder = scenesFolder, library = model.library
         change("Making \(options.name)…", subject: options.name, { [weak self] in
             let bundle = try await Studio.make(source, in: folder, options: options) { line in
-                Task { @MainActor in self?.progress = line }
+                // A line that arrives after the change has ended must not mark the store busy again.
+                Task { @MainActor in if self?.progress != nil { self?.progress = line } }
             }
             guard addsToLockScreen, options.makesLockScreenVideo else { return (bundle.path, String?.none) }
             let name = try Self.unusedLockName(options.name, in: library)
