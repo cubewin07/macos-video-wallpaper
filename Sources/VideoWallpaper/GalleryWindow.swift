@@ -27,6 +27,10 @@ final class GalleryWindow {
                 MainActor.assumeIsolated { store.refresh() }
             }
         }
+        // A lock screen may have been changed in System Settings meanwhile.
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [store] _ in
+            MainActor.assumeIsolated { store.removeUnusedLockVideos() }
+        }
     }
 
     func show() {
