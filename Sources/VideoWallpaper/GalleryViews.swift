@@ -1,0 +1,389 @@
+import AVFoundation
+import ServiceManagement
+import SwiftUI
+import WallpaperCore
+
+struct GalleryView: View {
+    let store: GalleryStore
+    @State private var showsSettings = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            monitors
+                .padding([.horizontal, .top], 20)
+            gallery
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+            Divider()
+            ActionBar(store: store)
+                .padding(.horizontal, 20)
+                .frame(height: 68)
+                .background(.bar)
+        }
+        .frame(minWidth: 760, minHeight: 580)
+    }
+
+    private var monitors: some View {
+        VStack(spacing: 8) {
+            MonitorStage(store: store)
+                .frame(height: 210)
+            HStack(spacing: 8) {
+                if let display = store.target {
+                    Text(display.name).fontWeight(.semibold)
+                    Text(verbatim: caption(display))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if display.video != nil {
+                        Button("Remove from Monitor") { store.clearDesktop(display.id) }
+                            .buttonStyle(.link)
+                    }
+                }
+                Spacer()
+                Button { showsSettings.toggle() } label: { Image(systemName: "gearshape") }
+                    .buttonStyle(.borderless)
+                    .help("Settings")
+                    .accessibilityLabel("Settings")
+                    .popover(isPresented: $showsSettings, arrowEdge: .bottom) { SettingsPopover(store: store) }
+            }
+        }
+    }
+
+    private func caption(_ display: GalleryStore.Display) -> String {
+        var parts = ["\(Int(display.frame.width)) × \(Int(display.frame.height))"]
+        if display.isMain { parts.append("Main") }
+        parts.append(display.video?.lastPathComponent ?? "System wallpaper")
+        return parts.joined(separator: " · ")
+    }
+
+    private var gallery: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("My Videos").font(.title3.weight(.semibold))
+                Spacer()
+                Button("Add Videos…", systemImage: "plus") { store.addVideos() }
+            }
+            if store.items.isEmpty {
+                ContentUnavailableView {
+                    Label("No videos yet", systemImage: "film.stack")
+                } description: {
+                    Text("Add an MP4 or MOV, then put it on a monitor or the lock screen.")
+                } actions: {
+                    Button("Add Videos…") { store.addVideos() }.buttonStyle(.borderedProminent)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 180, maximum: 260), spacing: 14)], spacing: 14) {
+                        ForEach(store.items) { VideoCard(store: store, item: $0) }
+                    }
+                    .padding(.vertical, 4)
+                    .padding(.horizontal, 3)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Monitors
+
+/// The monitors as they are arranged on the desk, each previewing its video.
+private struct MonitorStage: View {
+    let store: GalleryStore
+
+    var body: some View {
+        GeometryReader { proxy in
+            let union = store.displays.reduce(CGRect.null) { $0.union($1.frame) }
+            let space = CGSize(width: proxy.size.width - 40, height: proxy.size.height - 28)
+            let scale = min(space.width / union.width, space.height / union.height)
+            let origin = CGPoint(x: (proxy.size.width - union.width * scale) / 2,
+                                 y: (proxy.size.height - union.height * scale) / 2)
+            ForEach(store.displays) { display in
+                let size = CGSize(width: display.frame.width * scale, height: display.frame.height * scale)
+                MonitorTile(display: display, isSelected: display.id == store.targetID) {
+                    store.targetID = display.id
+                }
+                .frame(width: size.width - 6, height: size.height - 6)
+                .position(x: origin.x + (display.frame.minX - union.minX) * scale + size.width / 2,
+                          y: origin.y + (union.maxY - display.frame.maxY) * scale + size.height / 2)
+            }
+        }
+        .background(
+            LinearGradient(colors: [Color(white: 0.17), Color(white: 0.08)], startPoint: .top, endPoint: .bottom),
+            in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+private struct MonitorTile: View {
+    let display: GalleryStore.Display
+    let isSelected: Bool
+    let select: () -> Void
+
+    var body: some View {
+        Button(action: select) {
+            ZStack(alignment: .bottomLeading) {
+                screen
+                Text(display.name)
+                    .font(.caption2.weight(.medium))
+                    .lineLimit(1)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(.black.opacity(0.55), in: Capsule())
+                    .foregroundStyle(.white)
+                    .padding(7)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.white.opacity(0.18)))
+            .padding(3)
+            .overlay(RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(Color.accentColor, lineWidth: 3)
+                .opacity(isSelected ? 1 : 0))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(display.name), \(display.video?.lastPathComponent ?? "system wallpaper")")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    @ViewBuilder private var screen: some View {
+        if let video = display.video, !display.isMissing {
+            VideoFrame(url: video)
+        } else {
+            ZStack {
+                Color(white: 0.24)
+                VStack(spacing: 6) {
+                    Image(systemName: display.isMissing ? "exclamationmark.triangle" : "photo")
+                        .font(.title2)
+                    Text(display.isMissing ? "File not found" : "System wallpaper")
+                        .font(.caption)
+                }
+                .foregroundStyle(.white.opacity(0.55))
+            }
+        }
+    }
+}
+
+/// A still from the video, cropped the way the desktop player crops it.
+private struct VideoFrame: View {
+    let url: URL
+    @State private var image: CGImage?
+
+    var body: some View {
+        Color.black
+            .overlay {
+                if let image {
+                    Image(decorative: image, scale: 1).resizable().scaledToFill()
+                }
+            }
+            .clipped()
+            .task(id: url) { image = await Self.still(of: url) }
+    }
+
+    nonisolated private static func still(of url: URL) async -> CGImage? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 800, height: 800)
+        return try? await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600)).image
+    }
+}
+
+// MARK: - Gallery
+
+private struct VideoCard: View {
+    let store: GalleryStore
+    let item: GalleryItem
+
+    private var isSelected: Bool { store.selectedID == item.id }
+
+    var body: some View {
+        Button { store.selectedID = item.id } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                preview
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.primary.opacity(0.12)))
+                    .overlay(alignment: .topTrailing) { badges }
+                    .padding(3)
+                    .overlay(RoundedRectangle(cornerRadius: 12)
+                        .strokeBorder(Color.accentColor, lineWidth: 3)
+                        .opacity(isSelected ? 1 : 0))
+                Text(item.name)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .padding(.horizontal, 3)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // Double-click puts the video on the selected monitor.
+        .simultaneousGesture(TapGesture(count: 2).onEnded {
+            if let display = store.targetID { store.setOnDesktop(item, display: display) }
+        })
+        .contextMenu {
+            if item.path != nil {
+                ForEach(store.displays) { display in
+                    Button("Set on \(display.name)") { store.setOnDesktop(item, display: display.id) }
+                }
+            }
+            if item.lockID != nil {
+                Button("Remove from Lock Screen") { store.removeFromLockScreen(item) }
+                    .disabled(store.progress != nil)
+            } else {
+                Button("Add to Lock Screen") { store.addToLockScreen(item) }
+                    .disabled(store.progress != nil || store.isCatalogUnreadable || store.isMissing(item))
+            }
+            if let path = item.path {
+                Button("Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+                }
+                Divider()
+                Button("Remove from My Videos…", role: .destructive) { store.remove(item) }
+                    .disabled(store.progress != nil)
+            }
+        }
+        .accessibilityLabel(item.name)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    @ViewBuilder private var preview: some View {
+        if let path = item.path {
+            if store.isMissing(item) {
+                Color.black.opacity(0.35).overlay {
+                    Label("File not found", systemImage: "exclamationmark.triangle").font(.caption)
+                }
+            } else {
+                VideoFrame(url: URL(fileURLWithPath: path))
+            }
+        } else {
+            Color.black.overlay {
+                if let id = item.lockID, let image = store.lockThumbnail(id) {
+                    Image(nsImage: image).resizable().scaledToFill()
+                }
+            }
+            .clipped()
+        }
+    }
+
+    private var badges: some View {
+        HStack(spacing: 4) {
+            if !item.displays.isEmpty { badge("display", "On a desktop") }
+            if item.lockID != nil { badge("lock.fill", "On the lock screen list") }
+        }
+        .padding(6)
+    }
+
+    private func badge(_ symbol: String, _ meaning: String) -> some View {
+        Image(systemName: symbol)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(width: 22, height: 18)
+            .background(.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 5))
+            .help(meaning)
+            .accessibilityLabel(meaning)
+    }
+}
+
+/// What can be done with the selected video.
+private struct ActionBar: View {
+    let store: GalleryStore
+
+    var body: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                if let item = store.selected {
+                    Text(item.name).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+                }
+                status
+            }
+            Spacer(minLength: 12)
+            if let item = store.selected { buttons(item) }
+        }
+        .controlSize(.large)
+    }
+
+    @ViewBuilder private var status: some View {
+        if let progress = store.progress {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text(progress).lineLimit(1).truncationMode(.middle)
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        } else if let item = store.selected {
+            if item.lockID != nil {
+                HStack(spacing: 4) {
+                    Text("Pick it under “My Videos” in")
+                        .foregroundStyle(.secondary)
+                    Button("Wallpaper Settings") { store.openWallpaperSettings() }
+                        .buttonStyle(.link)
+                }
+                .font(.callout)
+                .lineLimit(1)
+            } else {
+                Text(store.isMissing(item) ? "File not found. Move it back, or remove it here."
+                     : item.displays.isEmpty ? "Not in use" : "On your desktop")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        } else if !store.items.isEmpty {
+            Text("Select a video to put it on a monitor or the lock screen.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private func buttons(_ item: GalleryItem) -> some View {
+        let isBusy = store.progress != nil
+        if item.path != nil {
+            Button { store.remove(item) } label: { Image(systemName: "trash") }
+                .help("Remove from My Videos")
+                .accessibilityLabel("Remove from My Videos")
+                .disabled(isBusy)
+        }
+        if item.lockID != nil {
+            Button("Remove from Lock Screen") { store.removeFromLockScreen(item) }
+                .disabled(isBusy)
+        } else {
+            Button("Add to Lock Screen") { store.addToLockScreen(item) }
+                .disabled(isBusy || store.isCatalogUnreadable || store.isMissing(item))
+                .help(store.isCatalogUnreadable ? "Open Wallpaper Settings once first." : "Converts a copy for macOS")
+        }
+        if item.path != nil, let display = store.target {
+            if item.displays.contains(display.id) {
+                Button("On \(display.name)", systemImage: "checkmark") {}
+                    .labelStyle(.titleAndIcon)
+                    .disabled(true)
+            } else {
+                Button("Set on \(display.name)") { store.setOnDesktop(item, display: display.id) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(store.isMissing(item))
+            }
+        }
+    }
+}
+
+// MARK: - Settings
+
+private struct SettingsPopover: View {
+    let store: GalleryStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle("Start at login",
+                   isOn: Binding(get: { store.loginStatus == .enabled || store.loginStatus == .requiresApproval },
+                                 set: { store.setStartAtLogin($0) }))
+                .toggleStyle(.switch)
+                .disabled(!store.isPackagedApp)
+            if !store.isPackagedApp {
+                Text("Available in the packaged app.").font(.caption).foregroundStyle(.secondary)
+            } else if store.loginStatus == .requiresApproval {
+                Button("Approve in Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+            }
+            Divider()
+            Text("Desktop videos play while Video Wallpaper is running.")
+            Text(verbatim: "Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development")")
+        }
+        .font(.callout)
+        .padding(16)
+        .frame(width: 260, alignment: .leading)
+    }
+}

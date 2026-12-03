@@ -1,10 +1,10 @@
 import AppKit
 
-/// Menu bar item with pause, preferences and quit.
+/// Menu bar item with pause, the gallery and quit.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = AppModel()
-    private lazy var preferences = PreferencesWindow(model: model)
+    private lazy var gallery = GalleryWindow(model: model)
     private var statusItem: NSStatusItem?
     private let pauseItem = NSMenuItem(title: "Pause", action: #selector(togglePause), keyEquivalent: "")
     private var pausedByUser = false
@@ -13,14 +13,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         buildMainMenu()
         buildStatusItem()
         model.start()
-        // Nothing to show yet, so start at the settings.
-        if model.settings.videos.isEmpty { preferences.show() }
+        // Nothing to show yet, so open the gallery.
+        if model.settings.videos.isEmpty { gallery.show() }
         restoreLockScreenVideos()
     }
 
-    /// Opening the app again while it runs shows the preferences.
+    /// Opening the app again while it runs shows the gallery.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        preferences.show()
+        gallery.show()
         return false
     }
 
@@ -28,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "play.rectangle", accessibilityDescription: "Video Wallpaper")
         let menu = NSMenu()
-        let settings = NSMenuItem(title: "Preferences…", action: #selector(showPreferences), keyEquivalent: ",")
+        let settings = NSMenuItem(title: "Open Video Wallpaper…", action: #selector(showGallery), keyEquivalent: ",")
         let quit = NSMenuItem(title: "Quit Video Wallpaper", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         pauseItem.target = self
         settings.target = self
@@ -37,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = item
     }
 
-    /// Not visible for a menu bar app, but it gives the preferences window its shortcuts.
+    /// Not visible for a menu bar app, but it gives the gallery window its shortcuts.
     private func buildMainMenu() {
         let menu = NSMenu()
         menu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -67,7 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.player.set("user", paused: pausedByUser)
     }
 
-    @objc private func showPreferences() {
-        preferences.show()
+    @objc private func showGallery() {
+        gallery.show()
     }
 }
