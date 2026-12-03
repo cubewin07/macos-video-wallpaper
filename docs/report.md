@@ -380,3 +380,15 @@ One `AVQueuePlayer` + `AVPlayerLooper` drives an `AVPlayerLayer` in each monitor
 **Chosen monitors and fit (same day).** `panoramaDisplays` in `settings.json` lists the spanned monitors (absent means all); the others play their own videos. The layers are laid out over the union of the spanned monitors only. `Panorama.fit` compares the video's aspect ratio (track `naturalSize` with `preferredTransform`) with that union: the share of the picture that shows, whether the top and bottom or the sides are cut, and how many monitors wide the video is (its aspect over the average monitor's). At 90% or more it counts as a fit. `Panorama.bestSpan` tries every left-to-right run of 2+ monitors and picks the one that shows the most, preferring more monitors within 2 points; spanning starts there and the gallery offers it when the current choice is worse.
 
 - **Observed (4480 x 1440 test video, 2560 x 1440 + 1920 x 1080 monitors):** across both, 100% shows; across the left one only, 43% is cut off at the sides and the gallery offers "Left + Right". Spanning the left only, the right monitor kept `b.mp4`. Setting a video on the right kept the span; on the last spanned monitor it ended it.
+
+### Lock screen status in the app (2026-12-04, read only)
+
+`LockScreenChoices` reads each connected monitor's desktop choice on every saved Space from `Index.plist` and never writes it. Monitors are numbered left to right. A gallery card carries a lock badge with the numbers of the monitors using it (filled: every Space; outlined: some). The menu bar popover lists each monitor's choice. The app refreshes when its window becomes active.
+
+- **Observed:** on two monitors and three saved Spaces it read the same aerial as `Index.plist` for each; unit tests cover differing Spaces and fallbacks.
+- **Observed bug, fixed:** with separate Spaces per monitor, each Space belongs to one monitor. Applying every saved Space to every monitor put a badge on the wrong monitor. The Space-to-monitor list now comes from `com.apple.spaces` (`SpacesDisplayConfiguration`, read only).
+- **Inferred:** a listed Space with no saved entry for its monitor shows that monitor's general choice.
+- **Not tested:** "Displays have separate Spaces" turned off.
+- **Observed by the user:** the card badges showed in the gallery (that is how the bug above was found).
+- **Not tested:** the badges by eye after that fix, the menu bar lines, and an `AllSpacesAndDisplays` desktop entry ("Show on all Spaces").
+- **Where it was observed:** on `feature/evening-lighting` plus these changes. As applied to `feature/basic-app`, only the build and unit tests were run.

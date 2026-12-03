@@ -16,6 +16,8 @@ final class GalleryStore {
         let isMain: Bool
         let video: URL?
         let isMissing: Bool
+        /// 1, 2, … from left to right (top first when stacked), shown on the monitor and on video badges.
+        var number = 0
     }
 
     private(set) var displays: [Display] = []
@@ -24,6 +26,10 @@ final class GalleryStore {
     private(set) var items: [GalleryItem] = []
     var selectedID: String?
     private(set) var isCatalogUnreadable = false
+    /// What each monitor has selected in Wallpaper Settings. Nil if that could not be read.
+    private(set) var lockChoices: LockScreenChoices?
+    /// Names of every aerial in the catalog, including ones this app did not add.
+    private(set) var aerialNames: [String: String] = [:]
     /// Describes the running catalog change. Only one runs at a time.
     private(set) var progress: String?
     private(set) var loginStatus = SMAppService.Status.notRegistered
@@ -68,6 +74,8 @@ final class GalleryStore {
                            isMain: screen == NSScreen.screens.first, video: video,
                            isMissing: video.map { !FileManager.default.fileExists(atPath: $0.path) } ?? false)
         }
+        let order = displays.sorted { ($0.frame.minX, -$0.frame.minY) < ($1.frame.minX, -$1.frame.minY) }.map(\.id)
+        for index in displays.indices { displays[index].number = (order.firstIndex(of: displays[index].id) ?? index) + 1 }
         if target == nil { targetID = displays.first?.id }
 
         var lockVideos: [Library.Video] = []
@@ -78,6 +86,16 @@ final class GalleryStore {
             isCatalogUnreadable = true
         }
         let connected = displays.map(\.id)
+        let store = LockScreenChoices.store(besideAerials: model.library.catalog.root)
+        let main = NSScreen.screens.first?.displayUUID ?? ""
+        CFPreferencesAppSynchronize("com.apple.spaces" as CFString)
+        let spaces = LockScreenChoices.spaces(
+            configuration: CFPreferencesCopyAppValue("SpacesDisplayConfiguration" as CFString, "com.apple.spaces" as CFString),
+            main: main, displays: connected)
+        lockChoices = (try? Data(contentsOf: store)).flatMap {
+            LockScreenChoices(plist: $0, displays: connected, spacesByDisplay: spaces)
+        }
+        aerialNames = (try? model.library.catalog.names()) ?? [:]
         items = model.settings.gallery(lockVideos: lockVideos, connected: connected)
         spannedIDs = model.settings.spannedDisplays(connected: connected)
         labels = Panorama.labels(displays.map { (id: $0.id, frame: $0.frame) })
@@ -305,6 +323,36 @@ final class GalleryStore {
 
     // MARK: - Lock screen
 
+    /// Monitors whose lock screen shows this video, and whether each does so on every Space.
+    func lockUse(_ id: String) -> [(display: Display, everySpace: Bool)] {
+        guard let lockChoices else { return [] }
+        return displays.sorted { $0.number < $1.number }.filter { lockChoices.assets(on: $0.id).contains(id) }
+            .map { ($0, lockChoices.isOnEverySpace(id, display: $0.id)) }
+    }
+
+    /// "monitor 1" or "monitor 1 (some Spaces)" for each monitor showing the video; nil if none does.
+    func lockPlaces(_ id: String) -> String? {
+        let places = lockUse(id).map { use in
+            let name = "monitor \(use.display.number)"
+            return use.everySpace ? name : "\(name) (some Spaces)"
+        }
+        return places.isEmpty ? nil : places.joined(separator: ", ")
+    }
+
+    /// One line per monitor: what its lock screen shows now.
+    var lockSummary: [(id: String, monitor: String, video: String)] {
+        guard let lockChoices else { return [] }
+        let ours = Set(lockVideos.compactMap(\.lockID))
+        return displays.sorted { $0.number < $1.number }.map { display in
+            let names = lockChoices.assets(on: display.id).map { asset in
+                let name = aerialNames[asset] ?? "Another wallpaper"
+                return ours.contains(asset) || aerialNames[asset] == nil ? name : "\(name) (not from this app)"
+            }.sorted()
+            let text = names.count > 1 ? "Differs by Space: " + names.joined(separator: ", ") : names.first ?? "Unknown"
+            return (display.id, "Monitor \(display.number)", text)
+        }
+    }
+
     func addToLockScreen(_ item: GalleryItem) {
         guard let path = item.path, progress == nil else { return }
         let library = model.library
@@ -329,8 +377,9 @@ final class GalleryStore {
 
     func removeFromLockScreen(_ item: GalleryItem) {
         guard let lockID = item.lockID, progress == nil else { return }
-        confirm("Remove \"\(item.name)\" from the lock screen videos?",
-                "If it is selected in Wallpaper Settings, choose another wallpaper there.") { [weak self] in
+        let inUse = lockPlaces(lockID).map { "It is the lock screen on \($0) now, so choose another wallpaper there afterwards. " }
+        confirm("Remove \"\(item.name)\" from the lock screen list?",
+                (inUse ?? "") + "This deletes the converted copy. Your video file and desktop choices are kept.") { [weak self] in
             guard let self else { return }
             let library = model.library
             change("Removing \(item.name)…", subject: item.name, { try library.remove(lockID).video.id }) { _ in
