@@ -11,14 +11,43 @@ public enum Encode {
         return environment
     }
 
+    /// Running ffmpeg processes, so quitting the app can stop them.
+    private final class Conversions: @unchecked Sendable {
+        let lock = NSLock()
+        var running: Set<Process> = []
+        var isCancelled = false
+    }
+    private static let conversions = Conversions()
+
+    /// Stops running conversions and refuses new ones. For quitting; other tools still run.
+    public static func cancelConversions() {
+        conversions.lock.withLock {
+            conversions.isCancelled = true
+            conversions.running.forEach { $0.terminate() }
+        }
+    }
+
     public static func run(_ tool: String, _ arguments: [String]) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = [tool] + arguments
         process.environment = environment
         process.standardInput = FileHandle.nullDevice
-        try process.run()
-        process.waitUntilExit()
+        if tool == "ffmpeg" {
+            try conversions.lock.withLock {
+                guard !conversions.isCancelled else { throw ToolError("the conversion was cancelled") }
+                try process.run()
+                conversions.running.insert(process)
+            }
+            defer { _ = conversions.lock.withLock { conversions.running.remove(process) } }
+            process.waitUntilExit()
+            if conversions.lock.withLock({ conversions.isCancelled }) {
+                throw ToolError("the conversion was cancelled")
+            }
+        } else {
+            try process.run()
+            process.waitUntilExit()
+        }
         if process.terminationStatus == 127 {
             throw ToolError("\(tool) was not found; install it with: brew install ffmpeg")
         }

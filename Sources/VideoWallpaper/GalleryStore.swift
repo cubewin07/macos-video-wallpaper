@@ -57,10 +57,11 @@ final class GalleryStore {
         items = model.settings.gallery(lockVideos: lockVideos)
         if selected == nil { selectedID = nil }
         if isPackagedApp { loginStatus = SMAppService.mainApp.status }
+        model.refreshPlayer()
     }
 
-    func lockThumbnail(_ id: String) -> NSImage? {
-        NSImage(contentsOf: model.library.catalog.thumbnail(id))
+    func lockThumbnail(_ id: String) -> URL {
+        model.library.catalog.thumbnail(id)
     }
 
     func isMissing(_ item: GalleryItem) -> Bool {
@@ -104,6 +105,11 @@ final class GalleryStore {
         guard progress == nil else { return }
         guard let path = item.path else { return removeFromLockScreen(item) }
         var detail = "The file itself is not deleted."
+        if !item.displays.isEmpty {
+            let names = displays.filter { item.displays.contains($0.id) }.map(\.name)
+            detail += names.isEmpty ? " It also stops playing on a disconnected monitor."
+                : " It also stops playing on \(ListFormatter.localizedString(byJoining: names))."
+        }
         if item.lockID != nil { detail += " It is also removed from the lock screen videos." }
         confirm("Remove \"\(item.name)\" from My Videos?", detail) { [weak self] in
             guard let self else { return }
@@ -178,9 +184,11 @@ final class GalleryStore {
                                      _ work: @escaping @Sendable () throws -> T,
                                      then: @escaping @MainActor (T) -> Void) {
         progress = description
+        model.isChangingLockScreen = true
         Task {
             let result = await Task.detached { Result { try work() } }.value
             progress = nil
+            defer { model.isChangingLockScreen = false }
             switch result {
             case .success(let value):
                 then(value)

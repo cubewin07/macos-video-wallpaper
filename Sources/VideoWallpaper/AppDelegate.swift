@@ -1,4 +1,5 @@
 import AppKit
+import WallpaperCore
 
 /// Menu bar item with pause, the gallery and quit.
 @MainActor
@@ -13,8 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         buildMainMenu()
         buildStatusItem()
         model.start()
-        // Nothing to show yet, so open the gallery.
-        if model.settings.videos.isEmpty { gallery.show() }
+        // Nothing added yet, so open the gallery. Later launches, such as at login, stay quiet.
+        if model.settings.library.isEmpty && model.settings.videos.isEmpty { gallery.show() }
         restoreLockScreenVideos()
     }
 
@@ -22,6 +23,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         gallery.show()
         return false
+    }
+
+    /// A conversion stopped halfway leaves ffmpeg running and its files behind, so ask, then stop it.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard model.isChangingLockScreen else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Lock screen videos are still being changed."
+        alert.informativeText = "Quitting stops a conversion, and that video is not added."
+        alert.addButton(withTitle: "Keep Running")
+        alert.addButton(withTitle: "Quit Anyway")
+        NSApp.activate()
+        guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+        Encode.cancelConversions()
+        // The conversion cleans up its files once ffmpeg has stopped.
+        model.whenIdle.append { NSApp.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
     }
 
     private func buildStatusItem() {

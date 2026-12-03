@@ -163,7 +163,7 @@ private struct MonitorTile: View {
     }
 }
 
-/// A still from the video, cropped the way the desktop player crops it.
+/// A still from the video (or the image itself), cropped the way the desktop player crops it.
 private struct VideoFrame: View {
     let url: URL
     @State private var image: CGImage?
@@ -180,6 +180,10 @@ private struct VideoFrame: View {
     }
 
     nonisolated private static func still(of url: URL) async -> CGImage? {
+        if url.pathExtension.lowercased() == "png" {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+            return CGImageSourceCreateImageAtIndex(source, 0, nil)
+        }
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 800, height: 800)
@@ -217,12 +221,14 @@ private struct VideoCard: View {
         .buttonStyle(.plain)
         // Double-click puts the video on the selected monitor.
         .simultaneousGesture(TapGesture(count: 2).onEnded {
+            guard item.path != nil, !store.isMissing(item) else { return NSSound.beep() }
             if let display = store.targetID { store.setOnDesktop(item, display: display) }
         })
         .contextMenu {
             if item.path != nil {
                 ForEach(store.displays) { display in
                     Button("Set on \(display.name)") { store.setOnDesktop(item, display: display.id) }
+                        .disabled(store.isMissing(item))
                 }
             }
             if item.lockID != nil {
@@ -255,12 +261,7 @@ private struct VideoCard: View {
                 VideoFrame(url: URL(fileURLWithPath: path))
             }
         } else {
-            Color.black.overlay {
-                if let id = item.lockID, let image = store.lockThumbnail(id) {
-                    Image(nsImage: image).resizable().scaledToFill()
-                }
-            }
-            .clipped()
+            if let id = item.lockID { VideoFrame(url: store.lockThumbnail(id)) } else { Color.black }
         }
     }
 

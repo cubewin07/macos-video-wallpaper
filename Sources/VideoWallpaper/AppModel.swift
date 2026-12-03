@@ -8,6 +8,16 @@ final class AppModel {
     let library = Library.standard()
     private let file: URL
     private(set) var settings: AppSettings
+    /// True while a lock screen video is being added or removed. Quitting waits for it.
+    var isChangingLockScreen = false {
+        didSet {
+            guard !isChangingLockScreen else { return }
+            let waiting = whenIdle
+            whenIdle = []
+            waiting.forEach { $0() }
+        }
+    }
+    var whenIdle: [@MainActor () -> Void] = []
 
     init() {
         file = AppSettings.file(in: library.support)
@@ -28,6 +38,9 @@ final class AppModel {
         settings = changed
         if desktopsChanged { applySettings() }
     }
+
+    /// Picks up video files that were missing and are back.
+    func refreshPlayer() { applySettings() }
 
     private func applySettings() {
         player.videos = settings.videos.mapValues { URL(fileURLWithPath: $0) }
