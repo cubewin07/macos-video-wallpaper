@@ -177,11 +177,19 @@ final class GalleryStore {
 
     func setOnDesktop(_ item: GalleryItem, display: String) {
         guard let path = item.path, !isMissing(item) else { return }
+        // A monitor given its own video leaves the panorama; the other spanned monitors keep it.
+        let rest = spannedIDs.filter { $0 != display }
+        let leavesSpan = spannedIDs.contains(display)
         save { settings in
             settings.addToLibrary(path)
             settings.videos[display] = path
-            // Choosing a video for one monitor ends a panorama.
-            settings.panorama = nil
+            guard leavesSpan else { return }
+            if rest.isEmpty {
+                settings.panorama = nil
+                settings.panoramaDisplays = nil
+            } else {
+                settings.panoramaDisplays = rest
+            }
         }
     }
 
