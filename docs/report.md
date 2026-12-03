@@ -360,3 +360,12 @@ Desktop videos pause while the Mac runs on battery (`IOPSGetProvidingPowerSource
 - **Observed (no Screen Recording permission):** bounds and owners were returned for all 8 on-screen windows; one read took about 10 ms.
 - **Observed:** a full-screen browser window (2560 x 1440 at 0,0, the whole main display including the menu bar area) made the main monitor covered; its video paused and the popover said so. A zoomed window below the menu bar does not count (unit test).
 - **Not tested:** resuming when leaving full screen, Space switches, and Stage Manager.
+
+### Overlay windows (issue #2, 2026-12-03)
+
+`OverlayWindows` makes one borderless, non-activating `NSPanel` per monitor: transparent, no shadow, `ignoresMouseEvents`, `hidesOnDeactivate = false`, collection behavior `canJoinAllSpaces, fullScreenAuxiliary, stationary, ignoresCycle`. Windows exist only between `show()` and `hide()` and follow monitor changes. Owners draw with sublayers of each monitor's root layer.
+
+Level decision: `.statusBar` (25), not `.screenSaver` (1000). It sits above app windows, the Dock (20) and the menu bar (24), and below menus (101), alerts and the screen saver, so an overlay never hides something the user must answer.
+
+- **Observed (test border, two monitors):** both overlays were on screen at layer 25, in front of the menu bar and of a browser window covering the whole main display.
+- **Not tested:** a macOS full-screen Space (the browser window was on the regular desktop), clicks passing through, Mission Control, and energy use while animating. No feature draws on it yet.
