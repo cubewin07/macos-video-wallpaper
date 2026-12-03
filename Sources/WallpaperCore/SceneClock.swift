@@ -43,6 +43,81 @@ public struct EveningLighting: Codable, Equatable, Sendable {
         dimming = try values.decodeIfPresent(Double.self, forKey: .dimming) ?? standard.dimming
     }
 
+    /// Ready-made warmth and dimming, so most people need no sliders.
+    public enum Strength: String, CaseIterable, Sendable {
+        case gentle, medium, strong
+
+        public var title: String { rawValue.capitalized }
+        public var warmth: Double { [Strength.gentle: 0.35, .medium: 0.6, .strong: 0.85][self]! }
+        public var dimming: Double { [Strength.gentle: 0.15, .medium: 0.3, .strong: 0.5][self]! }
+    }
+
+    /// The preset these values match, or nil for values set some other way.
+    public var strength: Strength? {
+        get { Strength.allCases.first { abs($0.warmth - warmth) < 0.005 && abs($0.dimming - dimming) < 0.005 } }
+        set {
+            guard let newValue else { return }
+            warmth = newValue.warmth
+            dimming = newValue.dimming
+        }
+    }
+
+    /// The three times a person sets.
+    public enum Time: Sendable {
+        case evening, bedtime, wake
+    }
+
+    public subscript(time: Time) -> Int {
+        get { switch time { case .evening: evening; case .bedtime: bedtime; case .wake: wake } }
+        set { switch time { case .evening: evening = newValue; case .bedtime: bedtime = newValue; case .wake: wake = newValue } }
+    }
+
+    /// One moment in the evening, in plain words.
+    public struct Step: Equatable, Sendable {
+        /// Minutes after midnight.
+        public let minute: Int
+        public let title: String
+        public let detail: String
+        /// The setting this time comes from, or nil when it follows from another (the hour before bed).
+        public let setting: Time?
+        /// While the clock is in this phase, this step is the one happening now.
+        public let phase: SceneClockState.Phase
+    }
+
+    /// What happens at each time, in order through the night.
+    public var steps: [Step] {
+        let text = Self.clockText
+        return [
+            Step(minute: evening, title: "Evening",
+                 detail: "Videos start turning warmer, fully warm by \(text(evening + Self.fadeIn)).",
+                 setting: .evening, phase: .evening),
+            Step(minute: bedtime - Self.dimLead, title: "Hour before bed",
+                 detail: "Videos slowly get darker, darkest at bedtime.", setting: nil, phase: .beforeBed),
+            Step(minute: bedtime, title: "Bedtime",
+                 detail: "Warm and dark until you wake. Scenes with a night version play it.",
+                 setting: .bedtime, phase: .windDown),
+            Step(minute: wake, title: "Wake up",
+                 detail: "Back to the normal look by \(text(wake + Self.fadeOut)); night versions switch back.",
+                 setting: .wake, phase: .morning),
+        ]
+    }
+
+    /// Times offered for a setting, every 30 minutes, plus the current value if it is in between.
+    public func choices(for setting: Time) -> [Int] {
+        let range: (from: Int, count: Int) = switch setting {
+        case .evening: (15 * 60, 15)
+        case .bedtime: (20 * 60, 15)
+        case .wake: (4 * 60, 15)
+        }
+        var minutes = (0..<range.count).map { (range.from + $0 * 30) % 1440 }
+        let current = self[setting]
+        if !minutes.contains(current) {
+            minutes.append(current)
+            minutes.sort { ($0 - range.from + 1440) % 1440 < ($1 - range.from + 1440) % 1440 }
+        }
+        return minutes
+    }
+
     /// "19:00" for 1140.
     public static func clockText(_ minutes: Int) -> String {
         let minutes = ((minutes % 1440) + 1440) % 1440

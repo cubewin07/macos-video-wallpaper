@@ -30,8 +30,8 @@ final class Player {
         let player: AVQueuePlayer
         let looper: AVPlayerLooper
         /// An `AVPlayerLayer`, or an `EffectLayer` while effects are on.
-        let layer: CALayer
-        let effect: EffectSource?
+        var layer: CALayer
+        var effect: EffectSource?
         /// What `url` resolved to: for a scene, the variant that plays.
         let playback: WallpaperScene.Playback
         var focus: WallpaperScene.Focus? { playback.focus }
@@ -45,7 +45,7 @@ final class Player {
         let url: URL
         let player: AVQueuePlayer
         let looper: AVPlayerLooper
-        let effect: EffectSource?
+        var effect: EffectSource?
         let playback: WallpaperScene.Playback
         var focus: WallpaperScene.Focus? { playback.focus }
         var videoSize: CGSize?
@@ -65,11 +65,11 @@ final class Player {
     private var span: Span?
 
     /// Looks drawn on every desktop video. Neutral keeps the plain layers, which cost nothing extra;
-    /// turning effects on or off rebuilds the windows, changing them only redraws.
+    /// turning effects on or off swaps the layers, changing them only redraws.
     var effects = VideoEffects.none {
         didSet {
             guard effects != oldValue else { return }
-            if effects.isNeutral != oldValue.isNeutral { return rebuild() }
+            if effects.isNeutral != oldValue.isNeutral { return swapLayers() }
             outputs.values.forEach { $0.effect?.effects = effects }
             span?.effect?.effects = effects
         }
@@ -87,12 +87,42 @@ final class Player {
         return EffectSource(player: player, renderer: renderer, effects: effects)
     }
 
-    private func rebuild() {
-        for output in outputs.values { close(output) }
-        outputs = [:]
-        closeSpan()
+    /// Switches every window between the plain layer and the effect layer. The players are kept,
+    /// so the videos carry on from where they are instead of starting their loops again.
+    private func swapLayers() {
         log("effects \(effects.isNeutral ? "off" : "on: \(effects)")")
-        apply()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (id, var output) in outputs {
+            guard let view = output.window.contentView else { continue }
+            output.effect?.stop()
+            output.layer.removeFromSuperlayer()
+            output.effect = makeEffect(output.player)
+            output.layer = output.effect?.makeLayer(in: view) ?? {
+                let layer = AVPlayerLayer(player: output.player)
+                view.layer?.addSublayer(layer)
+                return layer
+            }()
+            outputs[id] = output
+            layOut(output)
+        }
+        if var span {
+            span.effect?.stop()
+            span.effect = makeEffect(span.player)
+            for view in span.windows.values.compactMap(\.contentView) {
+                view.layer?.sublayers?.forEach { $0.removeFromSuperlayer() }
+                if let effect = span.effect {
+                    _ = effect.makeLayer(in: view)
+                } else {
+                    view.layer?.addSublayer(AVPlayerLayer(player: span.player))
+                }
+            }
+            self.span = span
+        }
+        CATransaction.commit()
+        // Places the panorama's new layers.
+        if span != nil { apply() }
+        updatePlayback()
     }
 
     private func close(_ output: Output) {

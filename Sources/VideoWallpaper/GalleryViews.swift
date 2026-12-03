@@ -590,22 +590,8 @@ struct SettingsControls: View {
             row("Pause behind full-screen apps",
                 isOn: Binding(get: { store.pausesWhenCovered }, set: { store.setPausesWhenCovered($0) }))
             row("Show in Dock", isOn: Binding(get: { store.showsInDock }, set: { store.setShowsInDock($0) }))
-            row("Evening lighting", isOn: Binding(get: { store.evening.isOn }, set: { on in store.setEvening { $0.isOn = on } }))
-                .help("Warms the desktop videos through the evening and dims them toward bedtime")
-            if store.evening.isOn {
-                HStack(spacing: 6) {
-                    Text(store.eveningStatus).font(.caption).foregroundStyle(.secondary)
-                    Spacer(minLength: 4)
-                    Button("Schedule…") { showsSchedule = true }
-                        .buttonStyle(.link)
-                        .font(.caption)
-                        .popover(isPresented: $showsSchedule, arrowEdge: .trailing) { EveningSchedule(store: store) }
-                }
-            }
         }
     }
-
-    @State private var showsSchedule = false
 
     /// Label on the left, switch on the right edge.
     private func row(_ title: String, isOn: Binding<Bool>) -> some View {
@@ -624,11 +610,13 @@ private struct SettingsPopover: View {
         VStack(alignment: .leading, spacing: 10) {
             SettingsControls(store: store)
             Divider()
+            EveningControls(store: store)
+            Divider()
             Text("Desktop videos play while Video Wallpaper is running.")
             Text(verbatim: "Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development")")
         }
         .font(.callout)
         .padding(16)
-        .frame(width: 260, alignment: .leading)
+        .frame(width: 320, alignment: .leading)
     }
 }
