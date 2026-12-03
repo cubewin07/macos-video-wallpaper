@@ -123,7 +123,7 @@ private struct MonitorTile: View {
         Button(action: select) {
             ZStack(alignment: .bottomLeading) {
                 screen
-                Text(display.name)
+                Text("\(display.number) · \(display.name)")
                     .font(.caption2.weight(.medium))
                     .lineLimit(1)
                     .padding(.horizontal, 7)
@@ -268,7 +268,7 @@ private struct VideoCard: View {
     private var badges: some View {
         HStack(spacing: 4) {
             if !item.displays.isEmpty { badge("display", "On a desktop") }
-            if item.lockID != nil { badge("lock.fill", "On the lock screen list") }
+            if let id = item.lockID { LockBadge(store: store, id: id) }
         }
         .padding(6)
     }
@@ -281,6 +281,38 @@ private struct VideoCard: View {
             .background(.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 5))
             .help(meaning)
             .accessibilityLabel(meaning)
+    }
+}
+
+/// A lock and the numbers of the monitors whose lock screen shows the video.
+/// A filled number means every Space of that monitor; an outlined one, only some.
+private struct LockBadge: View {
+    let store: GalleryStore
+    let id: String
+
+    var body: some View {
+        let use = store.lockUse(id)
+        if !use.isEmpty {
+            HStack(spacing: 4) {
+                Image(systemName: "lock.fill")
+                ForEach(use, id: \.display.id) { entry in
+                    Text("\(entry.display.number)")
+                        .monospacedDigit()
+                        .foregroundStyle(entry.everySpace ? .black : .white)
+                        .frame(width: 16, height: 16)
+                        .background(entry.everySpace ? .white : .clear, in: Circle())
+                        .overlay(Circle().strokeBorder(.white, lineWidth: 1))
+                }
+            }
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .background(.black.opacity(0.65), in: Capsule())
+            .help("Lock screen on \(store.lockPlaces(id) ?? "")")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Lock screen on \(store.lockPlaces(id) ?? "")")
+        }
     }
 }
 
