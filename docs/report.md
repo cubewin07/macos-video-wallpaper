@@ -381,6 +381,13 @@ One `AVQueuePlayer` + `AVPlayerLooper` drives an `AVPlayerLayer` in each monitor
 
 - **Observed (4480 x 1440 test video, 2560 x 1440 + 1920 x 1080 monitors):** across both, 100% shows; across the left one only, 43% is cut off at the sides and the gallery offers "Left + Right". Spanning the left only, the right monitor kept `b.mp4`. Setting a video on the right kept the span; on the last spanned monitor it ended it.
 
+### Scene format (issue #4, 2026-12-03)
+
+The format is specified in [`docs/scene-format.md`](./scene-format.md). A desktop entry in `settings.json` may now be a `.wallpaperscene` folder instead of a video; `WallpaperScene.Playback.of` turns either into the file, loop range and focus to play. The loop uses `AVPlayerLooper(player:templateItem:timeRange:)`. The focus point is placed with `Panorama.fillFrame`: the layer gets the video's own shape (`.resize`, so no second crop) and is moved so the point is as near the middle as the edges allow; for a span the point is placed in the union and each window shows its part. The video size is loaded only when a focus is set.
+
+- **Observed:** `vwall scene new` on the 4480 x 1440 test video with `--loop 0.5-3 --focus 0.3,0.5` wrote a valid scene; on the 2560 x 1440 monitor its layer was placed at x = -64 (centred focus would be -960). A loop ending past a 3 s video was refused with the reason and left no folder. A `format: 2` file was refused. The gallery showed scene folders with thumbnails and the "On Left" line.
+- **Not checked:** that playback stays inside the loop range by eye, a scene added through the open panel in the packaged app, and scenes with several variants (only `any` plays until #10).
+
 ### Lock screen status in the app (2026-12-04, read only)
 
 `LockScreenChoices` reads each connected monitor's desktop choice on every saved Space from `Index.plist` and never writes it. Monitors are numbered left to right. A gallery card carries a lock badge with the numbers of the monitors using it (filled: every Space; outlined: some). The menu bar popover lists each monitor's choice. The app refreshes when its window becomes active.

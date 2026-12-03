@@ -19,7 +19,8 @@ extension NSScreen {
 }
 
 /// One click-through looping video window per monitor that has a video, or one video spread
-/// across all monitors (a panorama). Writes no system files.
+/// across all monitors (a panorama). A video may be a scene folder; its loop range and focus
+/// point are used. Writes no system files.
 @MainActor
 final class Player {
     private struct Output {
@@ -27,6 +28,10 @@ final class Player {
         let window: NSWindow
         let player: AVQueuePlayer
         let looper: AVPlayerLooper
+        let layer: AVPlayerLayer
+        let focus: WallpaperScene.Focus?
+        /// Known once loaded; needed only to place a focus point.
+        var videoSize: CGSize?
     }
 
     /// One player drives a layer in every monitor's window, so the slices stay frame-synced
@@ -35,6 +40,8 @@ final class Player {
         let url: URL
         let player: AVQueuePlayer
         let looper: AVPlayerLooper
+        let focus: WallpaperScene.Focus?
+        var videoSize: CGSize?
         var windows: [String: NSWindow] = [:]
     }
 
@@ -79,24 +86,22 @@ final class Player {
     /// Matches the windows to the connected monitors. Unchanged videos keep playing.
     func apply() {
         var spanned: Set<String> = []
-        if let panorama {
-            if FileManager.default.fileExists(atPath: panorama.path) {
-                let connected = NSScreen.screens.compactMap(\.displayUUID)
-                spanned = Set(connected.filter { panoramaDisplays?.contains($0) ?? true })
-            } else {
-                log("missing panorama video: \(panorama.path)")
-            }
+        let spanPlayback = panorama.flatMap { playback(of: $0, for: "the panorama") }
+        if spanPlayback != nil {
+            let connected = NSScreen.screens.compactMap(\.displayUUID)
+            spanned = Set(connected.filter { panoramaDisplays?.contains($0) ?? true })
         }
-        if let panorama, !spanned.isEmpty { applySpan(panorama, on: spanned) } else { closeSpan() }
+        if let panorama, let spanPlayback, !spanned.isEmpty {
+            applySpan(panorama, spanPlayback, on: spanned)
+        } else {
+            closeSpan()
+        }
 
-        var wanted: [String: (screen: NSScreen, url: URL)] = [:]
+        var wanted: [String: (screen: NSScreen, url: URL, playback: WallpaperScene.Playback)] = [:]
         for screen in NSScreen.screens {
-            guard let id = screen.displayUUID, !spanned.contains(id), let url = videos[id] else { continue }
-            guard FileManager.default.fileExists(atPath: url.path) else {
-                log("missing video for \(screen.localizedName): \(url.path)")
-                continue
-            }
-            wanted[id] = (screen, url)
+            guard let id = screen.displayUUID, !spanned.contains(id), let url = videos[id],
+                  let playback = playback(of: url, for: screen.localizedName) else { continue }
+            wanted[id] = (screen, url, playback)
         }
 
         for (id, output) in outputs where wanted[id]?.url != output.url {
@@ -107,18 +112,71 @@ final class Player {
         for (id, target) in wanted {
             if let output = outputs[id] {
                 output.window.setFrame(target.screen.frame, display: true)
+                layOut(output)
             } else {
-                outputs[id] = makeOutput(target.url, on: target.screen, playing: shouldPlay(id))
+                outputs[id] = makeOutput(target.url, target.playback, on: target.screen, playing: shouldPlay(id))
+                loadSize(target.playback) { [weak self] size in
+                    guard let self, var output = outputs[id], output.url == target.url else { return }
+                    output.videoSize = size
+                    outputs[id] = output
+                    layOut(output)
+                }
             }
         }
         log("showing \(outputs.count) window(s)")
     }
 
-    private func applySpan(_ url: URL, on ids: Set<String>) {
+    /// What a video or scene folder plays, or nil (logged) when it cannot play.
+    private func playback(of url: URL, for place: String) -> WallpaperScene.Playback? {
+        do {
+            let playback = try WallpaperScene.Playback.of(url)
+            guard FileManager.default.fileExists(atPath: playback.video.path) else {
+                log("missing video for \(place): \(playback.video.path)")
+                return nil
+            }
+            return playback
+        } catch {
+            log("cannot play \(url.lastPathComponent) on \(place): \(error)")
+            return nil
+        }
+    }
+
+    /// Loads the picture size only when a focus point needs it.
+    private func loadSize(_ playback: WallpaperScene.Playback, then use: @escaping @MainActor (CGSize) -> Void) {
+        guard playback.focus != nil else { return }
+        let video = playback.video
+        Task { @MainActor in
+            if let size = await SceneMedia.pictureSize(video) { use(size) }
+        }
+    }
+
+    /// Fills the window. Without a focus point (or before the size is known) the layer centres the
+    /// video itself; with one, the layer is sized to the video and moved.
+    private func layOut(_ output: Output) {
+        let bounds = CGRect(origin: .zero, size: output.window.frame.size)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if let focus = output.focus, let size = output.videoSize {
+            output.layer.videoGravity = .resize
+            output.layer.frame = Panorama.fillFrame(video: size, in: bounds, focus: focus)
+            log("focus (\(focus.x), \(focus.y)) on \(output.url.lastPathComponent): layer \(output.layer.frame)")
+        } else {
+            output.layer.videoGravity = .resizeAspectFill
+            output.layer.frame = bounds
+        }
+        CATransaction.commit()
+    }
+
+    private func applySpan(_ url: URL, _ playback: WallpaperScene.Playback, on ids: Set<String>) {
         if span?.url != url {
             closeSpan()
-            let (player, looper) = makePlayer(url)
-            span = Span(url: url, player: player, looper: looper)
+            let (player, looper) = makePlayer(playback)
+            span = Span(url: url, player: player, looper: looper, focus: playback.focus)
+            loadSize(playback) { [weak self] size in
+                guard let self, self.span?.url == url else { return }
+                self.span?.videoSize = size
+                self.apply()
+            }
         }
         guard var span else { return }
         let screens = NSScreen.screens.compactMap { screen in
@@ -142,7 +200,16 @@ final class Player {
                 span.windows[id] = window
             }
             window.setFrame(screen.frame, display: false)
-            window.contentView?.layer?.sublayers?.first?.frame = Panorama.layerFrame(for: screen.frame, in: union)
+            guard let layer = window.contentView?.layer?.sublayers?.first as? AVPlayerLayer else { continue }
+            if let focus = span.focus, let size = span.videoSize {
+                // The focus is placed in the whole span, then each window shows its part.
+                let frame = Panorama.fillFrame(video: size, in: union, focus: focus)
+                layer.videoGravity = .resize
+                layer.frame = frame.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
+            } else {
+                layer.videoGravity = .resizeAspectFill
+                layer.frame = Panorama.layerFrame(for: screen.frame, in: union)
+            }
         }
         CATransaction.commit()
         for (id, window) in span.windows where !screens.contains(where: { $0.0 == id }) {
@@ -174,26 +241,33 @@ final class Player {
         return window
     }
 
-    private func makePlayer(_ url: URL) -> (AVQueuePlayer, AVPlayerLooper) {
+    private func makePlayer(_ playback: WallpaperScene.Playback) -> (AVQueuePlayer, AVPlayerLooper) {
         let player = AVQueuePlayer()
         player.isMuted = true
         player.preventsDisplaySleepDuringVideoPlayback = false
-        return (player, AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url)))
+        let item = AVPlayerItem(url: playback.video)
+        // A scene's loop range; the looper clamps it to the video's length.
+        guard let loop = playback.loop else { return (player, AVPlayerLooper(player: player, templateItem: item)) }
+        let range = CMTimeRange(start: CMTime(seconds: loop.start, preferredTimescale: 600),
+                                end: CMTime(seconds: loop.end, preferredTimescale: 600))
+        return (player, AVPlayerLooper(player: player, templateItem: item, timeRange: range))
     }
 
-    private func makeOutput(_ url: URL, on screen: NSScreen, playing: Bool) -> Output {
+    private func makeOutput(_ url: URL, _ playback: WallpaperScene.Playback, on screen: NSScreen, playing: Bool) -> Output {
         let window = makeWindow(on: screen)
-        let (player, looper) = makePlayer(url)
+        let (player, looper) = makePlayer(playback)
         let layer = AVPlayerLayer(player: player)
-        layer.videoGravity = .resizeAspectFill
         let view = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
-        view.layer = layer
         view.wantsLayer = true
+        view.layer?.backgroundColor = .black
+        view.layer?.addSublayer(layer)
         window.contentView = view
         window.orderFront(nil)
 
+        let output = Output(url: url, window: window, player: player, looper: looper, layer: layer, focus: playback.focus)
+        layOut(output)
         if playing { player.play() }
-        return Output(url: url, window: window, player: player, looper: looper)
+        return output
     }
 
     func set(_ reason: String, paused: Bool) {
