@@ -22,7 +22,6 @@ final class StudioModel {
     var focus = WallpaperScene.Focus.center
     var fitsMonitors = true
     var makesLockScreenVideo = false
-    var addsToLockScreen = true
     var isMaking = false
 
     let player = AVPlayer()
@@ -162,8 +161,7 @@ struct StudioView: View {
                 }
                 Toggle("Make a lock screen version", isOn: $model.makesLockScreenVideo)
                 if model.makesLockScreenVideo {
-                    Toggle("Add it to the lock screen", isOn: $model.addsToLockScreen)
-                    Text("Takes longer: a 4K copy padded to an hour, cropped around your focus point.")
+                    Text("Takes longer: a 4K copy padded to an hour, cropped around your focus point. Show the scene on a lock screen later with no wait.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -201,8 +199,7 @@ struct StudioView: View {
             Button("Make Scene") {
                 model.isMaking = true
                 model.player.pause()
-                store.makeScene(from: model.source, options: model.options,
-                                addsToLockScreen: model.makesLockScreenVideo && model.addsToLockScreen) { made in
+                store.makeScene(from: model.source, options: model.options) { made in
                     model.isMaking = false
                     if made { close() } else { model.player.play() }
                 }

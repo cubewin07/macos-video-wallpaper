@@ -508,26 +508,18 @@ final class GalleryStore {
         return path.hasPrefix(scenesFolder.path + "/")
     }
 
-    /// Runs the studio pipeline, adds the scene to My Videos and, if a lock screen copy was
-    /// made and asked for, to the lock screen. `done` gets true on success.
-    func makeScene(from source: URL, options: Studio.Options, addsToLockScreen: Bool,
-                   done: @escaping @MainActor (Bool) -> Void) {
+    /// Runs the studio pipeline and adds the scene to My Videos. A lock screen version stays in the
+    /// scene folder until the scene is shown on a lock screen. `done` gets true on success.
+    func makeScene(from source: URL, options: Studio.Options, done: @escaping @MainActor (Bool) -> Void) {
         guard progress == nil else { return done(false) }
-        let folder = scenesFolder, library = model.library
+        let folder = scenesFolder
         change("Making \(options.name)…", subject: options.name, { [weak self] in
-            let bundle = try await Studio.make(source, in: folder, options: options) { line in
+            try await Studio.make(source, in: folder, options: options) { line in
                 Task { @MainActor in self?.progress = line }
-            }
-            guard addsToLockScreen, options.makesLockScreenVideo else { return (bundle.path, String?.none) }
-            let name = try Self.unusedLockName(options.name, in: library)
-            let id = try library.addPrepared(bundle.appending(path: "lock.mov"), name: name).video.id
-            return (bundle.path, id)
-        }, then: { [weak self] (made: (path: String, lockID: String?)) in
-            self?.save { settings in
-                settings.addToLibrary(made.path)
-                if let id = made.lockID { settings.lockScreen[made.path] = id }
-            }
-            self?.selectedID = made.path
+            }.path
+        }, then: { [weak self] path in
+            self?.save { $0.addToLibrary(path) }
+            self?.selectedID = path
             done(true)
         }, failed: { done(false) })
     }
