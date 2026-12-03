@@ -20,6 +20,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// One video spread across all monitors as they are arranged. While set, it replaces
     /// `videos`, which are kept for switching back to a video per monitor.
     public var panorama: String?
+    /// Monitors the panorama covers; nil means all. The others keep their own `videos`.
+    public var panoramaDisplays: [String]?
 
     public init(videos: [String: String] = [:], library: [String] = [], lockScreen: [String: String] = [:],
                 showsInDock: Bool = false, pausesOnBattery: Bool = true, pausesWhenHot: Bool = true,
@@ -37,6 +39,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// Whether any desktop plays a video, spread or per monitor.
     public var hasDesktopVideo: Bool { panorama != nil || !videos.isEmpty }
 
+    /// Connected monitors the panorama covers, in the order given.
+    public func spannedDisplays(connected: [String]) -> [String] {
+        guard panorama != nil else { return [] }
+        guard let chosen = panoramaDisplays else { return connected }
+        return connected.filter(chosen.contains)
+    }
+
     /// Keys added in later versions may be missing.
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -48,6 +57,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         pausesWhenHot = try values.decodeIfPresent(Bool.self, forKey: .pausesWhenHot) ?? true
         pausesWhenCovered = try values.decodeIfPresent(Bool.self, forKey: .pausesWhenCovered) ?? true
         panorama = try values.decodeIfPresent(String.self, forKey: .panorama)
+        panoramaDisplays = try values.decodeIfPresent([String].self, forKey: .panoramaDisplays)
     }
 
     public mutating func addToLibrary(_ path: String) {

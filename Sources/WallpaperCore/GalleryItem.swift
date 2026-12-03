@@ -15,7 +15,9 @@ public struct GalleryItem: Identifiable, Equatable, Sendable {
 }
 
 extension AppSettings {
-    public func gallery(lockVideos: [Library.Video]) -> [GalleryItem] {
+    /// `connected` lists the monitors now attached, to tell which ones a panorama covers.
+    public func gallery(lockVideos: [Library.Video], connected: [String] = []) -> [GalleryItem] {
+        let spanned = spannedDisplays(connected: connected)
         var paths = library
         // Choices saved before the gallery existed are not in `library`.
         for path in videos.values.sorted() where !paths.contains(path) { paths.append(path) }
@@ -25,8 +27,9 @@ extension AppSettings {
         let files = paths.map { path in
             let lockID = lockScreen[path].flatMap { id in lockVideos.contains { $0.id == id } ? id : nil }
             if let lockID { claimed.insert(lockID) }
-            // While a panorama plays, the per-monitor choices are kept but not shown.
-            let displays = panorama == nil ? videos.filter { $0.value == path }.map(\.key).sorted() : []
+            // Monitors under a panorama show it, not their own video.
+            let displays = path == panorama ? spanned
+                : videos.filter { $0.value == path && !spanned.contains($0.key) }.map(\.key).sorted()
             return GalleryItem(path: path, lockID: lockID,
                                name: URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent,
                                displays: displays, isPanorama: path == panorama)
