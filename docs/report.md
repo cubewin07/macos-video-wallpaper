@@ -438,3 +438,4 @@ Converted copies follow use: after a change, at launch, and when the gallery win
 
 - **Observed (`vwall add` on a copy of the catalog, Cat Pond, 14 s):** converting 29%, 62%, 94%, then looping and adding.
 - **Not checked:** the app's progress line and bar by eye.
+- **Later the same day:** the line became a step tracker (dots: done, current, waiting), and the card being set shows a progress ring, then a check for 2.5 s. The user confirmed the plain steps worked; the tracker and ring are not checked by eye.
