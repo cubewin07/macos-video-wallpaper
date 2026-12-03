@@ -9,11 +9,14 @@ struct VWall {
            vwall list
            vwall remove <name or id>
            vwall restore
+    \(SceneCommands.usage)
     """
 
-    static func main() {
+    static func main() async {
         do {
-            try run(Array(CommandLine.arguments.dropFirst()))
+            let arguments = Array(CommandLine.arguments.dropFirst())
+            if arguments.first == "scene", try await SceneCommands.run(Array(arguments.dropFirst())) { return }
+            try run(arguments)
         } catch {
             FileHandle.standardError.write(Data("error: \(error)\n".utf8))
             exit(1)
