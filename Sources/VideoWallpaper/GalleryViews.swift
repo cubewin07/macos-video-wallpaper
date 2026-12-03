@@ -6,6 +6,7 @@ import WallpaperCore
 struct GalleryView: View {
     let store: GalleryStore
     @State private var showsSettings = false
+    @State private var showsLockScreen = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,13 +29,25 @@ struct GalleryView: View {
 
     private var monitors: some View {
         VStack(spacing: 8) {
-            MonitorStage(store: store)
+            MonitorStage(store: store, showsLockScreen: showsLockScreen)
                 .frame(height: 210)
-            if let path = store.panorama?.path, let text = store.fitText(path) {
+            if !showsLockScreen, let path = store.panorama?.path, let text = store.fitText(path) {
                 FitLine(store: store, text: text, isGood: store.fit(path)?.isGood ?? true)
             }
             HStack(spacing: 8) {
-                if let panorama = store.panorama {
+                Picker("Show", selection: $showsLockScreen.animation(.smooth)) {
+                    Label("Desktop", systemImage: "menubar.dock.rectangle").tag(false)
+                    Label("Lock Screen", systemImage: "lock").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .help("See the monitors as the desktop or as the lock screen")
+                .onChange(of: showsLockScreen) { store.lockPreviewID = nil }
+                .onChange(of: store.targetID) { store.lockPreviewID = nil }
+                if showsLockScreen {
+                    LockCaption(store: store)
+                } else if let panorama = store.panorama {
                     Text("Spanned: \(store.names(store.spannedIDs))").fontWeight(.semibold)
                     Text(verbatim: panorama.lastPathComponent)
                         .foregroundStyle(.secondary)
@@ -56,17 +69,19 @@ struct GalleryView: View {
                     }
                 }
                 Spacer()
-                Picker("Layout", selection: Binding(
-                    get: { store.isSpanning },
-                    set: { $0 ? store.startSpanning() : store.stopSpanning() })) {
-                    Text("Separate").tag(false)
-                    Text("Spanned").tag(true)
+                if !showsLockScreen {
+                    Picker("Layout", selection: Binding(
+                        get: { store.isSpanning },
+                        set: { $0 ? store.startSpanning() : store.stopSpanning() })) {
+                        Text("Separate").tag(false)
+                        Text("Spanned").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .disabled(!store.isSpanning && store.desktopVideos.isEmpty)
+                    .help("Separate: a video per monitor. Spanned: one video across all monitors.")
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .disabled(!store.isSpanning && store.desktopVideos.isEmpty)
-                .help("Separate: a video per monitor. Spanned: one video across all monitors.")
                 Button { showsSettings.toggle() } label: { Image(systemName: "gearshape") }
                     .buttonStyle(.borderless)
                     .help("Settings")
@@ -119,6 +134,8 @@ struct GalleryView: View {
 /// The monitors as they are arranged on the desk, each previewing its video.
 private struct MonitorStage: View {
     let store: GalleryStore
+    /// Shows each monitor's lock screen instead of its desktop.
+    var showsLockScreen = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -133,7 +150,7 @@ private struct MonitorStage: View {
                        width: display.frame.width * scale, height: display.frame.height * scale)
             }
             // A panorama is one picture across the union, seen through each monitor.
-            if let panorama = store.panorama {
+            if !showsLockScreen, let panorama = store.panorama {
                 VideoFrame(url: panorama)
                     .frame(width: union.width * scale, height: union.height * scale)
                     .position(x: origin.x + union.width * scale / 2, y: origin.y + union.height * scale / 2)
@@ -151,10 +168,11 @@ private struct MonitorStage: View {
             }
             ForEach(store.displays) { display in
                 let rect = place(display)
-                let isSpanned = store.spannedIDs.contains(display.id)
+                let isSpanned = !showsLockScreen && store.spannedIDs.contains(display.id)
                 MonitorTile(display: display, isSelected: !isSpanned && display.id == store.targetID,
                             showsScreen: !isSpanned,
-                            spanToggle: store.isSpanning ? (isSpanned, { store.toggleSpan(display.id) }) : nil) {
+                            spanToggle: store.isSpanning && !showsLockScreen ? (isSpanned, { store.toggleSpan(display.id) }) : nil,
+                            lock: showsLockScreen ? lockFace(display) : nil) {
                     if !isSpanned { store.targetID = display.id }
                 }
                 .frame(width: rect.width - 6, height: rect.height - 6)
@@ -164,6 +182,127 @@ private struct MonitorStage: View {
         .background(
             LinearGradient(colors: [Color(white: 0.17), Color(white: 0.08)], startPoint: .top, endPoint: .bottom),
             in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    /// The selected monitor shows the previewed video; the others what their lock screen shows now.
+    private func lockFace(_ display: GalleryStore.Display) -> LockFace {
+        if display.id == store.targetID, let item = store.lockPreview {
+            return LockFace(picture: store.lockPreviewPicture(item), name: item.name, badge: "Preview")
+        }
+        guard let look = store.lockLook(display) else {
+            return LockFace(picture: nil, name: "Unknown", badge: nil)
+        }
+        return LockFace(picture: look.picture, name: look.name, badge: look.differsBySpace ? "Differs by Space" : nil)
+    }
+}
+
+/// What a monitor tile draws in the Lock Screen view.
+struct LockFace {
+    let picture: URL?
+    let name: String
+    let badge: String?
+}
+
+/// Under the monitors in the Lock Screen view: what the selected monitor's lock screen shows,
+/// and trying the selected video on it.
+private struct LockCaption: View {
+    let store: GalleryStore
+
+    var body: some View {
+        if let display = store.target {
+            Text("\(display.name) lock screen").fontWeight(.semibold).lineLimit(1)
+            if let item = store.lockPreview {
+                Text("Preview: \(item.name)").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Button("Set on Lock Screen") {
+                    store.showOnLockScreen(item, displays: [display.id])
+                }
+                .disabled(!store.canChooseLockScreen(item) || store.progress != nil)
+                .help("Converts it if needed, then sets it on every Space of \(display.name)")
+                Button("Stop Preview") { store.lockPreviewID = nil }.buttonStyle(.link)
+            } else {
+                Text(store.lockSummary.first { $0.id == display.id }?.video ?? "Unknown")
+                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                if let item = store.selected, store.canPreviewOnLockScreen(item, on: display) {
+                    Button("Preview \(item.name)", systemImage: "eye") { store.lockPreviewID = item.id }
+                        .buttonStyle(.link)
+                        .lineLimit(1)
+                        .help("See it on this lock screen without setting it")
+                } else {
+                    Text("Select a video below to preview it here.")
+                        .font(.caption).foregroundStyle(.tertiary).lineLimit(1)
+                }
+            }
+        }
+    }
+}
+
+/// A lock screen as macOS draws it: the video, the date and a large clock at the top, and the
+/// account at the bottom. Sizes follow the tile so it reads the same on every monitor.
+private struct LockScreenFace: View {
+    let face: LockFace
+
+    var body: some View {
+        GeometryReader { proxy in
+            let height = proxy.size.height
+            ZStack {
+                picture
+                LinearGradient(colors: [.black.opacity(0.28), .clear, .clear, .black.opacity(0.3)],
+                               startPoint: .top, endPoint: .bottom)
+                TimelineView(.everyMinute) { context in
+                    VStack(spacing: height * 0.005) {
+                        Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide))
+                            .font(.system(size: max(6, height * 0.05), weight: .semibold))
+                        Text(context.date, format: .dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
+                            .font(.system(size: height * 0.21, weight: .bold, design: .rounded))
+                            .opacity(0.92)
+                    }
+                    .padding(.top, height * 0.07)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }
+                VStack(spacing: height * 0.02) {
+                    Image(systemName: "person.crop.circle.fill")
+                        .font(.system(size: height * 0.085))
+                        .symbolRenderingMode(.hierarchical)
+                    if height > 110 {
+                        Text("Enter Password")
+                            .font(.system(size: height * 0.032))
+                            .padding(.horizontal, height * 0.04)
+                            .padding(.vertical, height * 0.012)
+                            .background(.white.opacity(0.22), in: Capsule())
+                    }
+                }
+                .padding(.bottom, height * 0.08)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            }
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.25), radius: 2)
+        }
+        .overlay(alignment: .topLeading) {
+            if let badge = face.badge {
+                Label(badge, systemImage: badge == "Preview" ? "eye.fill" : "square.stack.3d.up")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(badge == "Preview" ? Color.accentColor : .black.opacity(0.55), in: Capsule())
+                    .foregroundStyle(.white)
+                    .padding(7)
+            }
+        }
+    }
+
+    @ViewBuilder private var picture: some View {
+        if let picture = face.picture {
+            VideoFrame(url: picture)
+        } else {
+            // Not from this app (an Apple wallpaper): no picture here, so say which it is.
+            ZStack {
+                LinearGradient(colors: [Color(white: 0.3), Color(white: 0.12)], startPoint: .top, endPoint: .bottom)
+                Text(face.name)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.6))
+                    .padding(.top, 40)
+            }
+        }
     }
 }
 
@@ -196,12 +335,14 @@ private struct MonitorTile: View {
     var showsScreen = true
     /// While spanning: whether this monitor is in the panorama, and how to change that.
     var spanToggle: (isOn: Bool, toggle: () -> Void)?
+    /// In the Lock Screen view: what the lock screen shows, drawn instead of the desktop.
+    var lock: LockFace?
     let select: () -> Void
 
     var body: some View {
         Button(action: select) {
             ZStack(alignment: .bottomLeading) {
-                if showsScreen { screen } else { Color.clear }
+                if let lock { LockScreenFace(face: lock) } else if showsScreen { screen } else { Color.clear }
                 Text("\(display.number) · \(display.name)")
                     .font(.caption2.weight(.medium))
                     .lineLimit(1)
@@ -235,7 +376,8 @@ private struct MonitorTile: View {
                 .help(spanToggle.isOn ? "Take this monitor out of the panorama" : "Spread the panorama onto this monitor too")
             }
         }
-        .accessibilityLabel("\(display.name), \(display.video?.lastPathComponent ?? "system wallpaper")")
+        .accessibilityLabel(lock.map { "\(display.name) lock screen, \($0.badge == "Preview" ? "preview of " : "")\($0.name)" }
+            ?? "\(display.name), \(display.video?.lastPathComponent ?? "system wallpaper")")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
