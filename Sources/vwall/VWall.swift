@@ -1,7 +1,8 @@
+import AppKit
 import Foundation
 import WallpaperCore
 
-/// vwall: register your own videos as macOS aerial wallpapers. Choose them in System Settings.
+/// vwall: register your own videos as macOS aerial wallpapers, and show them on lock screens.
 @main
 struct VWall {
     static let usage = """
@@ -9,6 +10,7 @@ struct VWall {
            vwall list
            vwall remove <name or id>
            vwall restore
+           vwall lock <name or id> all | <display UUID>...
     \(SceneCommands.usage)
     """
 
@@ -46,9 +48,34 @@ struct VWall {
             if restored.isEmpty { print("nothing was missing") }
             for video in restored { print("restored \"\(video.name)\"") }
 
+        case "lock" where arguments.count >= 3:
+            guard let video = try library.videos().first(where: { $0.name == arguments[1] || $0.id == arguments[1] }) else {
+                throw ToolError("there is no added video called \"\(arguments[1])\"")
+            }
+            let connected = displays()
+            let chosen = arguments[2...] == ["all"] ? connected.all : Array(arguments[2...])
+            CFPreferencesAppSynchronize("com.apple.spaces" as CFString)
+            let spaces = LockScreenChoices.spaces(
+                configuration: CFPreferencesCopyAppValue("SpacesDisplayConfiguration" as CFString, "com.apple.spaces" as CFString),
+                main: connected.main, displays: connected.all)
+            let backup = try library.chooseLockScreen(video.id, displays: chosen, spacesByDisplay: spaces)
+            print("\"\(video.name)\" is now the lock screen on \(chosen.joined(separator: ", "))\nbackup: \(backup.path)")
+
         default:
             print(usage)
             exit(64)
         }
+    }
+
+    /// UUIDs of the connected displays, and of the main one.
+    static func displays() -> (main: String, all: [String]) {
+        func uuid(_ display: CGDirectDisplayID) -> String? {
+            CGDisplayCreateUUIDFromDisplayID(display).map { CFUUIDCreateString(nil, $0.takeRetainedValue()) as String }
+        }
+        var count: UInt32 = 0
+        CGGetActiveDisplayList(0, nil, &count)
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        CGGetActiveDisplayList(count, &ids, &count)
+        return (uuid(CGMainDisplayID()) ?? "", ids.compactMap(uuid))
     }
 }
