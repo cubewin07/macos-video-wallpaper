@@ -7,11 +7,11 @@ final class AppModel {
     let player = Player()
     let library = Library.standard()
     private let file: URL
-    private(set) var settings: DesktopSettings
+    private(set) var settings: AppSettings
 
     init() {
-        file = DesktopSettings.file(in: library.support)
-        settings = DesktopSettings.load(from: file)
+        file = AppSettings.file(in: library.support)
+        settings = AppSettings.load(from: file)
     }
 
     func start() {
@@ -19,17 +19,14 @@ final class AppModel {
         applySettings()
     }
 
-    func video(for display: String) -> URL? {
-        settings.videos[display].map { URL(fileURLWithPath: $0) }
-    }
-
-    /// Passing nil clears the monitor, so the system wallpaper shows again.
-    func setVideo(_ url: URL?, for display: String) throws {
+    /// Saves the change before it takes effect.
+    func update(_ change: (inout AppSettings) -> Void) throws {
         var changed = settings
-        changed.videos[display] = url?.path
+        change(&changed)
         try changed.save(to: file)
+        let desktopsChanged = changed.videos != settings.videos
         settings = changed
-        applySettings()
+        if desktopsChanged { applySettings() }
     }
 
     private func applySettings() {

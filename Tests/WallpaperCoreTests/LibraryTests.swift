@@ -57,13 +57,38 @@ struct LibraryTests {
     }
 
     @Test func settingsSurviveASaveAndBadFilesAreKept() throws {
-        let file = DesktopSettings.file(in: library.support)
-        let settings = DesktopSettings(videos: ["DISPLAY": "/tmp/a.mov"])
+        let file = AppSettings.file(in: library.support)
+        let settings = AppSettings(videos: ["DISPLAY": "/tmp/a.mov"])
         try settings.save(to: file)
-        #expect(DesktopSettings.load(from: file) == settings)
+        #expect(AppSettings.load(from: file) == settings)
 
         try Data("not json".utf8).write(to: file)
-        #expect(DesktopSettings.load(from: file) == DesktopSettings())
+        #expect(AppSettings.load(from: file) == AppSettings())
         #expect(files.fileExists(atPath: file.appendingPathExtension("bad").path))
+    }
+
+    @Test func settingsFromTheEarlierVersionStillLoad() throws {
+        let file = AppSettings.file(in: library.support)
+        try files.createDirectory(at: library.support, withIntermediateDirectories: true)
+        try Data(#"{"videos":{"DISPLAY":"/tmp/a.mov"}}"#.utf8).write(to: file)
+
+        let settings = AppSettings.load(from: file)
+        #expect(settings.videos == ["DISPLAY": "/tmp/a.mov"])
+        #expect(settings.gallery(lockVideos: []).map(\.path) == ["/tmp/a.mov"])
+    }
+
+    @Test func galleryJoinsFilesWithTheirLockScreenCopies() {
+        var settings = AppSettings(videos: ["DISPLAY": "/v/rain.mp4"], library: ["/v/rain.mp4", "/v/sun.mov"],
+                                   lockScreen: ["/v/rain.mp4": "A", "/v/sun.mov": "GONE"])
+        let lock = [Library.Video(id: "A", name: "rain"), Library.Video(id: "B", name: "from vwall")]
+
+        let items = settings.gallery(lockVideos: lock)
+        #expect(items.map(\.name) == ["rain", "sun", "from vwall"])
+        #expect(items.map(\.lockID) == ["A", nil, "B"])
+        #expect(items.map(\.displays) == [["DISPLAY"], [], []])
+
+        settings.forget("/v/rain.mp4")
+        #expect(settings.videos.isEmpty)
+        #expect(settings.gallery(lockVideos: lock).map(\.name) == ["sun", "rain", "from vwall"])
     }
 }

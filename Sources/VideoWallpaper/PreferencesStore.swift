@@ -43,7 +43,7 @@ final class PreferencesStore {
     func refresh() {
         displays = NSScreen.screens.compactMap { screen in
             guard let id = screen.displayUUID else { return nil }
-            let video = model.video(for: id)
+            let video = model.settings.videos[id].map { URL(fileURLWithPath: $0) }
             return Display(id: id, name: screen.localizedName, frame: screen.frame,
                            isMain: screen == NSScreen.screens.first, video: video,
                            isMissing: video.map { !FileManager.default.fileExists(atPath: $0.path) } ?? false)
@@ -79,7 +79,7 @@ final class PreferencesStore {
 
     func setDesktopVideo(_ url: URL?, for display: String) {
         do {
-            try model.setVideo(url, for: display)
+            try model.update { $0.videos[display] = url?.path }
         } catch {
             report("The choice could not be saved: \(error.localizedDescription)")
         }
