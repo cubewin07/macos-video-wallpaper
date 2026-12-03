@@ -395,6 +395,8 @@ final class GalleryStore {
         let total: Int
         let title: String
         let done: Double?
+        /// Estimated seconds left of this step, while converting.
+        var secondsLeft: Int?
 
         /// Short names under the tracker's dots.
         var names: [String] {
@@ -410,6 +412,7 @@ final class GalleryStore {
     /// The item whose lock screen was just set, shown with a check for a moment.
     private(set) var finishedItemID: String?
     @ObservationIgnored private var stepsItemID: String?
+    @ObservationIgnored private var timeLeft = TimeLeft()
 
     /// Shows "Step 2 of 5 · …" while a change runs. Late reports after it ended are ignored.
     private var stepReporter: @Sendable (_ step: Int, _ total: Int, _ text: String, _ done: Double?) -> Void {
@@ -419,7 +422,10 @@ final class GalleryStore {
                 self.progress = "Step \(step) of \(total) · \(text)"
                 self.progressFraction = done
                 if let item = self.stepsItemID {
-                    self.steps = StepProgress(itemID: item, step: step, total: total, title: text, done: done)
+                    if self.steps?.step != step { self.timeLeft = TimeLeft() }
+                    let left = done.flatMap { self.timeLeft.update(done: $0) }
+                    self.steps = StepProgress(itemID: item, step: step, total: total, title: text, done: done,
+                                              secondsLeft: left ?? (done == nil ? nil : self.steps?.secondsLeft))
                 }
             }
         }
