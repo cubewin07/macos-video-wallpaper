@@ -27,14 +27,13 @@ struct GalleryView: View {
         }
     }
 
+    /// A header like "My Videos" below (title, then the view and settings), the monitors, and
+    /// one line under them: what the selected monitor shows, then what can be done in this view.
     private var monitors: some View {
-        VStack(spacing: 8) {
-            MonitorStage(store: store, showsLockScreen: showsLockScreen)
-                .frame(height: 210)
-            if !showsLockScreen, let path = store.panorama?.path, let text = store.fitText(path) {
-                FitLine(store: store, text: text, isGood: store.fit(path)?.isGood ?? true)
-            }
-            HStack(spacing: 8) {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                Text("Monitors").font(.title3.weight(.semibold))
+                Spacer()
                 Picker("Show", selection: $showsLockScreen.animation(.smooth)) {
                     Label("Desktop", systemImage: "menubar.dock.rectangle").tag(false)
                     Label("Lock Screen", systemImage: "lock").tag(true)
@@ -43,52 +42,50 @@ struct GalleryView: View {
                 .labelsHidden()
                 .fixedSize()
                 .help("See the monitors as the desktop or as the lock screen")
-                .onChange(of: showsLockScreen) { store.lockPreviewID = nil }
-                .onChange(of: store.targetID) { store.lockPreviewID = nil }
-                if showsLockScreen {
-                    LockCaption(store: store)
-                } else if let panorama = store.panorama {
-                    Text("Spanned: \(store.names(store.spannedIDs))").fontWeight(.semibold)
-                    Text(verbatim: panorama.lastPathComponent)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Text("Click a monitor’s Span button to add or remove it.")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                } else if let display = store.target {
-                    Text(display.name).fontWeight(.semibold)
-                    Text(verbatim: caption(display))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    if display.video != nil {
-                        Button("Remove from Monitor") { store.clearDesktop(display.id) }
-                            .buttonStyle(.link)
-                    }
-                }
-                Spacer()
-                if !showsLockScreen {
-                    Picker("Layout", selection: Binding(
-                        get: { store.isSpanning },
-                        set: { $0 ? store.startSpanning() : store.stopSpanning() })) {
-                        Text("Separate").tag(false)
-                        Text("Spanned").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    .disabled(!store.isSpanning && store.desktopVideos.isEmpty)
-                    .help("Separate: a video per monitor. Spanned: one video across all monitors.")
-                }
                 Button { showsSettings.toggle() } label: { Image(systemName: "gearshape") }
                     .buttonStyle(.borderless)
                     .help("Settings")
                     .accessibilityLabel("Settings")
                     .popover(isPresented: $showsSettings, arrowEdge: .bottom) { SettingsPopover(store: store) }
             }
+            MonitorStage(store: store, showsLockScreen: showsLockScreen)
+                .frame(height: 196)
+            if !showsLockScreen, let path = store.panorama?.path, let text = store.fitText(path) {
+                FitLine(store: store, text: text, isGood: store.fit(path)?.isGood ?? true)
+            }
+            HStack(spacing: 10) {
+                if showsLockScreen { LockStatus(store: store) } else { desktopStatus }
+            }
+            .frame(minHeight: 22)
         }
+        .onChange(of: showsLockScreen) { store.lockPreviewID = nil }
+        .onChange(of: store.targetID) { store.lockPreviewID = nil }
+    }
+
+    @ViewBuilder private var desktopStatus: some View {
+        if let panorama = store.panorama {
+            status("Spanned: \(store.names(store.spannedIDs))", panorama.lastPathComponent)
+                .help("Click a monitor’s Span button to add or remove it")
+        } else if let display = store.target {
+            status(display.name, caption(display))
+        }
+        Spacer(minLength: 8)
+        if let display = store.target, store.panorama == nil, display.video != nil {
+            Button("Remove from Monitor") { store.clearDesktop(display.id) }
+                .buttonStyle(.link)
+        }
+        Picker("Layout", selection: Binding(
+            get: { store.isSpanning },
+            set: { $0 ? store.startSpanning() : store.stopSpanning() })) {
+            Text("Separate").tag(false)
+            Text("Spanned").tag(true)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+        .controlSize(.small)
+        .disabled(!store.isSpanning && store.desktopVideos.isEmpty)
+        .help("Separate: a video per monitor. Spanned: one video across all monitors.")
     }
 
     private func caption(_ display: GalleryStore.Display) -> String {
@@ -203,33 +200,47 @@ struct LockFace {
     let badge: String?
 }
 
+/// The selected monitor and what it shows, in one line: the name, then the detail.
+@MainActor func status(_ title: String, _ detail: String) -> some View {
+    HStack(spacing: 6) {
+        Text(title).fontWeight(.semibold).lineLimit(1)
+        Text(verbatim: detail)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+    }
+}
+
 /// Under the monitors in the Lock Screen view: what the selected monitor's lock screen shows,
-/// and trying the selected video on it.
-private struct LockCaption: View {
+/// then trying the selected video on it.
+private struct LockStatus: View {
     let store: GalleryStore
 
     var body: some View {
         if let display = store.target {
-            Text("\(display.name) lock screen").fontWeight(.semibold).lineLimit(1)
             if let item = store.lockPreview {
-                Text("Preview: \(item.name)").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                Button("Set on Lock Screen") {
-                    store.showOnLockScreen(item, displays: [display.id])
-                }
-                .disabled(!store.canChooseLockScreen(item) || store.progress != nil)
-                .help("Converts it if needed, then sets it on every Space of \(display.name)")
-                Button("Stop Preview") { store.lockPreviewID = nil }.buttonStyle(.link)
+                status(display.name, "Preview of \(item.name)")
+                Spacer(minLength: 8)
+                Button("Stop Preview") { store.lockPreviewID = nil }
+                    .buttonStyle(.link)
+                Button("Set on Lock Screen") { store.showOnLockScreen(item, displays: [display.id]) }
+                    .controlSize(.small)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!store.canChooseLockScreen(item) || store.progress != nil)
+                    .help("Converts it if needed, then sets it on every Space of \(display.name)")
             } else {
-                Text(store.lockSummary.first { $0.id == display.id }?.video ?? "Unknown")
-                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                status(display.name, store.lockSummary.first { $0.id == display.id }?.video ?? "Unknown")
+                Spacer(minLength: 8)
                 if let item = store.selected, store.canPreviewOnLockScreen(item, on: display) {
                     Button("Preview \(item.name)", systemImage: "eye") { store.lockPreviewID = item.id }
-                        .buttonStyle(.link)
+                        .controlSize(.small)
                         .lineLimit(1)
                         .help("See it on this lock screen without setting it")
                 } else {
-                    Text("Select a video below to preview it here.")
-                        .font(.caption).foregroundStyle(.tertiary).lineLimit(1)
+                    Text("Select a video to preview it here")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
                 }
             }
         }
