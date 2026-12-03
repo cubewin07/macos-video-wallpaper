@@ -518,18 +518,30 @@ final class GalleryStore {
         save { change(&$0.evening) }
     }
 
-    /// Shows the bedtime look now, while the schedule is open.
-    var previewsBedtime = false { didSet { model.previewsBedtime = previewsBedtime } }
+    /// True while the bedtime look is shown on the desktop as a preview.
+    private(set) var previewsBedtime = false { didSet { model.previewsBedtime = previewsBedtime } }
+    @ObservationIgnored private var previewEnd: Task<Void, Never>?
+
+    /// Shows the bedtime look on the desktop for a few seconds, then the look for now again.
+    func previewBedtimeLook() {
+        previewsBedtime = true
+        previewEnd?.cancel()
+        previewEnd = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            self?.previewsBedtime = false
+        }
+    }
 
     /// One line on what evening lighting does now and next.
     var eveningStatus: String {
         let text = EveningLighting.clockText
         switch clock.phase {
-        case .day: return "Warmer from \(text(evening.evening))"
-        case .evening: return "Warm now · dimmer from \(text(evening.bedtime - EveningLighting.dimLead))"
-        case .beforeBed: return "Dimming for bedtime at \(text(evening.bedtime))"
-        case .windDown: return "Wind-down until \(text(evening.wake))"
-        case .morning: return "Back to normal by \(text(evening.wake + EveningLighting.fadeOut))"
+        case .day: return "Normal look now · warmer from \(text(evening.evening))"
+        case .evening: return "Warm now · starts dimming at \(text(evening.bedtime - EveningLighting.dimLead))"
+        case .beforeBed: return "Getting darker · darkest at \(text(evening.bedtime))"
+        case .windDown: return "Bedtime look until \(text(evening.wake))"
+        case .morning: return "Fading back · normal by \(text(evening.wake + EveningLighting.fadeOut))"
         }
     }
 

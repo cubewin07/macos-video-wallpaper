@@ -1,60 +1,103 @@
 import SwiftUI
 import WallpaperCore
 
-/// The times and strengths of evening lighting (#11), with a live preview of the bedtime look.
-struct EveningSchedule: View {
-    @Bindable var store: GalleryStore
+/// Evening lighting (#11): one switch, what happens at each time tonight, and how strong it is.
+/// Shown in the menu bar popover and the gallery's settings.
+struct EveningControls: View {
+    let store: GalleryStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Evening Lighting").font(.headline)
-            VStack(alignment: .leading, spacing: 8) {
-                time("Warmer from", \.evening, help: "Warmth fades in over 90 minutes")
-                time("Bedtime", \.bedtime, help: "Dimming fades in over the hour before")
-                time("Wake up", \.wake, help: "Back to normal 30 minutes later")
-                row("Warmth") { Slider(value: binding(\.warmth), in: 0...1) }
-                row("Dimming") { Slider(value: binding(\.dimming), in: 0...0.6) }
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: Binding(get: { store.evening.isOn }, set: { on in store.setEvening { $0.isOn = on } })) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Evening lighting")
+                    Text(store.evening.isOn ? store.eveningStatus : "Warms and dims desktop videos toward bedtime")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Toggle("Preview the bedtime look", isOn: $store.previewsBedtime)
-                .toggleStyle(.checkbox)
-            Text("From bedtime until you wake, scenes with a night version play it.")
-                .font(.caption)
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
+            if store.evening.isOn {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(store.evening.steps, id: \.title) { StepRow(store: store, step: $0) }
+                }
+                .padding(.leading, 2)
+                strength
+            }
+        }
+    }
+
+    private var strength: some View {
+        HStack(spacing: 8) {
+            Picker("Strength", selection: Binding(
+                get: { store.evening.strength },
+                set: { choice in
+                    store.setEvening { $0.strength = choice }
+                    store.previewBedtimeLook()
+                })) {
+                ForEach(EveningLighting.Strength.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+                if store.evening.strength == nil { Text("Custom").tag(EveningLighting.Strength?.none) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .help("How warm and how dark it gets at bedtime. Choosing one shows it for a few seconds.")
+            Button(store.previewsBedtime ? "Showing…" : "Preview") { store.previewBedtimeLook() }
+                .controlSize(.small)
+                .disabled(store.previewsBedtime)
+                .help("Shows the bedtime look on your desktop for a few seconds")
+        }
+    }
+}
+
+/// One time of the evening: when, and what happens then. Times a person sets open a menu.
+private struct StepRow: View {
+    let store: GalleryStore
+    let step: EveningLighting.Step
+
+    private var isNow: Bool { store.clock.phase == step.phase }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            time.frame(width: 62, alignment: .leading)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 4) {
+                    Text(step.title).fontWeight(.medium)
+                    if isNow {
+                        Text("Now")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 5)
+                            .background(Color.accentColor.opacity(0.2), in: Capsule())
+                    }
+                }
+                Text(step.detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder private var time: some View {
+        let text = EveningLighting.clockText(step.minute)
+        if let setting = step.setting {
+            Menu(text) {
+                ForEach(store.evening.choices(for: setting), id: \.self) { minute in
+                    Button(EveningLighting.clockText(minute)) { store.setEvening { $0[setting] = minute } }
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .monospacedDigit()
+            .help("Change the \(step.title.lowercased()) time")
+        } else {
+            Text(text)
+                .monospacedDigit()
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(16)
-        .frame(width: 280)
-        .onDisappear { store.previewsBedtime = false }
-    }
-
-    private func binding(_ key: WritableKeyPath<EveningLighting, Double>) -> Binding<Double> {
-        Binding(get: { store.evening[keyPath: key] }, set: { value in store.setEvening { $0[keyPath: key] = value } })
-    }
-
-    private func time(_ title: String, _ key: WritableKeyPath<EveningLighting, Int>, help: String) -> some View {
-        let date = Binding<Date>(
-            get: {
-                let minutes = store.evening[keyPath: key]
-                return Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: .now) ?? .now
-            },
-            set: { date in
-                let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-                store.setEvening { $0[keyPath: key] = (parts.hour ?? 0) * 60 + (parts.minute ?? 0) }
-            })
-        return row(title) {
-            DatePicker(title, selection: date, displayedComponents: .hourAndMinute)
-                .labelsHidden()
-                .datePickerStyle(.field)
-                .help(help)
-            Spacer(minLength: 0)
-        }
-    }
-
-    /// A fixed-width label, then the control in the rest of the row.
-    private func row(_ title: String, @ViewBuilder control: () -> some View) -> some View {
-        HStack(spacing: 10) {
-            Text(title).frame(width: 84, alignment: .leading)
-            control()
+                .padding(.leading, 1)
+                .help("An hour before bedtime")
         }
     }
 }
