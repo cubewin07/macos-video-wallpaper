@@ -24,6 +24,8 @@ final class AppModel {
         }
     }
     var whenIdle: [@MainActor () -> Void] = []
+    /// Set once the user chose to quit during a change, so its cancellation is not shown as an error.
+    var isQuitting = false
 
     init() {
         file = AppSettings.file(in: library.support)

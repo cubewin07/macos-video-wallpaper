@@ -68,7 +68,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public mutating func forget(_ path: String) {
         library.removeAll { $0 == path }
         videos = videos.filter { $0.value != path }
-        if panorama == path { panorama = nil }
+        if panorama == path {
+            panorama = nil
+            // Otherwise the next panorama would start on this one's monitors only.
+            panoramaDisplays = nil
+        }
         lockScreen[path] = nil
     }
 
