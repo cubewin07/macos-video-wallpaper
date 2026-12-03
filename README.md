@@ -35,9 +35,9 @@ The app lives in the menu bar. Click its icon for quick controls: change or paus
 
 - **My Videos:** add MP4 or MOV files. The app remembers where they are; it does not copy or delete them.
 - **Desktop:** select a monitor and a video, then "Set on …" (or double-click the video). It plays while the app runs.
-- **Lock screen:** "Add to Lock Screen" converts a copy, then select it under "My Videos" in System Settings > Wallpaper. macOS plays it, with or without the app.
+- **Lock screen:** open a video's "Lock Screen" menu and tick a monitor (or "All Monitors"). The first time, a copy is converted for macOS (needs `ffmpeg`); the app then sets it on every Space of that monitor. macOS plays it, with or without the app. A lock badge on the card shows which monitors use it. "Show on all Spaces" in System Settings must be off.
 - **Spanned:** the Separate / Spanned switch (gallery and menu bar popover) spreads one video across monitors as they are arranged in System Settings, cropped to fill them; it is one player, so the monitors stay in step. It starts on the monitors the video fits best. Each monitor's Span button adds it to the panorama or takes it out, so with two monitors one can show the wide video and the other its own. A line under the monitors says how many monitors wide the video is and how much is cut off, and offers a better set of monitors. Setting a video on a spanned monitor takes only that monitor out; Separate brings back each monitor's earlier video.
-- **New Scene (studio):** pick a clip, set Start and End, click the preview to choose what stays in view when a monitor crops it, and keep "Seamless loop" on so the end blends into the start. The scene is made no taller than your tallest monitor, as silent HEVC, and can also get a lock screen version that goes straight onto the lock screen. Scenes made here are kept in the data folder under `scenes/`; removing one from My Videos moves it to the Trash. Needs `ffmpeg` (`brew install ffmpeg`).
+- **New Scene (studio):** pick a clip, set Start and End, click the preview to choose what stays in view when a monitor crops it, and keep "Seamless loop" on so the end blends into the start. The scene is made no taller than your tallest monitor, as silent HEVC, and can also get a lock screen version, so showing it on a lock screen later needs no conversion. Scenes made here are kept in the data folder under `scenes/`; removing one from My Videos moves it to the Trash. Needs `ffmpeg` (`brew install ffmpeg`).
 - **Scenes:** "Add Videos…" also takes `.wallpaperscene` folders: a video with a loop range and a focus point to keep in view when the monitor crops it, made with `vwall scene new`. See [docs/scene-format.md](./docs/scene-format.md).
 - **Where each video shows:** the line under each video's name says "On Right", "Spanned: Left + Right", "Lock screen" or "Not in use"; hover it for the full monitor names.
 - **Saving power:** desktop videos pause on battery power, while macOS reports the Mac is hot, and on a monitor hidden behind a full-screen app, keeping the last frame on screen. Each can be turned off in the menu bar popover or the gallery's gear. Finding hidden monitors reads window positions only, so no Screen Recording permission is needed.
@@ -47,7 +47,8 @@ The app lives in the menu bar. Click its icon for quick controls: change or paus
 Where files go:
 
 - Desktop videos play from where they are; the app only remembers the path in `~/Library/Application Support/macos-video-wallpaper/settings.json`.
-- A lock screen video is a converted copy in `~/Library/Application Support/com.apple.wallpaper/aerials/videos/`, plus a backup copy (used to restore it) in `~/Library/Application Support/macos-video-wallpaper/library/`. Removing it from the lock screen deletes both; your original file is never changed.
+- A lock screen video is a converted copy in `~/Library/Application Support/com.apple.wallpaper/aerials/videos/`, plus a backup copy (used to restore it; on APFS it takes no extra space) in `~/Library/Application Support/macos-video-wallpaper/library/`. Only videos a lock screen uses keep a copy: when no monitor, Space or disconnected monitor uses one any more, the app deletes both, and converts again if you pick it later. Copies with no file in My Videos (added with `vwall`) are kept. Your original file is never changed.
+- Before each lock screen change the app saves `Index.plist` and `entries.json` under `~/Library/Application Support/macos-video-wallpaper/backups/`.
 
 Lock screen videos can also be managed from the command line:
 
@@ -57,6 +58,7 @@ swift build
 .build/debug/vwall list
 .build/debug/vwall remove <name or id>
 .build/debug/vwall restore   # also done each time the app starts
+.build/debug/vwall lock <name or id> all | <display UUID>...   # set it as those monitors' lock screen
 .build/debug/vwall scene new <video> [--loop 2-30] [--focus 0.3,0.5] [--copy]
 .build/debug/vwall scene make <video> [--trim 4-24] [--crossfade 1] [--height 1440] [--focus 0.3,0.5] [--lock]
 .build/debug/vwall scene check <folder.wallpaperscene>
