@@ -34,14 +34,14 @@ public enum Encode {
         process.arguments = [tool] + arguments
         process.environment = environment
         process.standardInput = FileHandle.nullDevice
-        if let output {
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            pipe.fileHandleForReading.readabilityHandler = { handle in
-                let data = handle.availableData
-                guard !data.isEmpty else { return handle.readabilityHandler = nil }
-                String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).forEach { output(String($0)) }
-            }
+        let pipe = output.map { _ in Pipe() }
+        process.standardOutput = pipe
+        /// Reads the output here, to its end, before waiting: every line has arrived when `run`
+        /// returns (a handler on another queue could still be holding the last one), and a line
+        /// split across two reads is joined first.
+        func finish() {
+            if let pipe, let output { readLines(pipe.fileHandleForReading, into: output) }
+            process.waitUntilExit()
         }
         if tool == "ffmpeg" {
             try conversions.lock.withLock {
@@ -50,13 +50,13 @@ public enum Encode {
                 conversions.running.insert(process)
             }
             defer { _ = conversions.lock.withLock { conversions.running.remove(process) } }
-            process.waitUntilExit()
+            finish()
             if conversions.lock.withLock({ conversions.isCancelled }) {
                 throw ToolError("the conversion was cancelled")
             }
         } else {
             try process.run()
-            process.waitUntilExit()
+            finish()
         }
         if process.terminationStatus == 127 {
             throw ToolError("\(tool) was not found; install it with: brew install ffmpeg")
@@ -64,6 +64,23 @@ public enum Encode {
         guard process.terminationStatus == 0 else {
             throw ToolError("\(tool) failed with status \(process.terminationStatus)")
         }
+    }
+
+    /// Passes on each complete line until the writer closes its end (the tool exits).
+    private static func readLines(_ handle: FileHandle, into output: (String) -> Void) {
+        var pending = Data()
+        func emit(_ line: Data) {
+            let text = String(decoding: line, as: UTF8.self).trimmingCharacters(in: .newlines)
+            if !text.isEmpty { output(text) }
+        }
+        while case let chunk = handle.availableData, !chunk.isEmpty {
+            pending += chunk
+            while let end = pending.firstIndex(of: UInt8(ascii: "\n")) {
+                emit(pending[..<end])
+                pending = Data(pending[pending.index(after: end)...])
+            }
+        }
+        emit(pending)
     }
 
     /// The length in seconds, from ffprobe, or nil if it cannot tell.

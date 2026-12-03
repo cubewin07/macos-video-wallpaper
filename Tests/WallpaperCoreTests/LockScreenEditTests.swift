@@ -126,6 +126,20 @@ struct EncodeProgressTests {
         #expect(Encode.fraction(fromProgressLine: "frame=12", duration: 20) == nil)
         #expect(Encode.fraction(fromProgressLine: "out_time_us=N/A", duration: 20) == nil)
     }
+
+    /// `Encode.duration` reads ffprobe's one line right after `run` returns, so every line must
+    /// be in by then, and a line written in two parts must arrive whole.
+    @Test(.timeLimit(.minutes(1))) func everyLineHasArrivedWhenRunReturns() throws {
+        final class Lines: @unchecked Sendable {
+            let lock = NSLock()
+            var all: [String] = []
+        }
+        let lines = Lines()
+        try Encode.run("sh", ["-c", "printf 'one\\ntw'; sleep 0.3; printf 'o\\nthree'"]) { line in
+            lines.lock.withLock { lines.all.append(line) }
+        }
+        #expect(lines.lock.withLock { lines.all } == ["one", "two", "three"])
+    }
 }
 
 struct TimeLeftTests {
