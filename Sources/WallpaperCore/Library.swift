@@ -115,9 +115,20 @@ public struct Library: Sendable {
         return restored
     }
 
+    /// Where a conversion is, for showing progress.
+    public enum Stage: Equatable, Sendable {
+        /// Re-encoding; the share done when known.
+        case converting(Double?)
+        /// Repeating it to an hour.
+        case looping
+        /// Making the thumbnail and adding it to the catalog.
+        case adding
+    }
+
     /// Converts, pads and registers a video. Returns it with the folder holding the catalog backup.
     @discardableResult
-    public func add(_ input: URL, name: String? = nil) throws -> (video: Video, backup: URL) {
+    public func add(_ input: URL, name: String? = nil,
+                    progress: @escaping @Sendable (Stage) -> Void = { _ in }) throws -> (video: Video, backup: URL) {
         let files = FileManager.default
         guard files.fileExists(atPath: input.path) else { throw ToolError("no such file: \(input.path)") }
         let name = name ?? input.deletingPathExtension().lastPathComponent
@@ -131,8 +142,11 @@ public struct Library: Sendable {
         let clip = work.appending(path: "clip.mov")
         let padded = work.appending(path: "padded.mov")
         let image = work.appending(path: "thumb.png")
-        try Encode.clip(input, to: clip)
+        progress(.converting(nil))
+        try Encode.clip(input, to: clip) { progress(.converting($0)) }
+        progress(.looping)
         try Pad.pad(clip, to: padded)
+        progress(.adding)
         try Encode.thumbnail(clip, to: image)
 
         return try registerChecked(name, file: padded, thumbnail: image)
@@ -141,7 +155,8 @@ public struct Library: Sendable {
     /// Registers a video already in the lock screen format (silent HEVC, padded), such as a
     /// scene's `lock.mov`, without converting it again.
     @discardableResult
-    public func addPrepared(_ file: URL, name: String) throws -> (video: Video, backup: URL) {
+    public func addPrepared(_ file: URL, name: String,
+                            progress: @Sendable (Stage) -> Void = { _ in }) throws -> (video: Video, backup: URL) {
         let files = FileManager.default
         guard files.fileExists(atPath: file.path) else { throw ToolError("no such file: \(file.path)") }
         guard try !videos().contains(where: { $0.name == name }) else {
@@ -151,6 +166,7 @@ public struct Library: Sendable {
         try files.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: work) }
         let image = work.appending(path: "thumb.png")
+        progress(.adding)
         try Encode.thumbnail(file, to: image)
         return try registerChecked(name, file: file, thumbnail: image)
     }

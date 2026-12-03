@@ -118,3 +118,12 @@ struct LockScreenEditTests {
         #expect(try library.removeUnused(["a"]).isEmpty)
     }
 }
+
+struct EncodeProgressTests {
+    @Test func readsFfmpegProgressLines() {
+        #expect(Encode.fraction(fromProgressLine: "out_time_us=5000000", duration: 20) == 0.25)
+        #expect(Encode.fraction(fromProgressLine: "out_time_ms=40000000", duration: 20) == 1)
+        #expect(Encode.fraction(fromProgressLine: "frame=12", duration: 20) == nil)
+        #expect(Encode.fraction(fromProgressLine: "out_time_us=N/A", duration: 20) == nil)
+    }
+}
