@@ -1,0 +1,61 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import WallpaperCore
+
+struct WindowSnapshotTests {
+    let main = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+    let side = CGRect(x: 2560, y: -152, width: 1920, height: 1080)
+
+    func window(_ id: Int, pid: pid_t = 100, layer: Int = 0, _ rect: CGRect, alpha: Double = 1) -> WindowInfo {
+        WindowInfo(id: CGWindowID(id), ownerPID: pid, ownerName: "App", layer: layer, bounds: rect, alpha: alpha)
+    }
+
+    @Test func fullScreenWindowCoversOnlyItsDisplay() {
+        let snapshot = WindowSnapshot(windows: [window(1, main)])
+        #expect(snapshot.isCovered(main))
+        #expect(!snapshot.isCovered(side))
+    }
+
+    @Test func windowsTogetherCanCoverADisplay() {
+        let left = window(1, CGRect(x: 0, y: 0, width: 1300, height: 1440))
+        let right = window(2, CGRect(x: 1280, y: 0, width: 1280, height: 1440))
+        #expect(WindowSnapshot(windows: [left, right]).isCovered(main))
+
+        let gap = window(2, CGRect(x: 1310, y: 0, width: 1250, height: 1440))
+        #expect(!WindowSnapshot(windows: [left, gap]).isCovered(main))
+    }
+
+    @Test func zoomedWindowBelowTheMenuBarDoesNotCover() {
+        let zoomed = window(1, CGRect(x: 0, y: 25, width: 2560, height: 1415))
+        #expect(!WindowSnapshot(windows: [zoomed]).isCovered(main))
+    }
+
+    @Test func transparentOtherLayerAndIgnoredWindowsDoNotCover() {
+        #expect(!WindowSnapshot(windows: [window(1, main, alpha: 0.5)]).isCovered(main))
+        #expect(!WindowSnapshot(windows: [window(1, layer: 25, main)]).isCovered(main))
+        #expect(!WindowSnapshot(windows: [window(1, pid: 7, main)]).isCovered(main, ignoring: 7))
+    }
+
+    @Test func hitTestAndFrontWindow() {
+        let back = window(1, pid: 200, CGRect(x: 0, y: 0, width: 800, height: 600))
+        let front = window(2, pid: 100, CGRect(x: 100, y: 100, width: 400, height: 300))
+        let menu = window(3, layer: 24, CGRect(x: 0, y: 0, width: 2560, height: 25))
+        let snapshot = WindowSnapshot(windows: [menu, front, back])
+        #expect(!snapshot.isBareDesktop(CGPoint(x: 50, y: 50)))
+        #expect(snapshot.isBareDesktop(CGPoint(x: 1000, y: 10)))
+        #expect(snapshot.frontWindow(of: 100) == front)
+        #expect(snapshot.windows(on: side).isEmpty)
+    }
+
+    @Test func readsTheWindowListFormat() {
+        let entry: [String: Any] = [
+            kCGWindowNumber as String: 42, kCGWindowOwnerPID as String: 9, kCGWindowOwnerName as String: "Finder",
+            kCGWindowLayer as String: 0, kCGWindowAlpha as String: 1.0,
+            kCGWindowBounds as String: CGRect(x: 1, y: 2, width: 3, height: 4).dictionaryRepresentation,
+        ]
+        let snapshot = WindowSnapshot(windowList: [entry, ["junk": true]])
+        #expect(snapshot.windows == [WindowInfo(id: 42, ownerPID: 9, ownerName: "Finder", layer: 0,
+                                                bounds: CGRect(x: 1, y: 2, width: 3, height: 4), alpha: 1)])
+    }
+}
