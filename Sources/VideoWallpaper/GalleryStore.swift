@@ -531,7 +531,7 @@ final class GalleryStore {
     var eveningStatus: String {
         let text = EveningLighting.clockText
         switch clock.phase {
-        case .day: return "Normal look now · warmer from \(text(evening.evening))"
+        case .day: return "Normal look now · warmer from \(text(evening.start))"
         case .evening: return "Warm now · starts dimming at \(text(evening.bedtime - EveningLighting.dimLead))"
         case .beforeBed: return "Getting darker · darkest at \(text(evening.bedtime))"
         case .windDown: return "Bedtime look until \(text(evening.wake))"
