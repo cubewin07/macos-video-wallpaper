@@ -36,6 +36,7 @@ The app lives in the menu bar. Click its icon for quick controls: change or paus
 - **My Videos:** add MP4 or MOV files. The app remembers where they are; it does not copy or delete them.
 - **Desktop:** select a monitor and a video, then "Set on …" (or double-click the video). It plays while the app runs.
 - **Lock screen:** "Add to Lock Screen" converts a copy, then select it under "My Videos" in System Settings > Wallpaper. macOS plays it, with or without the app.
+- **Spanned:** the Separate / Spanned switch (gallery and menu bar popover) spreads one video across all monitors as they are arranged in System Settings, cropped to fill them; it is one player, so the monitors stay in step. Choosing a video for one monitor switches back to Separate, with each monitor's earlier video.
 - **Saving power:** desktop videos pause on battery power, while macOS reports the Mac is hot, and on a monitor hidden behind a full-screen app, keeping the last frame on screen. Each can be turned off in the menu bar popover or the gallery's gear. Finding hidden monitors reads window positions only, so no Screen Recording permission is needed.
 - **Settings (gear):** start at login. Move the app to its permanent folder (such as `/Applications`) before turning this on.
 

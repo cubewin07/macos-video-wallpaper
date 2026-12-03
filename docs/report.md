@@ -369,3 +369,10 @@ Level decision: `.statusBar` (25), not `.screenSaver` (1000). It sits above app 
 
 - **Observed (test border, two monitors):** both overlays were on screen at layer 25, in front of the menu bar and of a browser window covering the whole main display.
 - **Not tested:** a macOS full-screen Space (the browser window was on the regular desktop), clicks passing through, Mission Control, and energy use while animating. No feature draws on it yet.
+
+### Panorama across monitors (issue #7, 2026-12-03)
+
+One `AVQueuePlayer` + `AVPlayerLooper` drives an `AVPlayerLayer` in each monitor's desktop window, so the slices share one clock and the video is decoded once. Each layer is the size of the union of all monitor frames (points, AppKit coordinates), offset by its monitor's origin, with `resizeAspectFill`; the window clips it to its monitor. The arrangement has no physical gaps, so none are added, and monitors of different density get the same slice per point. While set, the panorama replaces the per-monitor videos, which are kept for switching back. It pauses only when every monitor is hidden.
+
+- **Observed (wide test video, two monitors, 4480 x 1440 point union):** one window per monitor at the desktop level; the gallery preview, drawn with the same math, showed a diagonal line continuing from one monitor to the next.
+- **Not tested by eye:** the seam on the real desktops, monitors with different scale factors, a vertical arrangement, and per-scene crop hints (they need the scene format, #4).
