@@ -400,3 +400,15 @@ How the pipeline works is in [`docs/scene-format.md`](./scene-format.md#studio-i
 ### Render pipeline (issue #3, 2026-12-03)
 
 Decided and measured in [`docs/render-pipeline.md`](./render-pipeline.md). In short: `AVPlayerLayer` added about 8 points of CPU across our process, the decoder and WindowServer for 4K60 HEVC and almost no GPU. A Metal shader on the decoder's 4:2:0 frames added about 14 with effects; Core Image added 23–27. Core Animation filters moved the work to a quarter of the GPU. So effects use Metal and only while on. `AVPlayerLooper` makes its item copies only after the file loads (`loopingPlayerItems` was empty right after `init`), so video outputs are attached to each copy when it first plays.
+
+### Lock screen status in the app (2026-12-04, read only)
+
+`LockScreenChoices` reads each connected monitor's desktop choice on every saved Space from `Index.plist` and never writes it. Monitors are numbered left to right. A gallery card carries a lock badge with the numbers of the monitors using it (filled: every Space; outlined: some). The menu bar popover lists each monitor's choice. The app refreshes when its window becomes active.
+
+- **Observed:** on two monitors and three saved Spaces it read the same aerial as `Index.plist` for each; unit tests cover differing Spaces and fallbacks.
+- **Observed bug, fixed:** with separate Spaces per monitor, each Space belongs to one monitor. Applying every saved Space to every monitor put a badge on the wrong monitor. The Space-to-monitor list now comes from `com.apple.spaces` (`SpacesDisplayConfiguration`, read only).
+- **Inferred:** a listed Space with no saved entry for its monitor shows that monitor's general choice.
+- **Not tested:** "Displays have separate Spaces" turned off.
+- **Observed by the user:** the card badges showed in the gallery (that is how the bug above was found).
+- **Not tested:** the badges by eye after that fix, the menu bar lines, and an `AllSpacesAndDisplays` desktop entry ("Show on all Spaces").
+- **Where it was observed:** on `feature/evening-lighting` plus these changes. As applied to `feature/basic-app`, only the build and unit tests were run.
