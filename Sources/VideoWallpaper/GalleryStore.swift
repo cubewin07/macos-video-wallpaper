@@ -369,6 +369,50 @@ final class GalleryStore {
         return places.isEmpty ? nil : places.joined(separator: ", ")
     }
 
+    /// What a monitor's lock screen looks like, for the gallery's Lock Screen view.
+    struct LockLook {
+        /// A still of what the lock screen plays; nil when there is none to show (not from this app).
+        let picture: URL?
+        let name: String
+        /// Some of this monitor's Spaces show another video.
+        let differsBySpace: Bool
+    }
+
+    /// What the monitor's lock screen shows now; nil when macOS's store cannot be read.
+    func lockLook(_ display: Display) -> LockLook? {
+        guard let assets = lockChoices?.assets(on: display.id), !assets.isEmpty else { return nil }
+        let ours = Set(lockVideos.compactMap(\.lockID))
+        // Ours first, as only ours have a picture here.
+        let first = assets.sorted { (ours.contains($0) ? 0 : 1, $0) < (ours.contains($1) ? 0 : 1, $1) }[0]
+        return LockLook(picture: lockPicture(first), name: aerialNames[first] ?? "Another wallpaper",
+                        differsBySpace: Set(assets).count > 1)
+    }
+
+    /// The converted copy's still: exactly what the lock screen plays.
+    private func lockPicture(_ id: String) -> URL? {
+        let thumbnail = model.library.catalog.thumbnail(id)
+        return FileManager.default.fileExists(atPath: thumbnail.path) ? thumbnail : nil
+    }
+
+    /// The gallery item being tried on the selected monitor's lock screen, without setting it.
+    var lockPreviewID: String?
+    var lockPreview: GalleryItem? { items.first { $0.id == lockPreviewID } }
+
+    /// A still of how the item would look on a lock screen: its converted copy, else the video
+    /// itself (the lock screen crops it to 16:9 first, so this is close, not exact).
+    func lockPreviewPicture(_ item: GalleryItem) -> URL? {
+        if let id = item.lockID, let picture = lockPicture(id) { return picture }
+        guard let path = item.path, !isMissing(item) else { return nil }
+        return URL(fileURLWithPath: path)
+    }
+
+    /// Whether the item could be previewed on the monitor: it is not already its lock screen.
+    func canPreviewOnLockScreen(_ item: GalleryItem, on display: Display) -> Bool {
+        guard !isMissing(item), lockPreviewPicture(item) != nil else { return false }
+        guard let id = item.lockID, let assets = lockChoices?.assets(on: display.id) else { return true }
+        return !(Set(assets).count == 1 && assets.contains(id))
+    }
+
     /// One line per monitor: what its lock screen shows now.
     var lockSummary: [(id: String, monitor: String, video: String)] {
         guard let lockChoices else { return [] }
@@ -461,6 +505,7 @@ final class GalleryStore {
         let monitors = displays.filter { ids.contains($0.id) }.map { "monitor \($0.number)" }
         let places = ListFormatter.localizedString(byJoining: monitors)
         selectedID = item.id
+        lockPreviewID = nil
         stepsItemID = item.id
         finishedItemID = nil
         let report = stepReporter
