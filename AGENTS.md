@@ -72,6 +72,6 @@ Do not claim a test or live lock-screen check passed unless you ran it and obser
 ## 5. Next Testing Priorities
 
 1. Restart and monitor reconnect: do registered videos and selections persist?
-2. Desktop player with different videos running: does the lock screen show only the Settings choice?
+2. Desktop player with a different video per monitor (once built): does the lock screen still show only the Settings choice? Confirmed with one video.
 3. Real footage, including HDR and vertical video, through `vwall add`.
 4. Space switches and full screen with the desktop player; display sleep.

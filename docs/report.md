@@ -327,7 +327,8 @@ Two independent paths, so two monitors can show four different videos:
 | Desktop | Plays the user's file in its own window above the wallpaper | The app, only while running |
 
 - The app does not write `Index.plist`. This replaces the `Index.plist` step in section 4.
-- **Expected, not yet confirmed:** while the desktop player runs with different videos, the lock screen shows only the Settings choice.
+- **Observed (user):** with the desktop player running a test pattern (one video), the desktop showed the pattern and the lock screen showed only the wallpaper video.
+- **Not tested:** the same with a different desktop video on each monitor.
 - Settings previews the lock screen video, not what the desktop player shows.
 - Conversion uses `ffmpeg` (`Sources/vwall/Encode.swift`), the encoder the working format was verified with. This is a temporary exception to the public-API-only rule.
 
