@@ -518,20 +518,9 @@ final class GalleryStore {
         save { change(&$0.evening) }
     }
 
-    /// True while the bedtime look is shown on the desktop as a preview.
-    private(set) var previewsBedtime = false { didSet { model.previewsBedtime = previewsBedtime } }
-    @ObservationIgnored private var previewEnd: Task<Void, Never>?
-
-    /// Shows the bedtime look on the desktop for a few seconds, then the look for now again.
-    func previewBedtimeLook() {
-        previewsBedtime = true
-        previewEnd?.cancel()
-        previewEnd = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(5))
-            guard !Task.isCancelled else { return }
-            self?.previewsBedtime = false
-        }
-    }
+    /// While true, the desktop shows the bedtime look instead of the look for now, until the
+    /// user stops it or closes the panel.
+    var previewsBedtime = false { didSet { model.previewsBedtime = previewsBedtime } }
 
     /// One line on what evening lighting does now and next.
     var eveningStatus: String {

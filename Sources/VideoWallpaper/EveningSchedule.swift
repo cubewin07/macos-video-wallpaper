@@ -30,24 +30,54 @@ struct EveningControls: View {
         }
     }
 
+    @State private var picksCustom = false
+
+    /// Gentle, Medium, Strong or Custom; Custom shows the two values. Then the preview switch.
     private var strength: some View {
-        HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Picker("Strength", selection: Binding(
-                get: { store.evening.strength },
+                get: { picksCustom ? nil : store.evening.strength },
                 set: { choice in
-                    store.setEvening { $0.strength = choice }
-                    store.previewBedtimeLook()
+                    picksCustom = choice == nil
+                    if let choice { store.setEvening { $0.strength = choice } }
                 })) {
                 ForEach(EveningLighting.Strength.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
-                if store.evening.strength == nil { Text("Custom").tag(EveningLighting.Strength?.none) }
+                Text("Custom").tag(EveningLighting.Strength?.none)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .help("How warm and how dark it gets at bedtime. Choosing one shows it for a few seconds.")
-            Button(store.previewsBedtime ? "Showing…" : "Preview") { store.previewBedtimeLook() }
-                .controlSize(.small)
-                .disabled(store.previewsBedtime)
-                .help("Shows the bedtime look on your desktop for a few seconds")
+            .help("How warm and how dark it gets at bedtime")
+
+            if picksCustom || store.evening.strength == nil {
+                slider("Warmth", \.warmth, in: 0...1)
+                slider("Darkness", \.dimming, in: 0...0.6)
+            }
+
+            Toggle(isOn: Binding(get: { store.previewsBedtime }, set: { store.previewsBedtime = $0 })) {
+                Label(store.previewsBedtime ? "Showing the bedtime look" : "Preview the bedtime look",
+                      systemImage: store.previewsBedtime ? "eye.fill" : "eye")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .help("Shows on your desktop what bedtime will look like, until you turn it off")
+        }
+        .onDisappear { store.previewsBedtime = false }
+    }
+
+    private func slider(_ title: String, _ key: WritableKeyPath<EveningLighting, Double>,
+                        in range: ClosedRange<Double>) -> some View {
+        HStack(spacing: 8) {
+            Text(title).font(.caption).frame(width: 56, alignment: .leading)
+            Slider(value: Binding(get: { store.evening[keyPath: key] },
+                                  set: { value in store.setEvening { $0[keyPath: key] = (value * 100).rounded() / 100 } }),
+                   in: range)
+                .controlSize(.mini)
+            Text("\(Int((store.evening[keyPath: key] / range.upperBound * 100).rounded()))%")
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .frame(width: 34, alignment: .trailing)
         }
     }
 }
