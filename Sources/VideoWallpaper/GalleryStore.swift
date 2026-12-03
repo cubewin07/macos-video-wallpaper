@@ -411,7 +411,6 @@ final class GalleryStore {
         if let url = URL(string: link) { NSWorkspace.shared.open(url) }
     }
 
-    /// Converting takes a while, so catalog changes run off the main thread.
     /// Two files can share a name; the catalog needs them apart.
     nonisolated private static func unusedLockName(_ base: String, in library: Library) throws -> String {
         let taken = Set(try library.videos().map(\.name))
@@ -476,10 +475,13 @@ final class GalleryStore {
         }, failed: { done(false) })
     }
 
+    /// Converting takes a while, so catalog changes run off the main thread.
     private func change<T: Sendable>(_ description: String, subject: String,
                                      _ work: @escaping @Sendable () async throws -> T,
                                      then: @escaping @MainActor (T) -> Void,
                                      failed: @escaping @MainActor () -> Void = {}) {
+        // Callers check too, but a confirmation sheet can outlive that check.
+        guard progress == nil, !model.isChangingLockScreen else { return failed() }
         progress = description
         model.isChangingLockScreen = true
         Task {
@@ -495,6 +497,8 @@ final class GalleryStore {
             case .failure(let error):
                 refresh()
                 failed()
+                // Quitting cancelled it on purpose; do not bring the window up as the app quits.
+                guard !model.isQuitting else { return }
                 window?.makeKeyAndOrderFront(nil)
                 report("\(subject): \(error)")
             }
