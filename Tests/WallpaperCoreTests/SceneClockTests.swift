@@ -57,6 +57,9 @@ struct SceneClockTests {
         #expect(half.warmth > 0.3 && half.warmth < 0.7)
         #expect(at(7, 30).phase == .day)
         #expect(at(7, 30).effects.isNeutral)
+        // The last minutes of the fade are too faint to pay for the Metal path.
+        #expect(at(7, 29).phase == .morning && at(7, 29).effects.isNeutral)
+        #expect(at(19, 1).effects.isNeutral && !at(19, 10).effects.isNeutral)
     }
 
     @Test func eveningAfterMidnightAndLateWake() {

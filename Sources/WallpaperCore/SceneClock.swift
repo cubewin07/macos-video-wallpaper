@@ -111,8 +111,11 @@ public enum SceneClock {
 
         let strength = min(1, max(0, lighting.warmth))
         let darkness = min(0.6, max(0, lighting.dimming))
+        // Too faint to see: keep the plain look, which costs nothing (the Metal path does).
+        guard strength * warm >= visible || darkness * dim >= visible else {
+            return SceneClockState(phase: phase, effects: .none)
+        }
         let effects = VideoEffects(saturation: 1 - 0.2 * dim, brightness: 1 - darkness * dim, warmth: strength * warm)
-        // Tiny values round to the plain look, so the day is exactly neutral.
         return SceneClockState(phase: phase, effects: rounded(effects))
     }
 
@@ -126,6 +129,9 @@ public enum SceneClock {
     }
 
     private static func distance(from: Int, to: Int) -> Int { ((to - from) % 1440 + 1440) % 1440 }
+
+    /// Smaller warmth or dimming than this is drawn as no grade at all.
+    static let visible = 0.03
 
     /// 0 to 1 with soft ends, so ramps start and finish gently.
     private static func smooth(_ value: Double) -> Double {

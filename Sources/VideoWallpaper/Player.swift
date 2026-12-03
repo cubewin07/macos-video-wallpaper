@@ -167,6 +167,7 @@ final class Player {
                 layOut(output)
             } else {
                 outputs[id] = makeOutput(target.url, target.playback, on: target.screen, playing: shouldPlay(id))
+                log("playing \(target.playback.video.lastPathComponent) on \(target.screen.localizedName)")
                 loadSize(target.playback) { [weak self] size in
                     guard let self, var output = outputs[id], output.playback == target.playback else { return }
                     output.videoSize = size
