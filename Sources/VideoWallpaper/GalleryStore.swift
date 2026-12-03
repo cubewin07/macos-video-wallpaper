@@ -267,6 +267,8 @@ final class GalleryStore {
                 refresh()
             case .failure(let error):
                 refresh()
+                // Quitting cancelled it on purpose; do not bring the window up as the app quits.
+                guard !model.isQuitting else { return }
                 window?.makeKeyAndOrderFront(nil)
                 report("\(subject): \(error)")
             }
