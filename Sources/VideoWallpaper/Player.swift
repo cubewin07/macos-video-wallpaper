@@ -111,13 +111,6 @@ final class Player {
         }
     }
 
-    func status() {
-        for (id, output) in outputs {
-            let time = String(format: "%.1f", output.player.currentTime().seconds)
-            log("\(id.prefix(8)) \(output.url.lastPathComponent) at \(time) rate \(output.player.rate) loops \(output.looper.loopCount)")
-        }
-    }
-
     func log(_ message: String) {
         print("\(Date().ISO8601Format()) \(message)")
         fflush(stdout)

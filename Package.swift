@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.macOS("14.6")],
     targets: [
         .target(name: "WallpaperCore"),
-        .executableTarget(name: "DesktopPlayer", dependencies: ["WallpaperCore"]),
+        .executableTarget(name: "VideoWallpaper", dependencies: ["WallpaperCore"]),
         .executableTarget(name: "vwall", dependencies: ["WallpaperCore"]),
         .testTarget(name: "WallpaperCoreTests", dependencies: ["WallpaperCore"]),
     ]
