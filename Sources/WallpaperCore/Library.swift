@@ -133,14 +133,35 @@ public struct Library: Sendable {
         try Pad.pad(clip, to: padded)
         try Encode.thumbnail(clip, to: image)
 
-        return try locked {
+        return try registerChecked(name, file: padded, thumbnail: image)
+    }
+
+    /// Registers a video already in the lock screen format (silent HEVC, padded), such as a
+    /// scene's `lock.mov`, without converting it again.
+    @discardableResult
+    public func addPrepared(_ file: URL, name: String) throws -> (video: Video, backup: URL) {
+        let files = FileManager.default
+        guard files.fileExists(atPath: file.path) else { throw ToolError("no such file: \(file.path)") }
+        guard try !videos().contains(where: { $0.name == name }) else {
+            throw ToolError("\"\(name)\" already exists; pick another name or remove it first")
+        }
+        let work = files.temporaryDirectory.appending(path: "vwall-\(UUID().uuidString)")
+        try files.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: work) }
+        let image = work.appending(path: "thumb.png")
+        try Encode.thumbnail(file, to: image)
+        return try registerChecked(name, file: file, thumbnail: image)
+    }
+
+    private func registerChecked(_ name: String, file: URL, thumbnail: URL) throws -> (video: Video, backup: URL) {
+        try locked {
             // Converting takes minutes, so check again now that nothing else can change the catalog.
             guard try !videos().contains(where: { $0.name == name }) else {
                 throw ToolError("\"\(name)\" already exists; pick another name or remove it first")
             }
             let video = Video(id: UUID().uuidString, name: name)
             let backup = try catalog.backUp(into: backups)
-            try register(video, file: padded, thumbnail: image)
+            try register(video, file: file, thumbnail: thumbnail)
             reload()
             // If this fails the video still works, and the next restore() tries the copy again.
             try? keep(video)

@@ -56,10 +56,15 @@ public enum Encode {
         }
     }
 
-    public static func clip(_ input: URL, to output: URL) throws {
+    /// `focus` picks the part kept when the picture is not 16:9; the centre by default.
+    public static func clip(_ input: URL, to output: URL, focus: WallpaperScene.Focus? = nil) throws {
+        let crop = focus.map { focus in
+            let (x, y) = Studio.cropOffsets(focus)
+            return "crop=3840:2160:\(x):\(y)"
+        } ?? "crop=3840:2160"
         let filter = "setpts=PTS-STARTPTS,fps=60,"
             + "scale=3840:2160:force_original_aspect_ratio=increase:out_range=pc,"
-            + "crop=3840:2160,setsar=1,format=p010le"
+            + "\(crop),setsar=1,format=p010le"
         try run("ffmpeg", [
             "-loglevel", "error", "-stats", "-y", "-i", input.path,
             "-map", "0:v:0", "-an", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
