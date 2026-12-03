@@ -70,6 +70,7 @@ Tested only on macOS 27. Lock screen videos are cropped to 16:9, lose their audi
 ├── Sources/WallpaperCore/  # Lock screen catalog, conversion, saved settings, scene format
 ├── Sources/VideoWallpaper/ # Menu bar app and desktop player
 ├── Sources/vwall/          # Command line for lock screen videos and scenes
+├── Sources/RenderBench/    # Development tool comparing render pipelines (docs/render-pipeline.md)
 ├── Tests/                  # swift test (uses a throwaway catalog)
 ├── packaging/              # Info.plist for the app bundle
 ├── scripts/                # App build and test helpers

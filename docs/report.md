@@ -396,3 +396,7 @@ How the pipeline works is in [`docs/scene-format.md`](./scene-format.md#studio-i
 - **Lock copy:** the same run with `--lock` wrote a 3840 x 2160 60 fps HEVC `lock.mov` that `SceneMedia.check` accepted (padded to about an hour). The whole run took about 20 s on this Mac.
 - **In the app (test catalog):** "New Scene…" → Make Scene with the defaults made `scenes/long.wallpaperscene`, added and selected it. Through the store with a lock copy, the copy was registered in the catalog without converting again and the card read "Lock screen".
 - **Not checked:** the studio's preview by eye (video layers do not show in window snapshots), dragging the focus point and sliders by hand, the lock copy on the real lock screen, and clips with rotation or variable frame rate.
+
+### Render pipeline (issue #3, 2026-12-03)
+
+Decided and measured in [`docs/render-pipeline.md`](./render-pipeline.md). In short: `AVPlayerLayer` added about 8 points of CPU across our process, the decoder and WindowServer for 4K60 HEVC and almost no GPU. A Metal shader on the decoder's 4:2:0 frames added about 14 with effects; Core Image added 23–27. Core Animation filters moved the work to a quarter of the GPU. So effects use Metal and only while on. `AVPlayerLooper` makes its item copies only after the file loads (`loopingPlayerItems` was empty right after `init`), so video outputs are attached to each copy when it first plays.
