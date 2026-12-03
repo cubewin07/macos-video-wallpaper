@@ -416,6 +416,8 @@ final class GalleryStore {
     private func change<T: Sendable>(_ description: String, subject: String,
                                      _ work: @escaping @Sendable () throws -> T,
                                      then: @escaping @MainActor (T) -> Void) {
+        // Callers check too, but a confirmation sheet can outlive that check.
+        guard progress == nil, !model.isChangingLockScreen else { return }
         progress = description
         model.isChangingLockScreen = true
         Task {
@@ -428,6 +430,8 @@ final class GalleryStore {
                 refresh()
             case .failure(let error):
                 refresh()
+                // Quitting cancelled it on purpose; do not bring the window up as the app quits.
+                guard !model.isQuitting else { return }
                 window?.makeKeyAndOrderFront(nil)
                 report("\(subject): \(error)")
             }
