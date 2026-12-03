@@ -62,6 +62,11 @@ struct VWall {
             }
             let connected = displays()
             let chosen = arguments[2...] == ["all"] ? connected.all : Array(arguments[2...])
+            // A mistyped UUID would add an entry for a monitor that does not exist to macOS's store.
+            let unknown = chosen.filter { !connected.all.contains($0) }
+            guard unknown.isEmpty else {
+                throw ToolError("not a connected display: \(unknown.joined(separator: ", ")); connected: \(connected.all.joined(separator: ", "))")
+            }
             CFPreferencesAppSynchronize("com.apple.spaces" as CFString)
             let spaces = LockScreenChoices.spaces(
                 configuration: CFPreferencesCopyAppValue("SpacesDisplayConfiguration" as CFString, "com.apple.spaces" as CFString),
