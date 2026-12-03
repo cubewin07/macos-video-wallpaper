@@ -7,8 +7,9 @@ final class AppModel {
     let player = Player()
     let library = Library.standard()
     let power = PowerMonitor()
-    /// Called after power conditions change, so open views can update.
-    var onPowerChange: (() -> Void)?
+    let windows = WindowGeometry()
+    /// Called after power conditions or covered monitors change, so open views can update.
+    var onPlaybackChange: (() -> Void)?
     private let file: URL
     private(set) var settings: AppSettings
     /// True while a lock screen video is being added or removed. Quitting waits for it.
@@ -33,10 +34,27 @@ final class AppModel {
         applyDockPolicy()
         power.onChange = { [weak self] in
             self?.applyPowerPauses()
-            self?.onPowerChange?()
+            self?.onPlaybackChange?()
         }
         power.start()
         applyPowerPauses()
+        windows.onChange = { [weak self] in self?.applyCoveredDisplays() }
+        applyWindowWatching()
+    }
+
+    /// Reads windows only while it can matter: the setting is on and a desktop has a video.
+    private func applyWindowWatching() {
+        let needed = settings.pausesWhenCovered && !settings.videos.isEmpty
+        if needed && !windows.isRunning { windows.start() }
+        if !needed && windows.isRunning { windows.stop() }
+        applyCoveredDisplays()
+    }
+
+    private func applyCoveredDisplays() {
+        let covered = windows.isRunning ? windows.coveredDisplays() : []
+        guard covered != player.coveredDisplays else { return }
+        player.coveredDisplays = covered
+        onPlaybackChange?()
     }
 
     func applyDockPolicy() {
@@ -52,6 +70,7 @@ final class AppModel {
         settings = changed
         if desktopsChanged { applySettings() }
         applyPowerPauses()
+        applyWindowWatching()
     }
 
     /// Battery and heat each pause playback until they clear; the user's own pause is separate.

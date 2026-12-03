@@ -36,8 +36,18 @@ final class Player {
     /// Monitors the user paused one by one; the others keep playing.
     var pausedDisplays: Set<String> = [] { didSet { updatePlayback() } }
     private(set) var isPausedByUser = false
+    /// Monitors hidden behind full-screen windows; nobody can see them play.
+    var coveredDisplays: Set<String> = [] {
+        didSet {
+            guard coveredDisplays != oldValue else { return }
+            log("covered displays: \(coveredDisplays.sorted())")
+            updatePlayback()
+        }
+    }
 
-    private func shouldPlay(_ id: String) -> Bool { isPlaying && !pausedDisplays.contains(id) }
+    private func shouldPlay(_ id: String) -> Bool {
+        isPlaying && !pausedDisplays.contains(id) && !coveredDisplays.contains(id)
+    }
 
     private func updatePlayback() {
         for (id, output) in outputs { shouldPlay(id) ? output.player.play() : output.player.pause() }

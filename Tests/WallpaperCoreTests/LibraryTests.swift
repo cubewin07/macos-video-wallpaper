@@ -82,7 +82,7 @@ struct LibraryTests {
 
     @Test func settingsWithoutPowerKeysPauseByDefault() throws {
         let settings = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"videos":{}}"#.utf8))
-        #expect(settings.pausesOnBattery && settings.pausesWhenHot && !settings.showsInDock)
+        #expect(settings.pausesOnBattery && settings.pausesWhenHot && settings.pausesWhenCovered && !settings.showsInDock)
     }
 
     @Test func removedVideoStaysRemoved() throws {

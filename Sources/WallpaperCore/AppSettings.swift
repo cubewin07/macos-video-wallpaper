@@ -15,15 +15,19 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var pausesOnBattery: Bool
     /// Desktop videos stop while macOS reports the Mac is hot.
     public var pausesWhenHot: Bool
+    /// A monitor's video stops while windows hide all of it, as a full-screen app does.
+    public var pausesWhenCovered: Bool
 
     public init(videos: [String: String] = [:], library: [String] = [], lockScreen: [String: String] = [:],
-                showsInDock: Bool = false, pausesOnBattery: Bool = true, pausesWhenHot: Bool = true) {
+                showsInDock: Bool = false, pausesOnBattery: Bool = true, pausesWhenHot: Bool = true,
+                pausesWhenCovered: Bool = true) {
         self.videos = videos
         self.library = library
         self.lockScreen = lockScreen
         self.showsInDock = showsInDock
         self.pausesOnBattery = pausesOnBattery
         self.pausesWhenHot = pausesWhenHot
+        self.pausesWhenCovered = pausesWhenCovered
     }
 
     /// Keys added in later versions may be missing.
@@ -35,6 +39,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         showsInDock = try values.decodeIfPresent(Bool.self, forKey: .showsInDock) ?? false
         pausesOnBattery = try values.decodeIfPresent(Bool.self, forKey: .pausesOnBattery) ?? true
         pausesWhenHot = try values.decodeIfPresent(Bool.self, forKey: .pausesWhenHot) ?? true
+        pausesWhenCovered = try values.decodeIfPresent(Bool.self, forKey: .pausesWhenCovered) ?? true
     }
 
     public mutating func addToLibrary(_ path: String) {

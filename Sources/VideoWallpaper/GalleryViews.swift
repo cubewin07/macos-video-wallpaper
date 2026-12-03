@@ -381,6 +381,8 @@ struct SettingsControls: View {
             }
             row("Pause on battery", isOn: Binding(get: { store.pausesOnBattery }, set: { store.setPausesOnBattery($0) }))
             row("Pause when Mac is hot", isOn: Binding(get: { store.pausesWhenHot }, set: { store.setPausesWhenHot($0) }))
+            row("Pause behind full-screen apps",
+                isOn: Binding(get: { store.pausesWhenCovered }, set: { store.setPausesWhenCovered($0) }))
             row("Show in Dock", isOn: Binding(get: { store.showsInDock }, set: { store.setShowsInDock($0) }))
         }
     }

@@ -62,8 +62,12 @@ struct MenuBarView: View {
         if store.isPaused { return "Paused" }
         if store.powerPauses.contains(.heat) { return "Paused while your Mac is hot" }
         if store.powerPauses.contains(.battery) { return "Paused on battery power" }
-        let playing = store.displays.filter { $0.video != nil && !$0.isMissing && !store.pausedDisplays.contains($0.id) }
+        let playing = store.displays.filter {
+            $0.video != nil && !$0.isMissing && !store.pausedDisplays.contains($0.id) && !store.coveredDisplays.contains($0.id)
+        }
+        let hidden = store.displays.contains { $0.video != nil && store.coveredDisplays.contains($0.id) }
         switch playing.count {
+        case 0 where hidden: return "Paused behind a full-screen app"
         case 0: return "No desktop videos playing"
         case 1: return "Playing on 1 monitor"
         default: return "Playing on \(playing.count) monitors"
@@ -103,6 +107,7 @@ private struct MonitorRow: View {
     let display: GalleryStore.Display
 
     private var isPaused: Bool { store.pausedDisplays.contains(display.id) }
+    private var isCovered: Bool { store.coveredDisplays.contains(display.id) && display.video != nil }
     private var current: String? { display.video?.path }
 
     var body: some View {
@@ -111,11 +116,17 @@ private struct MonitorRow: View {
                 .frame(width: 64, height: 36)
                 .clipShape(RoundedRectangle(cornerRadius: 5))
                 .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.primary.opacity(0.15)))
-                .opacity(isPaused || store.isPaused || !store.powerPauses.isEmpty ? 0.55 : 1)
+                .opacity(isPaused || isCovered || store.isPaused || !store.powerPauses.isEmpty ? 0.55 : 1)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(display.name).fontWeight(.medium).lineLimit(1)
                 picker
+                if isCovered {
+                    Text("Paused, hidden by a full-screen window")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 4)
             Button {
@@ -157,7 +168,8 @@ private struct MonitorRow: View {
             Text(label).lineLimit(1).truncationMode(.middle)
         }
         .menuStyle(.borderlessButton)
-        .fixedSize()
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: 190, alignment: .leading)
         .foregroundStyle(.secondary)
     }
 

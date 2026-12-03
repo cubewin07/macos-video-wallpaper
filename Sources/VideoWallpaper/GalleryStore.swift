@@ -34,6 +34,9 @@ final class GalleryStore {
     private(set) var pausesWhenHot = true
     /// Battery or heat pausing playback right now.
     private(set) var powerPauses: Set<PowerPause> = []
+    private(set) var pausesWhenCovered = true
+    /// Monitors paused because windows hide them.
+    private(set) var coveredDisplays: Set<String> = []
     let isPackagedApp = Bundle.main.bundleURL.pathExtension == "app"
 
     @ObservationIgnored private let model: AppModel
@@ -41,7 +44,7 @@ final class GalleryStore {
 
     init(model: AppModel) {
         self.model = model
-        model.onPowerChange = { [weak self] in self?.refresh() }
+        model.onPlaybackChange = { [weak self] in self?.refresh() }
     }
 
     var target: Display? { displays.first { $0.id == targetID } }
@@ -73,6 +76,8 @@ final class GalleryStore {
         pausesOnBattery = model.settings.pausesOnBattery
         pausesWhenHot = model.settings.pausesWhenHot
         powerPauses = model.settings.powerPauses(model.power.conditions)
+        pausesWhenCovered = model.settings.pausesWhenCovered
+        coveredDisplays = model.player.coveredDisplays
         model.refreshPlayer()
     }
 
@@ -237,6 +242,7 @@ final class GalleryStore {
 
     func setPausesOnBattery(_ pauses: Bool) { save { $0.pausesOnBattery = pauses } }
     func setPausesWhenHot(_ pauses: Bool) { save { $0.pausesWhenHot = pauses } }
+    func setPausesWhenCovered(_ pauses: Bool) { save { $0.pausesWhenCovered = pauses } }
 
     func setShowsInDock(_ shows: Bool) {
         save { $0.showsInDock = shows }
