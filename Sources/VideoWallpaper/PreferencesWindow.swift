@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import ServiceManagement
 import UniformTypeIdentifiers
 import WallpaperCore
 
@@ -44,6 +45,8 @@ final class PreferencesWindow: NSObject {
         addDesktopSection()
         add(separator())
         addLockScreenSection()
+        add(separator())
+        addGeneralSection()
         content.layoutSubtreeIfNeeded()
         window.setContentSize(content.fittingSize)
     }
@@ -164,6 +167,39 @@ final class PreferencesWindow: NSObject {
                 report("\(name): \(result)")
             }
         }
+    }
+
+    // MARK: - General
+
+    private func addGeneralSection() {
+        add(heading("General"))
+        let service = SMAppService.mainApp
+        let isApp = Bundle.main.bundleURL.pathExtension == "app"
+        let checkbox = Button("Start at login") { [weak self] in self?.toggleStartAtLogin() }
+        checkbox.setButtonType(.switch)
+        checkbox.state = isApp && service.status == .enabled ? .on : .off
+        checkbox.isEnabled = isApp
+        add(checkbox)
+        if !isApp {
+            add(note("Available in the packaged app (scripts/make-app.sh)."))
+        } else if service.status == .requiresApproval {
+            add(note("Waiting for your approval in Login Items."))
+            add(Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() })
+        }
+    }
+
+    private func toggleStartAtLogin() {
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled || service.status == .requiresApproval {
+                try service.unregister()
+            } else {
+                try service.register()
+            }
+        } catch {
+            report("Start at login could not be changed: \(error.localizedDescription)")
+        }
+        reload()
     }
 
     // MARK: - Helpers
