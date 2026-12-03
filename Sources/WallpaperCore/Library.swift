@@ -72,6 +72,10 @@ public struct Library: Sendable {
     /// added before copies existed. Returns the restored videos. Does nothing without a catalog.
     @discardableResult
     public func restore() throws -> [Video] {
+        try locked { try restoreLocked() }
+    }
+
+    private func restoreLocked() throws -> [Video] {
         let files = FileManager.default
         guard files.fileExists(atPath: catalog.manifest.path) else { return [] }
         let listed = try catalog.ours().map { Video(id: $0.id, name: $0.name) }
@@ -129,17 +133,27 @@ public struct Library: Sendable {
         try Pad.pad(clip, to: padded)
         try Encode.thumbnail(clip, to: image)
 
-        let video = Video(id: UUID().uuidString, name: name)
-        let backup = try catalog.backUp(into: backups)
-        try register(video, file: padded, thumbnail: image)
-        reload()
-        // If this fails the video still works, and the next restore() tries the copy again.
-        try? keep(video)
-        return (video, backup)
+        return try locked {
+            // Converting takes minutes, so check again now that nothing else can change the catalog.
+            guard try !videos().contains(where: { $0.name == name }) else {
+                throw ToolError("\"\(name)\" already exists; pick another name or remove it first")
+            }
+            let video = Video(id: UUID().uuidString, name: name)
+            let backup = try catalog.backUp(into: backups)
+            try register(video, file: padded, thumbnail: image)
+            reload()
+            // If this fails the video still works, and the next restore() tries the copy again.
+            try? keep(video)
+            return (video, backup)
+        }
     }
 
     @discardableResult
     public func remove(_ nameOrID: String) throws -> (video: Video, backup: URL) {
+        try locked { try removeLocked(nameOrID) }
+    }
+
+    private func removeLocked(_ nameOrID: String) throws -> (video: Video, backup: URL) {
         guard let video = try videos().first(where: { $0.name == nameOrID || $0.id == nameOrID }) else {
             throw ToolError("there is no added video called \"\(nameOrID)\"")
         }
@@ -168,6 +182,22 @@ public struct Library: Sendable {
             try? files.removeItem(at: catalog.thumbnail(video.id))
             throw error
         }
+    }
+
+    /// Runs `work` holding an exclusive lock shared by every process using this library (the app
+    /// and vwall), so their read-modify-write changes to the catalog and our copies cannot interleave.
+    func locked<T>(_ work: () throws -> T) throws -> T {
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        let descriptor = open(support.appending(path: "catalog.lock").path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
+        guard descriptor >= 0 else {
+            throw ToolError("could not open the catalog lock: \(String(cString: strerror(errno)))")
+        }
+        // Closing the file releases the lock.
+        defer { close(descriptor) }
+        guard flock(descriptor, LOCK_EX) == 0 else {
+            throw ToolError("could not lock the catalog: \(String(cString: strerror(errno)))")
+        }
+        return try work()
     }
 
     func reload() {

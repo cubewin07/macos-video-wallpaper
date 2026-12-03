@@ -31,6 +31,9 @@ public struct Catalog: Sendable {
 
     public func backUp(into directory: URL) throws -> URL {
         let formatter = DateFormatter()
+        // Fixed, so names sort by time whatever the user's calendar and digits are.
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
         formatter.dateFormat = "yyyyMMdd-HHmmss-SSS"
         let folder = directory.appending(path: formatter.string(from: Date()))
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

@@ -47,6 +47,26 @@ struct LibraryTests {
         #expect(try library.restore().isEmpty)
     }
 
+    /// The app's launch restore, its gallery and vwall all change the catalog at the same time.
+    @Test func changesUnderTheLockDoNotInterleave() throws {
+        let counter = root.appending(path: "counter")
+        try Data("0".utf8).write(to: counter)
+        let library = library
+        DispatchQueue.concurrentPerform(iterations: 20) { _ in
+            try? library.locked {
+                let value = Int(String(decoding: try Data(contentsOf: counter), as: UTF8.self)) ?? 0
+                usleep(2_000)
+                try Data("\(value + 1)".utf8).write(to: counter)
+            }
+        }
+        #expect(String(decoding: try Data(contentsOf: counter), as: UTF8.self) == "20")
+    }
+
+    @Test func backupNamesIgnoreTheUsersCalendar() throws {
+        let folder = try library.catalog.backUp(into: root.appending(path: "backups"))
+        #expect(folder.lastPathComponent.wholeMatch(of: /20\d{6}-\d{6}-\d{3}/) != nil)
+    }
+
     @Test func removedVideoStaysRemoved() throws {
         try library.restore()
         try library.remove("rain")
