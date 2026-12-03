@@ -31,6 +31,11 @@ final class AppModel {
     }
 
     func start() {
+        // A developer switch until a feature (screen-time lighting, #11) sets effects; see docs/render-pipeline.md.
+        if let text = ProcessInfo.processInfo.environment["VWALL_EFFECTS"] {
+            if let effects = VideoEffects(parsing: text) { player.effects = effects }
+            else { player.log("VWALL_EFFECTS not understood: \(text)") }
+        }
         player.observeSystem()
         applySettings()
         applyDockPolicy()
