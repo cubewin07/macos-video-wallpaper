@@ -14,6 +14,8 @@ public struct Library: Sendable {
     let reloadsDaemons: Bool
 
     public var backups: URL { support.appending(path: "backups") }
+    /// The wallpaper store (`Index.plist`), which says what each monitor shows.
+    public var store: URL { LockScreenChoices.store(besideAerials: catalog.root) }
     /// Our own copy of every added video, used to put back what the catalog loses.
     private var copies: URL { support.appending(path: "library") }
     private var index: URL { copies.appending(path: "index.json") }
@@ -179,13 +181,59 @@ public struct Library: Sendable {
             throw ToolError("there is no added video called \"\(nameOrID)\"")
         }
         let backup = try catalog.backUp(into: backups)
+        try forget(video)
+        reload()
+        return (video, backup)
+    }
+
+    /// Deletes our copy, then the catalog entry and files. The caller backs up first.
+    private func forget(_ video: Video) throws {
         // Forget our copy first, so a failure cannot bring the video back later.
         try saveIndex(kept().filter { $0.id != video.id })
         try? FileManager.default.removeItem(at: copy(video.id))
         try? FileManager.default.removeItem(at: copiedThumbnail(video.id))
         try catalog.remove(id: video.id)
-        reload()
-        return (video, backup)
+    }
+
+    /// Throws, without changing anything, if the lock screen cannot be chosen per monitor now.
+    public func checkLockScreenChoice() throws {
+        try LockScreenEdit.check(Data(contentsOf: store))
+    }
+
+    /// Shows one of our videos on the lock screen of each monitor in `displays`, on every Space of
+    /// that monitor. Backs up the store and the catalog first. Returns the backup folder.
+    @discardableResult
+    public func chooseLockScreen(_ id: String, displays: [String], spacesByDisplay: [String: [String]]?) throws -> URL {
+        try locked {
+            guard try catalog.ours().contains(where: { $0.id == id }) else {
+                throw ToolError("that lock screen video is no longer in the catalog")
+            }
+            var data = try Data(contentsOf: store)
+            for display in displays {
+                data = try LockScreenEdit.choosing(id, on: display, spacesByDisplay: spacesByDisplay, in: data)
+            }
+            let backup = try catalog.backUp(into: backups, also: [store])
+            try data.write(to: store, options: .atomic)
+            // The agent reads the store when it starts.
+            reload()
+            return backup
+        }
+    }
+
+    /// Deletes those of `removable` (videos that can be converted again) that no lock screen,
+    /// Space or monitor in the store uses. Does nothing if the store cannot be read.
+    @discardableResult
+    public func removeUnused(_ removable: Set<String>) throws -> [Video] {
+        try locked {
+            guard let data = try? Data(contentsOf: store),
+                  let used = LockScreenEdit.referencedAssets(in: data) else { return [] }
+            let unused = try videos().filter { removable.contains($0.id) && !used.contains($0.id) }
+            guard !unused.isEmpty else { return [] }
+            _ = try catalog.backUp(into: backups, also: [store])
+            for video in unused { try forget(video) }
+            reload()
+            return unused
+        }
     }
 
     /// Copies the files into the catalog and adds the entry. The caller backs up first.

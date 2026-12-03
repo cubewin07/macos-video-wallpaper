@@ -1,7 +1,7 @@
 import Foundation
 
 /// Reads which wallpaper each monitor has selected, which is what its lock screen shows
-/// (docs/report.md section 6). Read only: `Index.plist` is never written.
+/// (docs/report.md section 6). Read only; `LockScreenEdit` changes it.
 public struct LockScreenChoices: Equatable, Sendable {
     /// Display UUID to the asset ID selected on each saved Space. An empty string stands for a
     /// wallpaper that is not an aerial video.
