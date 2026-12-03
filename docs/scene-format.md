@@ -67,4 +67,21 @@ vwall scene check <folder.wallpaperscene>
 
 `scene new` makes a one-variant scene next to the video (or in `--out`). Without `--copy` it points at the video where it is, like the app's own videos; with `--copy` the video goes inside the folder (on APFS the copy shares the original's blocks) so the scene can be shared. It refuses, leaving nothing behind, if any check fails. `scene check` prints every problem and exits 1 on errors.
 
-In the app, "Add Videos…" also takes scene folders. Scenes are not made in the app yet; the studio ([#9](https://github.com/cubewin07/macos-video-wallpaper/issues/9)) will do that.
+In the app, "Add Videos…" also takes scene folders.
+
+## Studio (issue #9)
+
+`vwall scene make` and the app's "New Scene…" sheet run `Studio.make`, which encodes the media instead of pointing at it:
+
+```bash
+vwall scene make <video> [--name <name>] [--out <folder>] [--trim <in>-<out>]
+                 [--crossfade <seconds>] [--height <pixels>] [--focus <x>,<y>] [--lock] [--tag <tag>]…
+```
+
+1. **Trim** to the in and out points (at least 1 s).
+2. **Seamless loop:** the result starts `crossfade` seconds into the trimmed part and, over its last `crossfade` seconds, fades into the trimmed part's opening (ffmpeg `xfade`). Its last frame is the source frame just before its first, so the loop has no jump. The blend is at most a third of the trimmed part; 0 makes a plain cut.
+3. **Encode** silent HEVC (`hvc1`), at most 60 fps, no taller than `--height` (the app uses the tallest monitor in pixels) and never scaled up. The scene's `video.mov` has no `loop` key: the file is the loop.
+4. **Lock screen copy** (`--lock`): the looped video converted to the tested lock screen format (4K 16:9, cropped around the focus point, HEVC Main 10) and padded to about an hour, as `lock.mov` and `lockScreenVideo`. "Add to Lock Screen" registers it as is (`Library.addPrepared`), without converting again.
+5. **Write** `scene.json` and check it, all in a hidden folder that is renamed into place only when everything passed.
+
+The app saves studio scenes in its data folder (`scenes/`) and adds them to My Videos; removing one moves its folder to the Trash.

@@ -21,6 +21,9 @@ struct GalleryView: View {
                 .background(.bar)
         }
         .frame(minWidth: 760, minHeight: 580)
+        .sheet(item: Binding(get: { store.studio }, set: { store.studio = $0 })) { source in
+            StudioView(store: store, source: source.url) { store.studio = nil }
+        }
     }
 
     private var monitors: some View {
@@ -85,6 +88,8 @@ struct GalleryView: View {
             HStack {
                 Text("My Videos").font(.title3.weight(.semibold))
                 Spacer()
+                Button("New Scene…", systemImage: "wand.and.stars") { store.openStudio() }
+                    .help("Trim a clip, make it loop without a jump, and save it as a scene")
                 Button("Add Videos…", systemImage: "plus") { store.addVideos() }
             }
             if store.items.isEmpty {
@@ -341,6 +346,10 @@ private struct VideoCard: View {
             } else {
                 Button("Add to Lock Screen List") { store.addToLockScreen(item) }
                     .disabled(store.progress != nil || store.isCatalogUnreadable || store.isMissing(item))
+            }
+            if let path = item.path, !WallpaperScene.isBundle(URL(fileURLWithPath: path)) {
+                Button("Make Scene…") { store.openStudio(URL(fileURLWithPath: path)) }
+                    .disabled(store.isMissing(item))
             }
             if let path = item.path {
                 Button("Show in Finder") {
