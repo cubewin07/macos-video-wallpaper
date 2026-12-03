@@ -30,12 +30,19 @@ final class GalleryStore {
     private(set) var isPaused = false
     private(set) var pausedDisplays: Set<String> = []
     private(set) var showsInDock = false
+    private(set) var pausesOnBattery = true
+    private(set) var pausesWhenHot = true
+    /// Battery or heat pausing playback right now.
+    private(set) var powerPauses: Set<PowerPause> = []
     let isPackagedApp = Bundle.main.bundleURL.pathExtension == "app"
 
     @ObservationIgnored private let model: AppModel
     @ObservationIgnored weak var window: NSWindow?
 
-    init(model: AppModel) { self.model = model }
+    init(model: AppModel) {
+        self.model = model
+        model.onPowerChange = { [weak self] in self?.refresh() }
+    }
 
     var target: Display? { displays.first { $0.id == targetID } }
     var selected: GalleryItem? { items.first { $0.id == selectedID } }
@@ -63,6 +70,9 @@ final class GalleryStore {
         isPaused = model.player.isPausedByUser
         pausedDisplays = model.player.pausedDisplays
         showsInDock = model.settings.showsInDock
+        pausesOnBattery = model.settings.pausesOnBattery
+        pausesWhenHot = model.settings.pausesWhenHot
+        powerPauses = model.settings.powerPauses(model.power.conditions)
         model.refreshPlayer()
     }
 
@@ -224,6 +234,9 @@ final class GalleryStore {
     }
 
     // MARK: - General
+
+    func setPausesOnBattery(_ pauses: Bool) { save { $0.pausesOnBattery = pauses } }
+    func setPausesWhenHot(_ pauses: Bool) { save { $0.pausesWhenHot = pauses } }
 
     func setShowsInDock(_ shows: Bool) {
         save { $0.showsInDock = shows }

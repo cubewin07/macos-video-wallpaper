@@ -60,6 +60,8 @@ struct MenuBarView: View {
 
     private var summary: String {
         if store.isPaused { return "Paused" }
+        if store.powerPauses.contains(.heat) { return "Paused while your Mac is hot" }
+        if store.powerPauses.contains(.battery) { return "Paused on battery power" }
         let playing = store.displays.filter { $0.video != nil && !$0.isMissing && !store.pausedDisplays.contains($0.id) }
         switch playing.count {
         case 0: return "No desktop videos playing"
@@ -109,7 +111,7 @@ private struct MonitorRow: View {
                 .frame(width: 64, height: 36)
                 .clipShape(RoundedRectangle(cornerRadius: 5))
                 .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.primary.opacity(0.15)))
-                .opacity(isPaused || store.isPaused ? 0.55 : 1)
+                .opacity(isPaused || store.isPaused || !store.powerPauses.isEmpty ? 0.55 : 1)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(display.name).fontWeight(.medium).lineLimit(1)

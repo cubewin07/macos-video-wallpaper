@@ -379,6 +379,8 @@ struct SettingsControls: View {
             } else if store.loginStatus == .requiresApproval {
                 Button("Approve in Login Items…") { SMAppService.openSystemSettingsLoginItems() }
             }
+            row("Pause on battery", isOn: Binding(get: { store.pausesOnBattery }, set: { store.setPausesOnBattery($0) }))
+            row("Pause when Mac is hot", isOn: Binding(get: { store.pausesWhenHot }, set: { store.setPausesWhenHot($0) }))
             row("Show in Dock", isOn: Binding(get: { store.showsInDock }, set: { store.setShowsInDock($0) }))
         }
     }
