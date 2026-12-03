@@ -340,5 +340,6 @@ Build order: (1) one desktop video per monitor, remembered; (2) re-add missing v
 
 - **Observed:** two different test videos looped on the two monitors at window layer `-2147483622`; choices were saved by display UUID.
 - **Observed (copy of the catalog, `VWALL_ROOT`):** add, remove and restore after the entry and video file were lost.
-- **Observed:** the packaged app launched, and its Preferences window rendered with both monitors.
-- **Not tested:** the real catalog and lock screen with this code, choosing files and buttons by clicking, Start at login, restart, monitor reconnect, and a real catalog refresh.
+- **Observed:** the packaged app launched, and its video gallery window rendered with both monitors and sample videos, in light and dark.
+- **Observed (copy of the catalog, gallery actions called from code):** set and cleared a monitor, added a lock screen video whose name was already taken (listed as "dusk 2"), and removed it after confirming.
+- **Not tested:** the real catalog and lock screen with this code, choosing files and pressing buttons by clicking, Start at login, restart, monitor reconnect, and a real catalog refresh.

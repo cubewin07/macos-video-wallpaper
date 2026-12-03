@@ -23,11 +23,12 @@ scripts/make-app.sh
 open "dist/Video Wallpaper.app"
 ```
 
-The app lives in the menu bar (Pause, Preferences, Quit). In Preferences:
+The app lives in the menu bar (Pause, Open Video Wallpaper, Quit). Its window shows your monitors above your videos:
 
-- **Desktop:** choose a video for each monitor. It plays while the app runs and is remembered.
-- **Lock screen:** add or remove videos, then select one under "My Videos" in System Settings > Wallpaper. macOS plays it, with or without the app.
-- **General:** start at login. Move the app to its permanent folder (such as `/Applications`) before turning this on.
+- **My Videos:** add MP4 or MOV files. The app remembers where they are; it does not copy or delete them.
+- **Desktop:** select a monitor and a video, then "Set on …" (or double-click the video). It plays while the app runs.
+- **Lock screen:** "Add to Lock Screen" converts a copy, then select it under "My Videos" in System Settings > Wallpaper. macOS plays it, with or without the app.
+- **Settings (gear):** start at login. Move the app to its permanent folder (such as `/Applications`) before turning this on.
 
 Lock screen videos can also be managed from the command line:
 
