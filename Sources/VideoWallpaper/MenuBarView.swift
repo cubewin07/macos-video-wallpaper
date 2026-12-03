@@ -184,8 +184,14 @@ private struct LockScreenStatus: View {
                 Text("No lock screen videos. Add one in the gallery.")
                     .foregroundStyle(.secondary)
             } else {
-                Text(store.lockVideos.map(\.name).joined(separator: ", "))
-                    .lineLimit(2)
+                if store.lockSummary.isEmpty {
+                    Text(store.lockVideos.map(\.name).joined(separator: ", "))
+                        .lineLimit(2)
+                } else {
+                    ForEach(store.lockSummary, id: \.id) { line in
+                        Text("\(line.monitor): \(line.video)").lineLimit(2)
+                    }
+                }
                 Text("Pick one under “My Videos” in Wallpaper Settings.")
                     .foregroundStyle(.secondary)
             }
