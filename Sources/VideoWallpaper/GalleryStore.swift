@@ -28,6 +28,8 @@ final class GalleryStore {
     private(set) var isCatalogUnreadable = false
     /// What each monitor has selected in Wallpaper Settings. Nil if that could not be read.
     private(set) var lockChoices: LockScreenChoices?
+    /// Which Spaces belong to which monitor, from the Spaces preferences.
+    @ObservationIgnored private var spacesByDisplay: [String: [String]]?
     /// Names of every aerial in the catalog, including ones this app did not add.
     private(set) var aerialNames: [String: String] = [:]
     /// Describes the running catalog change. Only one runs at a time.
@@ -92,11 +94,11 @@ final class GalleryStore {
         let store = LockScreenChoices.store(besideAerials: model.library.catalog.root)
         let main = NSScreen.screens.first?.displayUUID ?? ""
         CFPreferencesAppSynchronize("com.apple.spaces" as CFString)
-        let spaces = LockScreenChoices.spaces(
+        spacesByDisplay = LockScreenChoices.spaces(
             configuration: CFPreferencesCopyAppValue("SpacesDisplayConfiguration" as CFString, "com.apple.spaces" as CFString),
             main: main, displays: connected)
         lockChoices = (try? Data(contentsOf: store)).flatMap {
-            LockScreenChoices(plist: $0, displays: connected, spacesByDisplay: spaces)
+            LockScreenChoices(plist: $0, displays: connected, spacesByDisplay: spacesByDisplay)
         }
         aerialNames = (try? model.library.catalog.names()) ?? [:]
         items = model.settings.gallery(lockVideos: lockVideos, connected: connected)
@@ -198,6 +200,9 @@ final class GalleryStore {
     func remove(_ item: GalleryItem) {
         // The video being converted must not disappear under the conversion.
         guard progress == nil else { return }
+        if let lockID = item.lockID, let places = lockPlaces(lockID) {
+            return report("\"\(item.name)\" is the lock screen on \(places). Choose another video for that lock screen first.")
+        }
         guard let path = item.path else { return removeFromLockScreen(item) }
         let isStudio = isStudioScene(item)
         var detail = isStudio ? "The scene was made in the studio, so it is moved to the Trash."
@@ -207,7 +212,7 @@ final class GalleryStore {
             detail += names.isEmpty ? " It also stops playing on a disconnected monitor."
                 : " It also stops playing on \(ListFormatter.localizedString(byJoining: names))."
         }
-        if item.lockID != nil { detail += " It is also removed from the lock screen videos." }
+        if item.lockID != nil { detail += " Its lock screen copy is deleted too." }
         confirm("Remove \"\(item.name)\" from My Videos?", detail) { [weak self] in
             guard let self else { return }
             // Only the studio's own copy goes, and to the Trash, so it can be put back.
@@ -378,31 +383,77 @@ final class GalleryStore {
         }
     }
 
-    func addToLockScreen(_ item: GalleryItem) {
-        guard let path = item.path, progress == nil else { return }
-        let library = model.library
-        let base = item.name
-        change("Converting \(base) for the lock screen…", subject: base, {
-            let name = try Self.unusedLockName(base, in: library)
-            // A scene's shipped lock screen video needs no conversion; otherwise convert what it plays.
-            let source = URL(fileURLWithPath: path)
-            if WallpaperScene.isBundle(source), let ready = try WallpaperScene.load(from: source).lockScreenVideo {
-                return try library.addPrepared(WallpaperScene.resolve(ready, in: source), name: name).video.id
-            }
-            return try library.add(WallpaperScene.Playback.of(source).video, name: name).video.id
+    /// Whether the lock screen can be chosen from the app now.
+    func canChooseLockScreen(_ item: GalleryItem) -> Bool {
+        progress == nil && !isCatalogUnreadable && lockChoices != nil && !isMissing(item)
+            && (item.lockID != nil || item.path != nil)
+    }
+
+    /// Shows the video on the lock screen of each monitor in `ids`, on all of its Spaces. Converts
+    /// it first if needed, then deletes converted copies no lock screen uses any more.
+    func showOnLockScreen(_ item: GalleryItem, displays ids: [String]) {
+        guard canChooseLockScreen(item), !ids.isEmpty else { return }
+        let library = model.library, spaces = spacesByDisplay
+        let path = item.path, existing = item.lockID, base = item.name
+        let monitors = displays.filter { ids.contains($0.id) }.map { "monitor \($0.number)" }
+        change(existing == nil ? "Converting \(base) for the lock screen…" : "Setting the lock screen…", subject: base, {
+            // Refuse before a long conversion rather than after it.
+            try library.checkLockScreenChoice()
+            var id = existing
+            if id == nil, let path { id = try Self.convert(path, name: base, in: library) }
+            guard let id else { throw ToolError("nothing to show") }
+            try library.chooseLockScreen(id, displays: ids, spacesByDisplay: spaces)
+            return id
         }) { [weak self] id in
-            self?.save { settings in
-                settings.addToLibrary(path)
-                settings.lockScreen[path] = id
+            if let path {
+                self?.save { settings in
+                    settings.addToLibrary(path)
+                    settings.lockScreen[path] = id
+                }
+            }
+            NSLog("lock screen of %@ set to %@", ListFormatter.localizedString(byJoining: monitors), base)
+            self?.removeUnusedLockVideos()
+        }
+    }
+
+    /// Converts a file (or a scene's own lock screen video) and adds it to the catalog.
+    nonisolated private static func convert(_ path: String, name base: String, in library: Library) throws -> String {
+        let name = try unusedLockName(base, in: library)
+        // A scene's shipped lock screen video needs no conversion; otherwise convert what it plays.
+        let source = URL(fileURLWithPath: path)
+        if WallpaperScene.isBundle(source), let ready = try WallpaperScene.load(from: source).lockScreenVideo {
+            return try library.addPrepared(WallpaperScene.resolve(ready, in: source), name: name).video.id
+        }
+        return try library.add(WallpaperScene.Playback.of(source).video, name: name).video.id
+    }
+
+    /// Deletes converted copies that no lock screen uses, so the wallpaper folder holds only what
+    /// is shown. Only copies of files still in My Videos go, since those can be converted again.
+    func removeUnusedLockVideos() {
+        guard progress == nil else { return }
+        let removable = Set(model.settings.lockScreen.filter { FileManager.default.fileExists(atPath: $0.key) }.values)
+        guard !removable.isEmpty else { return }
+        let library = model.library
+        Task {
+            let result = await Task.detached { Result { try library.removeUnused(removable) } }.value
+            switch result {
+            case .success(let removed) where !removed.isEmpty:
+                let ids = Set(removed.map(\.id))
+                for video in removed { NSLog("removed unused lock screen copy %@", video.name) }
+                save { $0.lockScreen = $0.lockScreen.filter { !ids.contains($0.value) } }
+            case .success:
+                break
+            case .failure(let error):
+                NSLog("could not remove unused lock screen copies: %@", "\(error)")
             }
         }
     }
 
-    func removeFromLockScreen(_ item: GalleryItem) {
+    /// For a lock screen video with no file in My Videos (added with vwall).
+    private func removeFromLockScreen(_ item: GalleryItem) {
         guard let lockID = item.lockID, progress == nil else { return }
-        let inUse = lockPlaces(lockID).map { "It is the lock screen on \($0) now, so choose another wallpaper there afterwards. " }
-        confirm("Remove \"\(item.name)\" from the lock screen list?",
-                (inUse ?? "") + "This deletes the converted copy. Your video file and desktop choices are kept.") { [weak self] in
+        confirm("Remove \"\(item.name)\"?",
+                "It has no source file in My Videos, so it cannot be converted again.") { [weak self] in
             guard let self else { return }
             let library = model.library
             change("Removing \(item.name)…", subject: item.name, { try library.remove(lockID).video.id }) { _ in

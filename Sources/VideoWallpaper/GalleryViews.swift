@@ -339,13 +339,7 @@ private struct VideoCard: View {
                 Button("Span Across All Monitors") { store.span(item) }
                     .disabled(store.isMissing(item) || item.isPanorama || store.displays.count < 2)
             }
-            if item.lockID != nil {
-                Button("Remove from Lock Screen List") { store.removeFromLockScreen(item) }
-                    .disabled(store.progress != nil)
-            } else {
-                Button("Add to Lock Screen List") { store.addToLockScreen(item) }
-                    .disabled(store.progress != nil || store.isCatalogUnreadable || store.isMissing(item))
-            }
+            LockScreenMenu(store: store, item: item)
             if let path = item.path, !WallpaperScene.isBundle(URL(fileURLWithPath: path)) {
                 Button("Make Scene…") { store.openStudio(URL(fileURLWithPath: path)) }
                     .disabled(store.isMissing(item))
@@ -377,6 +371,43 @@ private struct VideoCard: View {
         }
     }
 
+}
+
+/// Chooses which monitors' lock screens show the video, on every Space of each.
+private struct LockScreenMenu: View {
+    let store: GalleryStore
+    let item: GalleryItem
+
+    var body: some View {
+        let monitors = store.displays.sorted { $0.number < $1.number }
+        Menu("Lock Screen") {
+            ForEach(monitors) { display in
+                // Turning one off does nothing: a lock screen always shows something, so pick another video.
+                Toggle("Monitor \(display.number) · \(display.name)", isOn: Binding(
+                    get: { isShown(on: display.id) },
+                    set: { if $0 { store.showOnLockScreen(item, displays: [display.id]) } }))
+            }
+            if monitors.count > 1 {
+                Divider()
+                Button("All Monitors") { store.showOnLockScreen(item, displays: monitors.map(\.id)) }
+                    .disabled(monitors.allSatisfy { isShown(on: $0.id) })
+            }
+        }
+        .disabled(!store.canChooseLockScreen(item))
+        .help(help)
+    }
+
+    private func isShown(on display: String) -> Bool {
+        guard let id = item.lockID else { return false }
+        return store.lockUse(id).contains { $0.display.id == display && $0.everySpace }
+    }
+
+    private var help: String {
+        if store.isCatalogUnreadable { return "Open Wallpaper Settings once first, so macOS creates its video list." }
+        if store.lockChoices == nil { return "The lock screen settings could not be read." }
+        if item.lockID == nil { return "Shows it on a monitor's lock screen. The first time, a copy is converted for macOS." }
+        return "Shows it on a monitor's lock screen, on all of that monitor's Spaces."
+    }
 }
 
 /// One short line under a card's name: where the video shows on the desktop.
@@ -412,7 +443,7 @@ private struct WhereShown: View {
         var lines = monitors.map { item.isPanorama ? "Spanned across \($0.name)" : "Plays on \($0.name)" }
         if let id = item.lockID {
             lines.append(store.lockPlaces(id).map { "Lock screen on \($0)" }
-                ?? "In the lock screen list (pick it in Wallpaper Settings)")
+                ?? "Converted for the lock screen, but not shown on one")
         }
         return lines.isEmpty ? "Not on any desktop or lock screen" : lines.joined(separator: "\n")
     }
@@ -478,15 +509,11 @@ private struct ActionBar: View {
             .font(.callout)
             .foregroundStyle(.secondary)
         } else if let item = store.selected {
-            if item.lockID != nil {
-                HStack(spacing: 4) {
-                    Text("Pick it under “My Videos” in")
-                        .foregroundStyle(.secondary)
-                    Button("Wallpaper Settings") { store.openWallpaperSettings() }
-                        .buttonStyle(.link)
-                }
-                .font(.callout)
-                .lineLimit(1)
+            if let places = item.lockID.flatMap(store.lockPlaces), !store.isMissing(item) {
+                Text((item.displays.isEmpty ? "" : "On your desktop · ") + "Lock screen on \(places)")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             } else {
                 Text(store.isMissing(item) ? "File not found. Move it back, or remove it here."
                      : item.isPanorama ? (item.path.flatMap(store.fitText) ?? "Spread across your monitors")
@@ -509,14 +536,8 @@ private struct ActionBar: View {
                 .accessibilityLabel("Remove from My Videos")
                 .disabled(isBusy)
         }
-        if item.lockID != nil {
-            Button("Remove from Lock Screen List") { store.removeFromLockScreen(item) }
-                .disabled(isBusy)
-        } else {
-            Button("Add to Lock Screen List") { store.addToLockScreen(item) }
-                .disabled(isBusy || store.isCatalogUnreadable || store.isMissing(item))
-                .help(store.isCatalogUnreadable ? "Open Wallpaper Settings once first." : "Converts a copy for macOS")
-        }
+        LockScreenMenu(store: store, item: item)
+            .fixedSize()
         if item.path != nil, store.isSpanning {
             if let display = store.target, !store.spannedIDs.contains(display.id), !item.displays.contains(display.id) {
                 Button("Set on \(store.labels[display.id] ?? display.name)") {
