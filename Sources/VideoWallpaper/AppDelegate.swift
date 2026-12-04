@@ -47,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Left click opens the popover; right click shows a short menu.
     private func buildStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "play.rectangle", accessibilityDescription: "Video Wallpaper")
+        item.button?.image = MenuBarIcon.image
         item.button?.target = self
         item.button?.action = #selector(statusItemClicked)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
