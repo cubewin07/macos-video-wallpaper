@@ -1,6 +1,6 @@
 import AppKit
 
-/// The menu bar glyph: the app icon's play button, outlined, with the sun and a hill inside.
+/// The menu bar glyph: the app icon's sun setting into water, as a disc cut by two waves.
 /// A template image, so macOS tints it for light and dark menu bars and when highlighted.
 enum MenuBarIcon {
     static let image: NSImage = {
@@ -16,44 +16,28 @@ enum MenuBarIcon {
 
     /// Drawn in an 18 × 18 pt square; the drawing handler runs again at each screen's scale.
     static func draw(in context: CGContext) {
-        let button = playTriangle(center: CGPoint(x: 9.3, y: 9), height: 15, radius: 1.8)
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
         context.setFillColor(.black)
-        context.setStrokeColor(.black)
-
-        context.saveGState()
-        context.addPath(button)
-        context.clip()
-        let hill = CGMutablePath()
-        hill.move(to: CGPoint(x: 0, y: 0))
-        hill.addLine(to: CGPoint(x: 0, y: 7.2))
-        hill.addCurve(to: CGPoint(x: 18, y: 6.4), control1: CGPoint(x: 6, y: 9.6), control2: CGPoint(x: 10, y: 4.4))
-        hill.addLine(to: CGPoint(x: 18, y: 0))
-        hill.closeSubpath()
-        context.addPath(hill)
-        context.fillPath()
-        context.fillEllipse(in: CGRect(x: 6.3, y: 9.1, width: 3.4, height: 3.4))
-        context.restoreGState()
-
-        context.addPath(button)
-        context.setLineWidth(1.5)
-        context.setLineJoin(.round)
-        context.strokePath()
+        context.fillEllipse(in: CGRect(x: 1.75, y: 1.75, width: 14.5, height: 14.5))
+        // Gaps that widen towards the bottom, as in scripts/make-icon.swift.
+        context.setBlendMode(.clear)
+        context.setLineCap(.round)
+        for (y, width) in [(7.6, 1.3), (4.7, 1.5)] {
+            context.addPath(wave(y: y, amplitude: 0.6))
+            context.setLineWidth(width)
+            context.strokePath()
+        }
+        context.endTransparencyLayer()
     }
 
-    /// A play triangle pointing right with rounded corners, its centroid at `center`
-    /// (the same shape as in scripts/make-icon.swift).
-    private static func playTriangle(center: CGPoint, height: CGFloat, radius: CGFloat) -> CGPath {
-        let width = height * sqrt(3) / 2
-        let left = center.x - width / 3
-        let corners = [CGPoint(x: left, y: center.y + height / 2),
-                       CGPoint(x: left + width, y: center.y),
-                       CGPoint(x: left, y: center.y - height / 2)]
+    /// A sine wave across the square, one period long.
+    private static func wave(y: CGFloat, amplitude: CGFloat) -> CGPath {
         let path = CGMutablePath()
-        path.move(to: CGPoint(x: left, y: center.y))
-        for index in 0..<3 {
-            path.addArc(tangent1End: corners[index], tangent2End: corners[(index + 1) % 3], radius: radius)
+        for step in 0...36 {
+            let t = CGFloat(step) / 36
+            let point = CGPoint(x: 18 * t, y: y + amplitude * sin((t + 0.1) * 2 * .pi))
+            step == 0 ? path.move(to: point) : path.addLine(to: point)
         }
-        path.closeSubpath()
         return path
     }
 }

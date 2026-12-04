@@ -1,5 +1,5 @@
-// Draws the app icon: a glassy play button with a dusk landscape inside it, on a night-blue
-// tile: a video that is a wallpaper. To redraw packaging/AppIcon.icns:
+// Draws the app icon: a sun setting into water on a night-blue tile, cut by waves that
+// widen towards the bottom. The menu bar glyph (MenuBarIcon.swift) is the same sun. To redraw packaging/AppIcon.icns:
 //   swift scripts/make-icon.swift /tmp/AppIcon.iconset
 //   iconutil -c icns /tmp/AppIcon.iconset -o packaging/AppIcon.icns
 // A path ending in .png writes a single 1024 px image instead.
@@ -15,32 +15,27 @@ func gradient(_ colors: [UInt32], _ locations: [CGFloat]) -> CGGradient {
                colors: colors.map { color($0) } as CFArray, locations: locations)!
 }
 
-/// A play triangle pointing right with rounded corners, its centroid at `center`.
-func playTriangle(center: CGPoint, height: CGFloat, radius: CGFloat) -> CGPath {
-    let width = height * sqrt(3) / 2
-    let left = center.x - width / 3
-    let corners = [CGPoint(x: left, y: center.y + height / 2),
-                   CGPoint(x: left + width, y: center.y),
-                   CGPoint(x: left, y: center.y - height / 2)]
+/// A sine wave across `x0...x1`, one period long.
+func wave(y: CGFloat, amplitude: CGFloat, from x0: CGFloat, to x1: CGFloat) -> CGPath {
     let path = CGMutablePath()
-    path.move(to: CGPoint(x: left, y: center.y))
-    for index in 0..<3 {
-        path.addArc(tangent1End: corners[index], tangent2End: corners[(index + 1) % 3], radius: radius)
+    for step in 0...120 {
+        let t = CGFloat(step) / 120
+        let point = CGPoint(x: x0 + (x1 - x0) * t, y: y + amplitude * sin((t + 0.1) * 2 * .pi))
+        step == 0 ? path.move(to: point) : path.addLine(to: point)
     }
-    path.closeSubpath()
     return path
 }
 
 func drawIcon(in context: CGContext) {
-    let tile = CGRect(x: 100, y: 100, width: 824, height: 824)
     // The macOS icon grid: an 824 pt rounded tile centred on the 1024 canvas.
+    let tile = CGRect(x: 100, y: 100, width: 824, height: 824)
     let shape = CGPath(roundedRect: tile, cornerWidth: 185, cornerHeight: 185, transform: nil)
 
     // The tile, with the soft shadow macOS icons sit on.
     context.saveGState()
-    context.setShadow(offset: CGSize(width: 0, height: -12), blur: 30, color: color(0x000000, 0.4))
+    context.setShadow(offset: CGSize(width: 0, height: -12), blur: 30, color: color(0x000000, 0.35))
     context.addPath(shape)
-    context.setFillColor(color(0x0B1030))
+    context.setFillColor(color(0x120F33))
     context.fillPath()
     context.restoreGState()
 
@@ -48,84 +43,38 @@ func drawIcon(in context: CGContext) {
     context.addPath(shape)
     context.clip()
 
-    // Night blue, lighter towards the top, with a violet glow where the button sits.
-    context.drawLinearGradient(gradient([0x2A2F6E, 0x141943, 0x090C24], [0, 0.55, 1]),
+    // Night sky, with a warm glow around the sun.
+    context.drawLinearGradient(gradient([0x2D2670, 0x120F33], [0, 1]),
                                start: CGPoint(x: 0, y: tile.maxY), end: CGPoint(x: 0, y: tile.minY), options: [])
-    context.drawRadialGradient(
-        CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
-                   colors: [color(0x8B5CF6, 0.55), color(0x8B5CF6, 0)] as CFArray, locations: [0, 1])!,
-        startCenter: CGPoint(x: 540, y: 520), startRadius: 0,
-        endCenter: CGPoint(x: 540, y: 520), endRadius: 420, options: [])
+    let glow = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+                          colors: [color(0xFF7A85, 0.38), color(0xFF7A85, 0)] as CFArray, locations: [0, 1])!
+    context.drawRadialGradient(glow, startCenter: CGPoint(x: 512, y: 480), startRadius: 0,
+                               endCenter: CGPoint(x: 512, y: 480), endRadius: 430, options: [])
 
-    let center = CGPoint(x: 532, y: 512)
-    let height: CGFloat = 580
-    let radius: CGFloat = 64
-
-    let button = playTriangle(center: center, height: height, radius: radius)
-
-    // A warm glow under the button.
+    // The sun, setting into water: gaps that widen towards the bottom are cut out of it.
+    context.beginTransparencyLayer(auxiliaryInfo: nil)
+    let disc = CGRect(x: 262, y: 270, width: 500, height: 500)
     context.saveGState()
-    context.setShadow(offset: CGSize(width: 0, height: -18), blur: 50, color: color(0xFF7A59, 0.55))
-    context.addPath(button)
-    context.setFillColor(color(0xFFB067))
-    context.fillPath()
-    context.restoreGState()
-
-    // The scene inside the button.
-    context.saveGState()
-    context.addPath(button)
+    context.addEllipse(in: disc)
     context.clip()
-    let top = center.y + height / 2, bottom = center.y - height / 2
-    context.drawLinearGradient(gradient([0x3B2A86, 0x9B4A9A, 0xF0707A, 0xFFC27A], [0, 0.4, 0.72, 1]),
-                               start: CGPoint(x: 0, y: top), end: CGPoint(x: 0, y: center.y - 40), options: [.drawsAfterEndLocation])
-
-    // The sun, with a halo.
-    let sun = CGPoint(x: 540, y: 552)
-    context.drawRadialGradient(
-        CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
-                   colors: [color(0xFFF1C9, 0.7), color(0xFFF1C9, 0)] as CFArray, locations: [0, 1])!,
-        startCenter: sun, startRadius: 60, endCenter: sun, endRadius: 170, options: [])
-    context.setFillColor(color(0xFFF4D6))
-    context.fillEllipse(in: CGRect(x: sun.x - 58, y: sun.y - 58, width: 116, height: 116))
-
-    // Three ranges of hills, darker as they come closer.
-    func hills(_ points: [CGPoint], _ fill: CGColor) {
-        let path = CGMutablePath()
-        path.move(to: CGPoint(x: 300, y: bottom - 10))
-        path.addLine(to: CGPoint(x: 300, y: points[0].y))
-        var last = CGPoint(x: 300, y: points[0].y)
-        for point in points {
-            path.addCurve(to: point, control1: CGPoint(x: (last.x + point.x) / 2, y: last.y),
-                          control2: CGPoint(x: (last.x + point.x) / 2, y: point.y))
-            last = point
-        }
-        path.addLine(to: CGPoint(x: last.x, y: bottom - 10))
-        path.closeSubpath()
-        context.addPath(path)
-        context.setFillColor(fill)
-        context.fillPath()
-    }
-    hills([CGPoint(x: 300, y: 500), CGPoint(x: 430, y: 525), CGPoint(x: 600, y: 470), CGPoint(x: 890, y: 505)], color(0xB0568A))
-    hills([CGPoint(x: 300, y: 420), CGPoint(x: 470, y: 455), CGPoint(x: 640, y: 405), CGPoint(x: 890, y: 440)], color(0x5E2F78))
-    hills([CGPoint(x: 300, y: 350), CGPoint(x: 420, y: 330), CGPoint(x: 590, y: 372), CGPoint(x: 890, y: 320)], color(0x221A4A))
-
-    // Glass: a sheen over the top half.
-    context.drawLinearGradient(
-        CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
-                   colors: [color(0xFFFFFF, 0.28), color(0xFFFFFF, 0)] as CFArray, locations: [0, 1])!,
-        start: CGPoint(x: 0, y: top), end: CGPoint(x: 0, y: center.y + 20), options: [])
+    context.drawLinearGradient(gradient([0xFFE6A8, 0xFF9A6B, 0xF0507E], [0, 0.5, 1]),
+                               start: CGPoint(x: 0, y: disc.maxY), end: CGPoint(x: 0, y: disc.minY), options: [])
     context.restoreGState()
+    context.setBlendMode(.clear)
+    context.setLineCap(.round)
+    for (y, width) in [(470.0, 18.0), (395.0, 26.0), (325.0, 34.0)] {
+        context.addPath(wave(y: y, amplitude: 12, from: 200, to: 824))
+        context.setLineWidth(width)
+        context.strokePath()
+    }
+    context.endTransparencyLayer()
 
-    // A thin bright rim around the button.
-    context.addPath(button)
-    context.setStrokeColor(color(0xFFFFFF, 0.35))
-    context.setLineWidth(5)
-    context.strokePath()
-
-    // And a faint one along the tile's edge.
+    // A faint sheen over the top of the tile, and a thin rim along its edge.
+    let sheen = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+                           colors: [color(0xFFFFFF, 0.08), color(0xFFFFFF, 0)] as CFArray, locations: [0, 1])!
+    context.drawLinearGradient(sheen, start: CGPoint(x: 0, y: tile.maxY), end: CGPoint(x: 0, y: tile.midY), options: [])
     context.resetClip()
-    let inset = tile.insetBy(dx: 2, dy: 2)
-    context.addPath(CGPath(roundedRect: inset, cornerWidth: 183, cornerHeight: 183, transform: nil))
+    context.addPath(CGPath(roundedRect: tile.insetBy(dx: 2, dy: 2), cornerWidth: 183, cornerHeight: 183, transform: nil))
     context.setStrokeColor(color(0xFFFFFF, 0.12))
     context.setLineWidth(4)
     context.strokePath()

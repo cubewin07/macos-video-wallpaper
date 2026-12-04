@@ -43,7 +43,7 @@ ditto "dist/Video Wallpaper.app" "/Applications/Video Wallpaper.app"   # optiona
 
 Then:
 
-1. **Click the play-button icon** in the menu bar for quick controls: change or pause each monitor's video, pause everything, start at login, show in Dock, open the data folder. Right-click it for *Open Gallery* and *Quit*.
+1. **Click the sun icon** in the menu bar for quick controls: change or pause each monitor's video, pause everything, start at login, show in Dock, open the data folder. Right-click it for *Open Gallery* and *Quit*.
 2. **Open Gallery…** and click **Add Videos…** to add MP4 or MOV files. The app remembers where they are and never copies or changes them.
 3. **Desktop:** select a monitor and a video, then *Set on …*, or double-click the video.
 4. **Lock screen:** open a video's *Lock Screen* menu and tick a monitor, or *All Monitors*.
