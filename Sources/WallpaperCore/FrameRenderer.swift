@@ -75,7 +75,8 @@ public final class FrameRenderer: @unchecked Sendable {
     /// buffer is not 4:2:0. The textures are kept alive until `commands` completes.
     @discardableResult
     public func encode(_ buffer: CVPixelBuffer, into target: MTLTexture, videoRect: CGRect,
-                       effects: VideoEffects, commands: MTLCommandBuffer) -> Bool {
+                       effects: VideoEffects, windowEffect: WindowEffect = .none,
+                       commands: MTLCommandBuffer) -> Bool {
         guard CVPixelBufferGetPlaneCount(buffer) == 2, videoRect.width > 0, videoRect.height > 0 else { return false }
         func plane(_ index: Int, _ format: MTLPixelFormat) -> CVMetalTexture? {
             var texture: CVMetalTexture?
@@ -97,6 +98,16 @@ public final class FrameRenderer: @unchecked Sendable {
         var params: [Float] = [
             Float(videoRect.minX), Float(videoRect.minY), Float(videoRect.width), Float(videoRect.height),
             Float(effects.saturation), Float(effects.brightness), Float(effects.warmth), Float(effects.blur),
+            Float(windowEffect.focusRect.minX), Float(windowEffect.focusRect.minY),
+            Float(windowEffect.focusRect.width), Float(windowEffect.focusRect.height),
+            Float(windowEffect.focusStrength), Float(windowEffect.focusBlur),
+            Float(windowEffect.focusDim), Float(windowEffect.focusFeather),
+            Float(windowEffect.revealRect.minX), Float(windowEffect.revealRect.minY),
+            Float(windowEffect.revealRect.width), Float(windowEffect.revealRect.height),
+            Float(windowEffect.revealStrength), Float(windowEffect.revealLift),
+            Float(windowEffect.zoom), 0,
+            Float(windowEffect.zoomAnchor.x), Float(windowEffect.zoomAnchor.y),
+            0, 0,
         ]
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentTexture(lumaTexture, index: 0)
@@ -129,7 +140,31 @@ public final class FrameRenderer: @unchecked Sendable {
         float2 p = float2((id << 1) & 2, id & 2);
         Out out; out.position = float4(p * 2 - 1, 0, 1); return out;
     }
-    struct Params { float2 origin; float2 size; float saturation; float brightness; float warmth; float blur; };
+    struct Params {
+        float2 origin;
+        float2 size;
+        float saturation;
+        float brightness;
+        float warmth;
+        float blur;
+        float4 focusRect;
+        float focusStrength;
+        float focusBlur;
+        float focusDim;
+        float focusFeather;
+        float4 revealRect;
+        float revealStrength;
+        float revealLift;
+        float zoom;
+        float _pad;
+        float2 zoomAnchor;
+        float2 _pad2;
+    };
+    float sdBox(float2 pos, float4 rect) {
+        float2 halfSize = rect.zw * 0.5;
+        float2 d = abs(pos - (rect.xy + halfSize)) - halfSize;
+        return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+    }
     float3 rgb(texture2d<float> luma, texture2d<float> chroma, sampler s, float2 uv) {
         float y = (luma.sample(s, uv).r - 16.0 / 255) * (255.0 / 219);
         float2 c = (chroma.sample(s, uv).rg - 128.0 / 255) * (255.0 / 224);
@@ -138,19 +173,43 @@ public final class FrameRenderer: @unchecked Sendable {
     fragment float4 fragmentMain(Out in [[stage_in]], texture2d<float> luma [[texture(0)]],
                                  texture2d<float> chroma [[texture(1)]], constant Params &p [[buffer(0)]]) {
         constexpr sampler s(filter::linear, address::clamp_to_edge);
-        float2 uv = (in.position.xy - p.origin) / p.size;
+        float2 samplePos = p.zoom > 1.0001
+            ? p.zoomAnchor + (in.position.xy - p.zoomAnchor) / p.zoom
+            : in.position.xy;
+        float2 uv = (samplePos - p.origin) / p.size;
+
+        float focusMask = (p.focusStrength > 0.001 && p.focusRect.z > 0.0 && p.focusRect.w > 0.0)
+            ? (1.0 - smoothstep(0.0, max(p.focusFeather, 1.0), sdBox(in.position.xy, p.focusRect))) * p.focusStrength
+            : 0.0;
+        float revealFeather = max(min(p.revealRect.z, p.revealRect.w) * 0.35, 48.0);
+        float revealMask = (p.revealStrength > 0.001 && p.revealRect.z > 0.0 && p.revealRect.w > 0.0)
+            ? (1.0 - smoothstep(0.0, revealFeather, sdBox(in.position.xy, p.revealRect))) * p.revealStrength * (1.0 - focusMask)
+            : 0.0;
+
+        float blur = max(p.blur, focusMask * p.focusBlur);
         float3 color;
-        if (p.blur > 0) {
-            // 3 x 3 taps spread over the radius; enough for a soft background.
-            float2 step = p.blur / p.size;
-            color = 0;
-            for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) color += rgb(luma, chroma, s, uv + float2(x, y) * step);
-            color /= 9;
+        if (blur > 0.01) {
+            // 13-tap 2-ring weighted kernel: smooth enough for window-behind blur in one pass.
+            float2 step = blur / p.size;
+            color = rgb(luma, chroma, s, uv) * 0.20;
+            color += rgb(luma, chroma, s, uv + float2(-0.45, -0.45) * step) * 0.10;
+            color += rgb(luma, chroma, s, uv + float2( 0.45, -0.45) * step) * 0.10;
+            color += rgb(luma, chroma, s, uv + float2(-0.45,  0.45) * step) * 0.10;
+            color += rgb(luma, chroma, s, uv + float2( 0.45,  0.45) * step) * 0.10;
+            for (int x = -1; x <= 1; x++) {
+                for (int y = -1; y <= 1; y++) {
+                    if (x == 0 && y == 0) continue;
+                    color += rgb(luma, chroma, s, uv + float2(x, y) * step) * 0.05;
+                }
+            }
         } else {
             color = rgb(luma, chroma, s, uv);
         }
+
+        float sat = p.saturation * (1.0 - 0.2 * p.focusDim * focusMask);
+        float bright = p.brightness * (1.0 - p.focusDim * focusMask) * (1.0 + p.revealLift * revealMask);
         float grey = dot(color, float3(0.2126, 0.7152, 0.0722));
-        color = mix(float3(grey), color, p.saturation) * p.brightness;
+        color = mix(float3(grey), color, sat) * bright;
         color *= float3(1 + 0.12 * p.warmth, 1, 1 - 0.12 * p.warmth);
         return float4(saturate(color), 1);
     }

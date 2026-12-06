@@ -7,6 +7,7 @@ import Testing
 struct FrameRendererTests {
     /// BT.709 video-range Y, Cb, Cr for some colours.
     static let white: (UInt8, UInt8, UInt8) = (235, 128, 128)
+    static let grey: (UInt8, UInt8, UInt8) = (126, 128, 128)
     static let red: (UInt8, UInt8, UInt8) = (63, 102, 240)
     static let blue: (UInt8, UInt8, UInt8) = (32, 240, 118)
 
@@ -40,7 +41,8 @@ struct FrameRendererTests {
     }
 
     /// Renders into a small offscreen texture and returns the BGRA pixel at (x, y) as RGB.
-    private func render(_ buffer: CVPixelBuffer, effects: VideoEffects = .none, videoRect: CGRect? = nil,
+    private func render(_ buffer: CVPixelBuffer, effects: VideoEffects = .none,
+                        windowEffect: WindowEffect = .none, videoRect: CGRect? = nil,
                         at points: [(Int, Int)]) throws -> [(Int, Int, Int)] {
         let renderer = try #require(FrameRenderer())
         let size = (width: 64, height: 32)
@@ -51,7 +53,8 @@ struct FrameRendererTests {
         let target = try #require(renderer.device.makeTexture(descriptor: descriptor))
         let commands = try #require(renderer.queue.makeCommandBuffer())
         let rect = videoRect ?? CGRect(x: 0, y: 0, width: size.width, height: size.height)
-        #expect(renderer.encode(buffer, into: target, videoRect: rect, effects: effects, commands: commands))
+        #expect(renderer.encode(buffer, into: target, videoRect: rect, effects: effects,
+                                windowEffect: windowEffect, commands: commands))
         commands.commit()
         commands.waitUntilCompleted()
         var bytes = [UInt8](repeating: 0, count: size.width * size.height * 4)
@@ -100,5 +103,62 @@ struct FrameRendererTests {
         #expect(VideoEffects(parsing: "saturation=0.6, warmth=3,blur=4") == VideoEffects(saturation: 0.6, warmth: 1, blur: 4))
         #expect(VideoEffects(parsing: "glow=1") == nil)
         #expect(VideoEffects(parsing: "")?.isNeutral == true)
+    }
+
+    @Test func focusDimDarkensInsideAndFeathersOutside() throws {
+        let effect = WindowEffect(
+            focusRect: CGRect(x: 0, y: 0, width: 20, height: 32),
+            focusStrength: 1,
+            focusBlur: 0,
+            focusDim: 0.5,
+            focusFeather: 16
+        )
+        let pixels = try render(frame(left: Self.white, right: Self.white), windowEffect: effect,
+                                at: [(10, 16), (28, 16), (56, 16)])
+        // Inside focusRect: dimmed by 0.5 -> ~128.
+        #expect(near(pixels[0], (128, 128, 128), within: 6), "inside came out \(pixels[0])")
+        // In the feather band (8 px outside): brighter than inside, darker than outside.
+        #expect(pixels[1].0 > pixels[0].0 && pixels[1].0 < pixels[2].0, "feather came out \(pixels)")
+        // Well outside focusRect + feather: full white.
+        #expect(near(pixels[2], (255, 255, 255), within: 4), "outside came out \(pixels[2])")
+    }
+
+    @Test func focusBlurBlendsEdgeInsideAndLeavesOutsideSharp() throws {
+        let effect = WindowEffect(
+            focusRect: CGRect(x: 0, y: 0, width: 40, height: 16),
+            focusStrength: 1,
+            focusBlur: 8,
+            focusDim: 0,
+            focusFeather: 2
+        )
+        // Edge between red (x < 32) and blue (x >= 32): blurred at (32, 8), sharp at (33, 28).
+        let pixels = try render(frame(left: Self.red, right: Self.blue), windowEffect: effect,
+                                at: [(32, 8), (33, 28)])
+        #expect(pixels[0].0 > 40 && pixels[0].2 > 40, "blurred edge should mix red and blue: \(pixels[0])")
+        #expect(near(pixels[1], (0, 0, 255), within: 14), "outside focus should stay blue: \(pixels[1])")
+    }
+
+    @Test func revealLiftBrightensUncoveredAreaAndYieldsToFocus() throws {
+        let effect = WindowEffect(
+            focusRect: CGRect(x: 0, y: 0, width: 20, height: 32),
+            focusStrength: 1,
+            focusBlur: 0,
+            focusDim: 0,
+            focusFeather: 4,
+            revealRect: CGRect(x: 0, y: 0, width: 64, height: 32),
+            revealStrength: 1,
+            revealLift: 0.3
+        )
+        // Inside focusRect (10, 16), reveal is suppressed; at (48, 16) reveal lifts mid-grey.
+        let pixels = try render(frame(left: Self.grey, right: Self.grey), windowEffect: effect,
+                                at: [(10, 16), (48, 16)])
+        #expect(pixels[1].0 > pixels[0].0 + 20, "reveal should brighten outside focus: \(pixels)")
+    }
+
+    @Test func zoomPullsPixelsTowardAnchor() throws {
+        // Without zoom, x = 33 is blue (right half). Zooming 1.5x toward anchor (0, 16) pulls red from the left across x = 33.
+        let effect = WindowEffect(zoom: 1.5, zoomAnchor: CGPoint(x: 0, y: 16))
+        let pixels = try render(frame(left: Self.red, right: Self.blue), windowEffect: effect, at: [(33, 16)])
+        #expect(near(pixels[0], (255, 0, 0), within: 14), "expected zoomed red at x=33, got \(pixels[0])")
     }
 }
