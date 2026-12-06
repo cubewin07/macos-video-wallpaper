@@ -28,6 +28,7 @@ A small menu bar app. No `sudo`, no SIP changes, nothing touched outside your ho
 | 🌄 **Span across monitors** | Spread one wide video across your monitors as they are arranged. One player drives them all, so they stay in step. |
 | 🎬 **Scene studio** | Trim a clip, choose what stays in view when a monitor crops it, and blend the end into the start for a loop with no jump. |
 | 🌙 **Evening lighting** | Videos warm up in the evening, dim before bedtime and fade back in the morning. Scenes can switch to a night version. |
+| 🪟 **React to windows** | Blurs and dims behind the focused window and subtly reveals uncovered desktop regions. Off on battery or heat. |
 | 🔋 **Saves power** | Pauses on battery, when the Mac runs hot, and on a monitor hidden behind a full-screen app. No Screen Recording permission needed. |
 | ⌨️ **`vwall` command line** | Add, list, remove and set lock screen videos, and make scenes, from a script. |
 
@@ -62,6 +63,7 @@ Then:
 - **Spanned:** the *Separate / Spanned* switch spreads one video across monitors, cropped to fill them, starting on the monitors it fits best. Each monitor's *Span* button adds it or takes it out. A line under the monitors says how many monitors wide the video is, how much is cut off, and suggests a better set. Setting a video on a spanned monitor takes only that monitor out; *Separate* brings back each monitor's earlier video.
 - **New Scene (studio):** pick a clip, set Start and End, click the preview to choose the focus point, and keep *Seamless loop* on. The scene is made no taller than your tallest monitor, as silent HEVC, and can also get a lock screen version so a lock screen needs no conversion later. Scenes are kept in the data folder under `scenes/`; removing one from My Videos moves it to the Trash.
 - **Evening lighting:** off by default; turn it on in the *Evening* section of the popover or the gallery's gear. Videos warm up from the evening (19:00), dim over the hour before bedtime (23:00), stay warm and dim until you wake (07:00), then fade back over 30 minutes. Click a time to change it. *Gentle*, *Medium*, *Strong* or *Custom* sets how warm and dark it gets, and *Preview the bedtime look* shows it now. By day nothing is drawn differently; while the look is on, videos draw through Metal (about 6 points more CPU, see [render-pipeline.md](./docs/render-pipeline.md)).
+- **React to windows:** off by default; turn it on in the popover or the gallery's gear. Blurs and dims behind the focused window and subtly reveals and zooms into areas of the desktop as windows uncover them; *Adjust…* tunes the blur, dimming and reveal strength. Uses the Metal path while active, and turns itself off automatically on battery power or when macOS reports the Mac is hot.
 - **Saving power:** each pause rule (battery, heat, hidden monitor) can be turned off in the popover or the gear. The last frame stays on screen while paused.
 - **Settings (gear):** start at login. Move the app to its permanent folder, such as `/Applications`, before turning this on.
 
