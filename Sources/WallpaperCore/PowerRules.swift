@@ -9,6 +9,12 @@ public struct PowerConditions: Equatable, Sendable {
         self.onBattery = onBattery
         self.thermalState = thermalState
     }
+
+    /// Window-aware Metal effects and fast window polling turn off automatically on battery
+    /// or under serious thermal pressure (issues #6, #12), even if playback itself keeps going.
+    public var disablesHeavyEffects: Bool {
+        onBattery || thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+    }
 }
 
 /// Why desktop videos stop to save power. Each one clears on its own.
