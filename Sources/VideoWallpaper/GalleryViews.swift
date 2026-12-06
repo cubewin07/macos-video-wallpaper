@@ -750,9 +750,26 @@ struct SettingsControls: View {
             row("Pause behind full-screen apps",
                 isOn: Binding(get: { store.pausesWhenCovered }, set: { store.setPausesWhenCovered($0) }))
             row("Show in Dock", isOn: Binding(get: { store.showsInDock }, set: { store.setShowsInDock($0) }))
+            row("React to windows", isOn: Binding(
+                get: { store.windowAwareness.isOn },
+                set: { on in store.setWindowAwareness { $0.isOn = on } }))
+                .help("Blurs and dims behind the focused window, and subtly reveals uncovered desktop")
+            if store.windowAwareness.isOn {
+                HStack(spacing: 6) {
+                    Text(store.windowAwarenessStatus).font(.caption).foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    Button("Adjust…") { showsWindowAware = true }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                        .popover(isPresented: $showsWindowAware, arrowEdge: .trailing) {
+                            WindowAwarePopover(store: store)
+                        }
+                }
+            }
         }
     }
 
+    @State private var showsWindowAware = false
     /// Label on the left, switch on the right edge.
     private func row(_ title: String, isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {

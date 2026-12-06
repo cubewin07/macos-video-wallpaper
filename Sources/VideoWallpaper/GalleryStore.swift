@@ -46,6 +46,9 @@ final class GalleryStore {
     /// Warm and dim through the evening (#11), and what it is doing now.
     private(set) var evening = EveningLighting.standard
     private(set) var clock = SceneClock.state(atMinute: 0, lighting: .standard)
+    /// Window-aware blur, dim and reveal (#12).
+    private(set) var windowAwareness = WindowAwareness.standard
+    private(set) var powerConditions = PowerConditions(onBattery: false, thermalState: .nominal)
     /// Monitors paused because windows hide them.
     private(set) var coveredDisplays: Set<String> = []
     /// The video spread across all monitors, if any.
@@ -116,6 +119,8 @@ final class GalleryStore {
         pausesWhenCovered = model.settings.pausesWhenCovered
         evening = model.settings.evening
         clock = model.clock
+        windowAwareness = model.settings.windowAwareness
+        powerConditions = model.power.conditions
         coveredDisplays = model.player.coveredDisplays
         panorama = model.settings.panorama.map { URL(fileURLWithPath: $0) }
         model.refreshPlayer()
@@ -704,6 +709,20 @@ final class GalleryStore {
         case .windDown: return "Bedtime look until \(text(evening.wake))"
         case .morning: return "Fading back · normal by \(text(evening.wake + EveningLighting.fadeOut))"
         }
+    }
+
+    // MARK: - Window-aware wallpaper
+
+    func setWindowAwareness(_ change: (inout WindowAwareness) -> Void) {
+        save { change(&$0.windowAwareness) }
+    }
+
+    var windowAwarenessStatus: String {
+        if powerConditions.onBattery { return "Off on battery power" }
+        if powerConditions.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue {
+            return "Off while your Mac is hot"
+        }
+        return "Active behind the focused window"
     }
 
     func setShowsInDock(_ shows: Bool) {
