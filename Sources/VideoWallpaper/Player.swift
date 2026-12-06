@@ -63,17 +63,34 @@ final class Player {
     var preferredVariant: String? { didSet { if preferredVariant != oldValue { apply() } } }
     private var outputs: [String: Output] = [:]
     private var span: Span?
+    private var lastWindowState: (snapshot: WindowSnapshot, focusedWindow: WindowInfo?) = (
+        WindowSnapshot(windows: []), nil
+    )
 
     /// Looks drawn on every desktop video. Neutral keeps the plain layers, which cost nothing extra;
-    /// turning effects on or off swaps the layers, changing them only redraws.
+    /// turning Metal on or off swaps the layers in place, changing effects only redraws.
     var effects = VideoEffects.none {
         didSet {
             guard effects != oldValue else { return }
-            if effects.isNeutral != oldValue.isNeutral { return swapLayers() }
+            let wasMetal = !oldValue.isNeutral || windowEffectsActive
+            if wasMetal != usesMetal { return swapLayers() }
             outputs.values.forEach { $0.effect?.effects = effects }
             span?.effect?.effects = effects
         }
     }
+    var windowAwareness = WindowAwareness.standard
+    var windowEffectsActive = false {
+        didSet {
+            guard windowEffectsActive != oldValue else { return }
+            let wasMetal = !effects.isNeutral || oldValue
+            if wasMetal != usesMetal { return swapLayers() }
+            if !windowEffectsActive {
+                pushWindows(snapshot: lastWindowState.snapshot, focusedWindow: lastWindowState.focusedWindow)
+            }
+        }
+    }
+    private var usesMetal: Bool { !effects.isNeutral || windowEffectsActive }
+
     /// Made once, when effects are first used.
     private lazy var renderer: FrameRenderer? = {
         let renderer = FrameRenderer()
@@ -81,16 +98,17 @@ final class Player {
         return renderer
     }()
 
-    /// An effect source for a new player, or nil while effects are off.
+    /// An effect source for a new player, or nil while no Metal effect is active.
     private func makeEffect(_ player: AVQueuePlayer) -> EffectSource? {
-        guard !effects.isNeutral, let renderer else { return nil }
-        return EffectSource(player: player, renderer: renderer, effects: effects)
+        guard usesMetal, let renderer else { return nil }
+        return EffectSource(player: player, renderer: renderer, effects: effects,
+                            windowAwareness: windowAwareness, windowEffectsActive: windowEffectsActive)
     }
 
     /// Switches every window between the plain layer and the effect layer. The players are kept,
     /// so the videos carry on from where they are instead of starting their loops again.
     private func swapLayers() {
-        log("effects \(effects.isNeutral ? "off" : "on: \(effects)")")
+        log("metal \(usesMetal ? "on: effects=\(effects), windows=\(windowEffectsActive)" : "off")")
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (id, var output) in outputs {
@@ -98,7 +116,7 @@ final class Player {
             output.effect?.stop()
             output.layer.removeFromSuperlayer()
             output.effect = makeEffect(output.player)
-            output.layer = output.effect?.makeLayer(in: view) ?? {
+            output.layer = output.effect?.makeLayer(in: view, displayID: id) ?? {
                 let layer = AVPlayerLayer(player: output.player)
                 view.layer?.addSublayer(layer)
                 return layer
@@ -109,10 +127,11 @@ final class Player {
         if var span {
             span.effect?.stop()
             span.effect = makeEffect(span.player)
-            for view in span.windows.values.compactMap(\.contentView) {
+            for (id, window) in span.windows {
+                guard let view = window.contentView else { continue }
                 view.layer?.sublayers?.forEach { $0.removeFromSuperlayer() }
                 if let effect = span.effect {
-                    _ = effect.makeLayer(in: view)
+                    _ = effect.makeLayer(in: view, displayID: id)
                 } else {
                     view.layer?.addSublayer(AVPlayerLayer(player: span.player))
                 }
@@ -122,7 +141,29 @@ final class Player {
         CATransaction.commit()
         // Places the panorama's new layers.
         if span != nil { apply() }
+        if windowEffectsActive {
+            pushWindows(snapshot: lastWindowState.snapshot, focusedWindow: lastWindowState.focusedWindow)
+        }
         updatePlayback()
+    }
+
+    func updateWindows(snapshot: WindowSnapshot, focusedWindow: WindowInfo?) {
+        lastWindowState = (snapshot, focusedWindow)
+        pushWindows(snapshot: snapshot, focusedWindow: focusedWindow)
+    }
+
+    private func pushWindows(snapshot: WindowSnapshot, focusedWindow: WindowInfo?) {
+        var displays: [String: (bounds: CGRect, scale: CGFloat)] = [:]
+        for screen in NSScreen.screens {
+            guard let id = screen.displayUUID, let number = screen.displayID else { continue }
+            displays[id] = (CGDisplayBounds(number), screen.backingScaleFactor)
+        }
+        outputs.values.forEach {
+            $0.effect?.updateWindows(snapshot: snapshot, focusedWindow: focusedWindow,
+                                     displays: displays, settings: windowAwareness, active: windowEffectsActive)
+        }
+        span?.effect?.updateWindows(snapshot: snapshot, focusedWindow: focusedWindow,
+                                    displays: displays, settings: windowAwareness, active: windowEffectsActive)
     }
 
     private func close(_ output: Output) {
@@ -194,9 +235,12 @@ final class Player {
         for (id, target) in wanted {
             if let output = outputs[id] {
                 output.window.setFrame(target.screen.frame, display: true)
+                if let effectLayer = output.layer as? EffectLayer {
+                    effectLayer.contentsScale = target.screen.backingScaleFactor
+                }
                 layOut(output)
             } else {
-                outputs[id] = makeOutput(target.url, target.playback, on: target.screen, playing: shouldPlay(id))
+                outputs[id] = makeOutput(target.url, target.playback, on: target.screen, displayID: id, playing: shouldPlay(id))
                 log("playing \(target.playback.video.lastPathComponent) on \(target.screen.localizedName)")
                 loadSize(target.playback) { [weak self] size in
                     guard let self, var output = outputs[id], output.playback == target.playback else { return }
@@ -205,6 +249,9 @@ final class Player {
                     layOut(output)
                 }
             }
+        }
+        if windowEffectsActive {
+            pushWindows(snapshot: lastWindowState.snapshot, focusedWindow: lastWindowState.focusedWindow)
         }
         log("showing \(outputs.count) window(s)")
     }
@@ -276,7 +323,7 @@ final class Player {
                 view.layer?.backgroundColor = .black
                 window.contentView = view
                 if let effect = span.effect {
-                    _ = effect.makeLayer(in: view)
+                    _ = effect.makeLayer(in: view, displayID: id)
                 } else {
                     view.layer?.addSublayer(AVPlayerLayer(player: span.player))
                 }
@@ -285,6 +332,9 @@ final class Player {
             }
             window.setFrame(screen.frame, display: false)
             guard let layer = window.contentView?.layer?.sublayers?.first else { continue }
+            if let effectLayer = layer as? EffectLayer {
+                effectLayer.contentsScale = screen.backingScaleFactor
+            }
             if let focus = span.focus, let size = span.videoSize {
                 // The focus is placed in the whole span, then each window shows its part.
                 let frame = Panorama.fillFrame(video: size, in: union, focus: focus)
@@ -336,7 +386,8 @@ final class Player {
         return (player, AVPlayerLooper(player: player, templateItem: item, timeRange: range))
     }
 
-    private func makeOutput(_ url: URL, _ playback: WallpaperScene.Playback, on screen: NSScreen, playing: Bool) -> Output {
+    private func makeOutput(_ url: URL, _ playback: WallpaperScene.Playback, on screen: NSScreen,
+                            displayID: String, playing: Bool) -> Output {
         let window = makeWindow(on: screen)
         let (player, looper) = makePlayer(playback)
         let view = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
@@ -346,7 +397,7 @@ final class Player {
         let effect = makeEffect(player)
         let layer: CALayer
         if let effect {
-            layer = effect.makeLayer(in: view)
+            layer = effect.makeLayer(in: view, displayID: displayID)
             effect.isPaused = !playing
         } else {
             layer = AVPlayerLayer(player: player)

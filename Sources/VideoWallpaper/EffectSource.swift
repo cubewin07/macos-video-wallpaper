@@ -7,10 +7,12 @@ import WallpaperCore
 /// view; `videoFrame` and `fillsFrame` say where the picture goes, as `frame` and `videoGravity`
 /// would on an `AVPlayerLayer`.
 final class EffectLayer: CAMetalLayer {
+    var displayID: String = ""
     var videoFrame: CGRect = .zero
     /// True: the picture is centred and cropped to fill `videoFrame` (`.resizeAspectFill`).
     /// False: `videoFrame` already has the picture's shape (`.resize`).
     var fillsFrame = true
+    var windowEffect: WindowEffect = .none
 
     /// Where the picture goes in the drawable, in pixels from the top left.
     func pixelRect(for picture: CGSize) -> CGRect {
@@ -46,17 +48,29 @@ final class EffectSource: NSObject {
     /// stays small; holding the items also keeps their identifiers from being reused.
     private var outputs: [ObjectIdentifier: (item: AVPlayerItem, output: AVPlayerItemVideoOutput)] = [:]
     private var layers: [EffectLayer] = []
+    private var reactions: [String: WindowReaction] = [:]
     private var link: CADisplayLink?
     private var lastFrame: CVPixelBuffer?
+    private var lastTick: CFTimeInterval?
 
     var effects: VideoEffects { didSet { if effects != oldValue { redraw() } } }
+    var windowAwareness: WindowAwareness = .standard
+    var windowEffectsActive = false
     /// Stops the refresh callbacks while the video is paused; the last frame stays on screen.
-    var isPaused = false { didSet { link?.isPaused = isPaused } }
+    var isPaused = false {
+        didSet {
+            if isPaused { lastTick = nil }
+            link?.isPaused = isPaused
+        }
+    }
 
-    init(player: AVQueuePlayer, renderer: FrameRenderer, effects: VideoEffects) {
+    init(player: AVQueuePlayer, renderer: FrameRenderer, effects: VideoEffects,
+         windowAwareness: WindowAwareness = .standard, windowEffectsActive: Bool = false) {
         self.player = player
         self.renderer = renderer
         self.effects = effects
+        self.windowAwareness = windowAwareness
+        self.windowEffectsActive = windowEffectsActive
         super.init()
     }
 
@@ -72,8 +86,9 @@ final class EffectSource: NSObject {
     }
 
     /// A layer for `view`'s window; place it with `place(_:frame:gravity:)`.
-    func makeLayer(in view: NSView) -> EffectLayer {
+    func makeLayer(in view: NSView, displayID: String = "") -> EffectLayer {
         let layer = EffectLayer()
+        layer.displayID = displayID
         layer.device = renderer.device
         layer.pixelFormat = .bgra8Unorm
         layer.contentsScale = view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1
@@ -91,27 +106,88 @@ final class EffectSource: NSObject {
         return layer
     }
 
+    func updateWindows(
+        snapshot: WindowSnapshot,
+        focusedWindow: WindowInfo?,
+        displays: [String: (bounds: CGRect, scale: CGFloat)],
+        settings: WindowAwareness,
+        active: Bool
+    ) {
+        windowAwareness = settings
+        windowEffectsActive = active
+        guard active else {
+            reactions = [:]
+            var changed = false
+            for layer in layers where layer.windowEffect != .none {
+                layer.windowEffect = .none
+                changed = true
+            }
+            if changed { redraw() }
+            return
+        }
+        var changed = false
+        for layer in layers where !layer.displayID.isEmpty {
+            guard let info = displays[layer.displayID] else { continue }
+            var reaction = reactions[layer.displayID] ?? WindowReaction()
+            reaction.update(snapshot: snapshot, focusedWindow: focusedWindow,
+                            displayBounds: info.bounds, scale: info.scale, settings: settings)
+            if isPaused {
+                let next = reaction.step(dt: 0, settings: settings)
+                if next != layer.windowEffect {
+                    layer.windowEffect = next
+                    changed = true
+                }
+            }
+            reactions[layer.displayID] = reaction
+        }
+        if changed { redraw() }
+    }
+
     func stop() {
         link?.invalidate()
         link = nil
+        lastTick = nil
         for (item, output) in outputs.values { item.remove(output) }
         outputs = [:]
         layers.forEach { $0.removeFromSuperlayer() }
         layers = []
+        reactions = [:]
         lastFrame = nil
     }
 
     @objc private func tick(_ link: CADisplayLink) {
+        let dt = lastTick.map { max(0, link.timestamp - $0) } ?? 0
+        lastTick = link.timestamp
+
+        var effectChanged = false
+        if windowEffectsActive {
+            for layer in layers where !layer.displayID.isEmpty {
+                guard var reaction = reactions[layer.displayID] else { continue }
+                let next = reaction.step(dt: dt, settings: windowAwareness)
+                reactions[layer.displayID] = reaction
+                if next != layer.windowEffect {
+                    layer.windowEffect = next
+                    effectChanged = true
+                }
+            }
+        }
+
         // An output added to an item that is already playing has no frames for a moment, which
         // would hold the last picture at every loop point.
         for queued in player.items() { _ = output(for: queued) }
-        guard let item = player.currentItem else { return }
-        let output = output(for: item)
-        let time = output.itemTime(forHostTime: CACurrentMediaTime())
-        guard output.hasNewPixelBuffer(forItemTime: time),
-              let frame = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) else { return }
-        lastFrame = frame
-        draw(frame)
+        if let item = player.currentItem {
+            let output = output(for: item)
+            let time = output.itemTime(forHostTime: CACurrentMediaTime())
+            if output.hasNewPixelBuffer(forItemTime: time),
+               let frame = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) {
+                lastFrame = frame
+                draw(frame)
+                return
+            }
+        }
+        if effectChanged, let lastFrame {
+            draw(lastFrame)
+        }
     }
 
     /// Shows a changed effect at once, even while paused.
@@ -126,7 +202,7 @@ final class EffectSource: NSObject {
         for layer in layers where layer.drawableSize.width > 0 {
             guard let drawable = layer.nextDrawable() else { continue }
             if renderer.encode(frame, into: drawable.texture, videoRect: layer.pixelRect(for: picture),
-                               effects: effects, commands: commands) {
+                               effects: effects, windowEffect: layer.windowEffect, commands: commands) {
                 drawables.append(drawable)
             }
         }
