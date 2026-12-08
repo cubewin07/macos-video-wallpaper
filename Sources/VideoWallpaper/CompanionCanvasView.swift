@@ -95,272 +95,487 @@ final class CompanionCanvasView: NSView {
     // MARK: - Spirit Fox
 
     private func drawFox(_ fox: FoxCompanion, scale: CGFloat, in ctx: CGContext) {
-        // Ground contact shadow
-        let shadowScale = max(0.35, 1.0 - fox.jumpHeight / (150.0 * scale))
+        drawFoxTrail(fox.trail, scale: scale, in: ctx)
+
+        // Ground contact shadow + warm ambient spirit aura
+        let shadowScale = max(0.35, 1.0 - fox.jumpHeight / (155.0 * scale))
         let shadowRect = CGRect(
-            x: fox.position.x - 40 * scale * shadowScale,
+            x: fox.position.x - 42 * scale * shadowScale,
             y: fox.position.y + 18 * scale,
-            width: 80 * scale * shadowScale,
-            height: 18 * scale * shadowScale
+            width: 84 * scale * shadowScale,
+            height: 17 * scale * shadowScale
         )
         ctx.saveGState()
-        ctx.setFillColor(NSColor(red: 0.04, green: 0.02, blue: 0.08, alpha: 0.34 * shadowScale).cgColor)
+        ctx.setFillColor(NSColor(red: 0.03, green: 0.02, blue: 0.07, alpha: 0.36 * shadowScale).cgColor)
         ctx.fillEllipse(in: shadowRect)
+
+        let auraCenter = CGPoint(x: fox.position.x, y: fox.position.y - fox.jumpHeight - 4 * scale)
+        let auraRadius = 56 * scale
+        if let aura = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: [
+                NSColor(red: 1.0, green: 0.72, blue: 0.32, alpha: 0.16).cgColor,
+                NSColor(red: 1.0, green: 0.60, blue: 0.24, alpha: 0.0).cgColor,
+            ] as CFArray,
+            locations: [0, 1]
+        ) {
+            ctx.drawRadialGradient(aura, startCenter: auraCenter, startRadius: 0,
+                                   endCenter: auraCenter, endRadius: auraRadius, options: [])
+        }
         ctx.restoreGState()
+
+        if fox.activity != .sleeping {
+            drawFoxTail(fox.tailSpine, scale: scale, in: ctx)
+        }
 
         ctx.saveGState()
         ctx.translateBy(x: fox.position.x, y: fox.position.y - fox.jumpHeight)
         if abs(fox.flipAngle) > 0.001 {
             ctx.rotate(by: fox.flipAngle)
         }
-        ctx.scaleBy(x: CGFloat(fox.facing * fox.squashX) * scale, y: CGFloat(fox.squashY) * scale)
+        let hScale = CGFloat(fox.facingSmooth * fox.squashX) * scale
+        ctx.scaleBy(x: hScale, y: CGFloat(fox.squashY) * scale)
+        if abs(fox.bodyPitch) > 0.001 && fox.activity != .sleeping {
+            ctx.rotate(by: fox.bodyPitch)
+        }
 
         if fox.activity == .sleeping {
-            drawSleepingFox(breathe: fox.breathePhase, tailPhase: fox.tailPhase, in: ctx)
+            drawSleepingFox(breathe: fox.breathePhase, in: ctx)
         } else {
             drawAwakeFox(fox, scale: scale, in: ctx)
         }
         ctx.restoreGState()
+
+        if fox.activity == .sleeping {
+            drawFoxTail(fox.tailSpine, scale: scale, in: ctx)
+        }
     }
 
-    private func drawSleepingFox(breathe: Double, tailPhase: Double, in ctx: CGContext) {
+    private func drawFoxTrail(_ trail: [FoxCompanion.TrailPoint], scale: Double, in ctx: CGContext) {
+        guard trail.count >= 2 else { return }
+        ctx.saveGState()
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        for i in 1..<trail.count {
+            let a = trail[i - 1]
+            let b = trail[i]
+            let life = max(0, 1.0 - b.age / max(0.01, b.duration))
+            let t = Double(i) / Double(trail.count - 1)
+            let alpha = life * life * t * 0.42
+            guard alpha > 0.01 else { continue }
+            ctx.setStrokeColor(NSColor(red: 1.0, green: 0.84, blue: 0.46, alpha: alpha).cgColor)
+            ctx.setLineWidth(CGFloat((3.0 + 9.0 * t) * life * scale))
+            ctx.move(to: a.position)
+            ctx.addLine(to: b.position)
+            ctx.strokePath()
+        }
+        ctx.restoreGState()
+    }
+
+    private func drawFoxTail(_ spine: [CGPoint], scale: Double, in ctx: CGContext) {
+        guard spine.count >= 4 else { return }
+        let widthProfile: [Double] = [0.34, 0.62, 0.90, 1.00, 0.94, 0.76, 0.46, 0.16]
+        let maxHalf = 16.5 * scale
+
+        var leftPts: [CGPoint] = []
+        var rightPts: [CGPoint] = []
+        leftPts.reserveCapacity(spine.count)
+        rightPts.reserveCapacity(spine.count)
+
+        for i in spine.indices {
+            let cur = spine[i]
+            let prev = i > 0 ? spine[i - 1] : cur
+            let next = i + 1 < spine.count ? spine[i + 1] : cur
+            let tx = (i == 0) ? (next.x - cur.x) : (i == spine.count - 1 ? (cur.x - prev.x) : (next.x - prev.x))
+            let ty = (i == 0) ? (next.y - cur.y) : (i == spine.count - 1 ? (cur.y - prev.y) : (next.y - prev.y))
+            let len = max(0.001, hypot(tx, ty))
+            let nx = -ty / len
+            let ny = tx / len
+            let frac = widthProfile[min(i, widthProfile.count - 1)]
+            let w = frac * maxHalf
+            leftPts.append(CGPoint(x: cur.x + nx * w, y: cur.y + ny * w))
+            rightPts.append(CGPoint(x: cur.x - nx * w, y: cur.y - ny * w))
+        }
+
+        let end = spine[spine.count - 1]
+        let beforeEnd = spine[spine.count - 2]
+        let tipAngle = atan2(end.y - beforeEnd.y, end.x - beforeEnd.x)
+        let tip = CGPoint(x: end.x + cos(tipAngle) * 12 * scale, y: end.y + sin(tipAngle) * 12 * scale)
+
+        let path = CGMutablePath()
+        path.move(to: rightPts[0])
+        path.addLine(to: leftPts[0])
+        for i in 1..<leftPts.count {
+            let prev = leftPts[i - 1]
+            let cur = leftPts[i]
+            let mid = CGPoint(x: (prev.x + cur.x) * 0.5, y: (prev.y + cur.y) * 0.5)
+            path.addQuadCurve(to: mid, control: prev)
+        }
+        path.addLine(to: leftPts[leftPts.count - 1])
+        path.addQuadCurve(to: rightPts[rightPts.count - 1], control: tip)
+        for i in stride(from: rightPts.count - 2, through: 0, by: -1) {
+            let prev = rightPts[i + 1]
+            let cur = rightPts[i]
+            let mid = CGPoint(x: (prev.x + cur.x) * 0.5, y: (prev.y + cur.y) * 0.5)
+            path.addQuadCurve(to: mid, control: prev)
+        }
+        path.addLine(to: rightPts[0])
+        path.closeSubpath()
+
+        ctx.saveGState()
+        ctx.addPath(path)
+        ctx.clip()
+
+        let space = CGColorSpaceCreateDeviceRGB()
+        if let gradient = CGGradient(
+            colorsSpace: space,
+            colors: [
+                NSColor(red: 0.78, green: 0.30, blue: 0.10, alpha: 1).cgColor,
+                NSColor(red: 0.95, green: 0.47, blue: 0.19, alpha: 1).cgColor,
+                NSColor(red: 1.00, green: 0.65, blue: 0.30, alpha: 1).cgColor,
+            ] as CFArray,
+            locations: [0, 0.55, 1]
+        ) {
+            ctx.drawLinearGradient(gradient, start: spine[0], end: tip, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        }
+
+        // Cream flame tip across the outer 38% of the tail
+        let splitIdx = max(1, spine.count - 3)
+        let tipAnchor = spine[splitIdx]
+        let tipRadius = hypot(tip.x - tipAnchor.x, tip.y - tipAnchor.y)
+        if let creamGrad = CGGradient(
+            colorsSpace: space,
+            colors: [
+                NSColor(red: 1.0, green: 0.97, blue: 0.90, alpha: 1).cgColor,
+                NSColor(red: 1.0, green: 0.93, blue: 0.80, alpha: 0.0).cgColor,
+            ] as CFArray,
+            locations: [0.45, 1.0]
+        ) {
+            ctx.drawRadialGradient(creamGrad, startCenter: tip, startRadius: 0,
+                                   endCenter: tip, endRadius: tipRadius * 1.05, options: [])
+        }
+        ctx.restoreGState()
+
+        ctx.saveGState()
+        ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.16).cgColor)
+        ctx.setLineWidth(1.0)
+        ctx.addPath(path)
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    private func drawSleepingFox(breathe: Double, in ctx: CGContext) {
         let breath = 1.0 + 0.03 * sin(breathe)
-        ctx.scaleBy(x: 1.0 + (1.0 - breath) * 0.4, y: breath)
+        ctx.scaleBy(x: 1.0 + (1.0 - breath) * 0.35, y: breath)
 
-        // Curled terracotta loaf body
-        let bodyRect = CGRect(x: -36, y: -12, width: 72, height: 40)
-        ctx.setFillColor(NSColor(red: 0.90, green: 0.43, blue: 0.17, alpha: 1).cgColor)
-        ctx.fillEllipse(in: bodyRect)
+        // Curled crescent silhouette with gradient fur
+        let body = CGMutablePath()
+        body.move(to: CGPoint(x: -36, y: 12))
+        body.addCurve(to: CGPoint(x: 8, y: -15),
+                      control1: CGPoint(x: -40, y: -10),
+                      control2: CGPoint(x: -14, y: -19))
+        body.addCurve(to: CGPoint(x: 34, y: 11),
+                      control1: CGPoint(x: 28, y: -13),
+                      control2: CGPoint(x: 38, y: -1))
+        body.addCurve(to: CGPoint(x: -36, y: 12),
+                      control1: CGPoint(x: 24, y: 24),
+                      control2: CGPoint(x: -22, y: 24))
+        body.closeSubpath()
 
-        // Darker dorsal fur arc
-        ctx.setFillColor(NSColor(red: 0.77, green: 0.31, blue: 0.11, alpha: 0.85).cgColor)
-        ctx.fillEllipse(in: CGRect(x: -30, y: -11, width: 58, height: 22))
-
-        // Curled fluffy tail wrapping around snout
-        let tailSway = sin(tailPhase) * 2.5
-        let tail = CGMutablePath()
-        tail.move(to: CGPoint(x: -24, y: 12))
-        tail.addCurve(to: CGPoint(x: 16, y: 24 + tailSway),
-                      control1: CGPoint(x: -44, y: 34),
-                      control2: CGPoint(x: -6, y: 38 + tailSway))
-        tail.addCurve(to: CGPoint(x: -14, y: 8),
-                      control1: CGPoint(x: 24, y: 10),
-                      control2: CGPoint(x: -6, y: 20))
-        tail.closeSubpath()
-        ctx.setFillColor(NSColor(red: 0.95, green: 0.50, blue: 0.22, alpha: 1).cgColor)
-        ctx.addPath(tail)
-        ctx.fillPath()
-
-        // Cream tail tip tucked near nose
-        ctx.setFillColor(NSColor(red: 1.0, green: 0.96, blue: 0.89, alpha: 1).cgColor)
-        ctx.fillEllipse(in: CGRect(x: 4, y: 10 + tailSway * 0.5, width: 18, height: 14))
-
-        // Tucked head
-        ctx.setFillColor(NSColor(red: 0.94, green: 0.48, blue: 0.21, alpha: 1).cgColor)
-        ctx.fillEllipse(in: CGRect(x: 4, y: -18, width: 34, height: 30))
-
-        // Cream cheek mask
-        ctx.setFillColor(NSColor(red: 1.0, green: 0.95, blue: 0.88, alpha: 1).cgColor)
-        ctx.fillEllipse(in: CGRect(x: 15, y: -4, width: 22, height: 15))
-
-        // Dropped ears
-        for (ox, oy) in [(CGFloat(6), CGFloat(-18)), (CGFloat(22), CGFloat(-17))] {
-            let ear = CGMutablePath()
-            ear.move(to: CGPoint(x: ox, y: oy + 6))
-            ear.addQuadCurve(to: CGPoint(x: ox - 6, y: oy - 11), control: CGPoint(x: ox - 10, y: oy - 2))
-            ear.addQuadCurve(to: CGPoint(x: ox + 9, y: oy + 3), control: CGPoint(x: ox + 4, y: oy - 6))
-            ear.closeSubpath()
-            ctx.setFillColor(NSColor(red: 0.86, green: 0.39, blue: 0.15, alpha: 1).cgColor)
-            ctx.addPath(ear)
-            ctx.fillPath()
-        }
-
-        // Closed peaceful eye arc + cute nose
-        ctx.setStrokeColor(NSColor(red: 0.22, green: 0.12, blue: 0.09, alpha: 1).cgColor)
-        ctx.setLineWidth(2.0)
-        ctx.setLineCap(.round)
-        ctx.move(to: CGPoint(x: 20, y: -5))
-        ctx.addQuadCurve(to: CGPoint(x: 29, y: -4), control: CGPoint(x: 24.5, y: -1))
-        ctx.strokePath()
-
-        ctx.setFillColor(NSColor(red: 0.20, green: 0.12, blue: 0.10, alpha: 1).cgColor)
-        ctx.fillEllipse(in: CGRect(x: 34, y: -1, width: 5, height: 4))
-    }
-
-    private func drawAwakeFox(_ fox: FoxCompanion, scale: Double, in ctx: CGContext) {
-        let breath = sin(fox.breathePhase) * 1.4
-        let isRunning = fox.activity == .running || fox.activity == .wandering
-        let legSwing = isRunning ? sin(fox.stridePhase) * 11.0 : (fox.activity == .pouncing ? 12.0 : 0.0)
-        let bodyBob = isRunning ? sin(fox.stridePhase * 2) * 1.5 : breath * 0.7
-
-        // 1. Fluffy S-curved kitsune tail
-        let sway = sin(fox.tailPhase) * (fox.activity == .petted || fox.activity == .celebrating ? 14.0 : 7.5)
-        let tailLift = fox.activity == .alert ? -8.0 : (fox.activity == .petted ? -12.0 : 0.0)
-        let tail = CGMutablePath()
-        tail.move(to: CGPoint(x: -20, y: 4 + bodyBob))
-        tail.addCurve(
-            to: CGPoint(x: -60, y: -22 + sway + tailLift),
-            control1: CGPoint(x: -44, y: 8 + bodyBob),
-            control2: CGPoint(x: -58, y: -4 + sway * 0.5 + tailLift)
-        )
-        tail.addCurve(
-            to: CGPoint(x: -20, y: 14 + bodyBob),
-            control1: CGPoint(x: -44, y: -30 + sway + tailLift),
-            control2: CGPoint(x: -36, y: 18 + bodyBob)
-        )
-        tail.closeSubpath()
         ctx.saveGState()
-        ctx.addPath(tail)
+        ctx.addPath(body)
         ctx.clip()
-        ctx.setFillColor(NSColor(red: 0.94, green: 0.47, blue: 0.20, alpha: 1).cgColor)
-        ctx.fill(CGRect(x: -70, y: -45, width: 65, height: 75))
-        // Glowing cream flame tip
-        ctx.setFillColor(NSColor(red: 1.0, green: 0.96, blue: 0.89, alpha: 1).cgColor)
-        ctx.fillEllipse(in: CGRect(x: -66, y: -30 + sway + tailLift, width: 22, height: 20))
+        if let grad = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: [
+                NSColor(red: 0.98, green: 0.56, blue: 0.25, alpha: 1).cgColor,
+                NSColor(red: 0.84, green: 0.36, blue: 0.13, alpha: 1).cgColor,
+            ] as CFArray,
+            locations: [0, 1]
+        ) {
+            ctx.drawLinearGradient(grad, start: CGPoint(x: -10, y: -18), end: CGPoint(x: 0, y: 22), options: [])
+        }
         ctx.restoreGState()
 
-        // 2. Far legs (behind torso)
-        drawLeg(at: CGPoint(x: -16 - legSwing * 0.7, y: 12), angle: -legSwing * 0.03, darker: true, in: ctx)
-        drawLeg(at: CGPoint(x: 11 + legSwing * 0.8, y: 12), angle: legSwing * 0.03, darker: true, in: ctx)
-
-        // 3. Body torso (oval with subtle gradient shading)
-        let torsoRect = CGRect(x: -26, y: -11 + bodyBob, width: 48, height: 30)
-        ctx.saveGState()
-        let torsoPath = CGPath(ellipseIn: torsoRect, transform: nil)
-        ctx.addPath(torsoPath)
-        ctx.clip()
-        ctx.setFillColor(NSColor(red: 0.93, green: 0.46, blue: 0.19, alpha: 1).cgColor)
-        ctx.fill(torsoRect)
-        ctx.setFillColor(NSColor(red: 1.0, green: 0.62, blue: 0.34, alpha: 0.45).cgColor)
-        ctx.fillEllipse(in: CGRect(x: -20, y: -13 + bodyBob, width: 38, height: 14))
-        // Cream belly
-        ctx.setFillColor(NSColor(red: 1.0, green: 0.95, blue: 0.87, alpha: 0.95).cgColor)
-        ctx.fillEllipse(in: CGRect(x: -10, y: 8 + bodyBob, width: 32, height: 15))
-        ctx.restoreGState()
-
-        // 4. Fluffy cream chest ruff
-        let ruff = CGMutablePath()
-        ruff.move(to: CGPoint(x: 8, y: -6 + bodyBob))
-        ruff.addQuadCurve(to: CGPoint(x: 24, y: 6 + bodyBob), control: CGPoint(x: 22, y: -6 + bodyBob))
-        ruff.addQuadCurve(to: CGPoint(x: 16, y: 17 + bodyBob), control: CGPoint(x: 26, y: 14 + bodyBob))
-        ruff.addQuadCurve(to: CGPoint(x: 5, y: 14 + bodyBob), control: CGPoint(x: 10, y: 20 + bodyBob))
-        ruff.closeSubpath()
-        ctx.setFillColor(NSColor(red: 1.0, green: 0.96, blue: 0.89, alpha: 1).cgColor)
-        ctx.addPath(ruff)
+        // Tucked head & cream cheek fur
+        let head = CGMutablePath()
+        head.move(to: CGPoint(x: 4, y: 4))
+        head.addCurve(to: CGPoint(x: 32, y: -6), control1: CGPoint(x: 8, y: -16), control2: CGPoint(x: 26, y: -18))
+        head.addQuadCurve(to: CGPoint(x: 38, y: 4), control: CGPoint(x: 38, y: -1))
+        head.addCurve(to: CGPoint(x: 6, y: 14), control1: CGPoint(x: 31, y: 15), control2: CGPoint(x: 16, y: 17))
+        head.closeSubpath()
+        ctx.setFillColor(NSColor(red: 0.94, green: 0.48, blue: 0.20, alpha: 1).cgColor)
+        ctx.addPath(head)
         ctx.fillPath()
-
-        // 5. Near legs (in front of torso)
-        drawLeg(at: CGPoint(x: -12 + legSwing * 0.7, y: 14), angle: legSwing * 0.03, darker: false, in: ctx)
-        drawLeg(at: CGPoint(x: 15 - legSwing * 0.8, y: 14), angle: -legSwing * 0.03, darker: false, in: ctx)
-
-        // 6. Crimson spirit collar & tiny gold bell
-        ctx.setStrokeColor(NSColor(red: 0.85, green: 0.20, blue: 0.24, alpha: 1).cgColor)
-        ctx.setLineWidth(4.5)
-        ctx.setLineCap(.round)
-        ctx.move(to: CGPoint(x: 8, y: -7 + bodyBob))
-        ctx.addQuadCurve(to: CGPoint(x: 22, y: -1 + bodyBob), control: CGPoint(x: 17, y: -2 + bodyBob))
-        ctx.strokePath()
-
-        ctx.setFillColor(NSColor(red: 1.0, green: 0.83, blue: 0.34, alpha: 1).cgColor)
-        ctx.fillEllipse(in: CGRect(x: 18, y: -1 + bodyBob, width: 7.5, height: 7.5))
-        ctx.setFillColor(NSColor.white.withAlphaComponent(0.75).cgColor)
-        ctx.fillEllipse(in: CGRect(x: 20, y: 0.5 + bodyBob, width: 2.2, height: 2.2))
-
-        // 7. Expressive Head
-        let headTilt: Double = switch fox.activity {
-        case .alert, .waking: -0.10
-        case .petted: 0.08 * sin(fox.activityTime * 8)
-        case .celebrating: -0.07 * sin(fox.activityTime * 10)
-        default: 0
-        }
-        ctx.saveGState()
-        ctx.translateBy(x: 19, y: -16 + bodyBob)
-        ctx.rotate(by: headTilt)
-
-        // Far ear
-        drawFoxEar(at: CGPoint(x: 2, y: -13), rotation: 0.14, perk: fox.activity == .alert ? -0.12 : 0, darker: true, in: ctx)
-
-        // Head base
-        ctx.setFillColor(NSColor(red: 0.95, green: 0.49, blue: 0.21, alpha: 1).cgColor)
-        ctx.fillEllipse(in: CGRect(x: -17, y: -15, width: 36, height: 29))
-
-        // Snout + cream cheeks
-        ctx.setFillColor(NSColor(red: 0.95, green: 0.49, blue: 0.21, alpha: 1).cgColor)
-        ctx.fillEllipse(in: CGRect(x: 8, y: -5, width: 17, height: 13))
 
         let cheek = CGMutablePath()
-        cheek.move(to: CGPoint(x: -5, y: 2))
-        cheek.addQuadCurve(to: CGPoint(x: 24, y: 3), control: CGPoint(x: 10, y: -3))
-        cheek.addQuadCurve(to: CGPoint(x: 12, y: 13), control: CGPoint(x: 22, y: 12))
-        cheek.addQuadCurve(to: CGPoint(x: -7, y: 9), control: CGPoint(x: 1, y: 14))
+        cheek.move(to: CGPoint(x: 12, y: 4))
+        cheek.addQuadCurve(to: CGPoint(x: 37, y: 4), control: CGPoint(x: 26, y: 0))
+        cheek.addQuadCurve(to: CGPoint(x: 14, y: 14), control: CGPoint(x: 30, y: 14))
         cheek.closeSubpath()
         ctx.setFillColor(NSColor(red: 1.0, green: 0.96, blue: 0.89, alpha: 1).cgColor)
         ctx.addPath(cheek)
         ctx.fillPath()
 
-        // Near ear
-        drawFoxEar(at: CGPoint(x: -9, y: -12), rotation: -0.18, perk: fox.activity == .alert ? -0.15 : 0, darker: false, in: ctx)
+        drawFoxEar(at: CGPoint(x: 10, y: -11), rotation: -0.75, perk: 0, darker: true, in: ctx)
+        drawFoxEar(at: CGPoint(x: 22, y: -12), rotation: -0.45, perk: 0, darker: false, in: ctx)
 
-        // Cute nose
+        ctx.setStrokeColor(NSColor(red: 0.22, green: 0.12, blue: 0.09, alpha: 1).cgColor)
+        ctx.setLineWidth(1.9)
+        ctx.setLineCap(.round)
+        ctx.move(to: CGPoint(x: 21, y: -2))
+        ctx.addQuadCurve(to: CGPoint(x: 30, y: -1), control: CGPoint(x: 25.5, y: 2.5))
+        ctx.strokePath()
+
         ctx.setFillColor(NSColor(red: 0.19, green: 0.11, blue: 0.09, alpha: 1).cgColor)
-        ctx.fillEllipse(in: CGRect(x: 20.5, y: 0.5, width: 5.5, height: 4.5))
+        ctx.fillEllipse(in: CGRect(x: 35, y: 2, width: 4.8, height: 3.6))
+    }
 
-        // Soft cheek blush when petted or celebrating
+    private func drawAwakeFox(_ fox: FoxCompanion, scale: Double, in ctx: CGContext) {
+        let breath = sin(fox.breathePhase) * 1.2
+        let isMobile = fox.activity == .running || fox.activity == .pouncing || fox.activity == .zoomies || fox.activity == .wandering
+        let legSwing = isMobile ? sin(fox.stridePhase) * 14.0 : 0.0
+        let bodyBob = isMobile ? sin(fox.stridePhase * 2) * 1.4 : breath * 0.65
+
+        let hindPose = fox.activity == .pouncing ? 0.55 : (isMobile ? -legSwing * 0.045 : -0.15)
+        let frontPose = fox.activity == .pouncing ? -0.58 : (isMobile ? legSwing * 0.045 : 0.06)
+
+        // 1. Far legs
+        drawTaperedFoxLeg(at: CGPoint(x: -18, y: 9 + bodyBob), thighAngle: hindPose, isHind: true, darker: true, in: ctx)
+        drawTaperedFoxLeg(at: CGPoint(x: 11, y: 9 + bodyBob), thighAngle: frontPose, isHind: false, darker: true, in: ctx)
+
+        // 2. Continuous sculpted Fox torso + sunlit fur gradient
+        let waistDip = isMobile ? -1.5 : 2.0
+        let torso = CGMutablePath()
+        torso.move(to: CGPoint(x: -26, y: 10 + bodyBob))
+        torso.addCurve(
+            to: CGPoint(x: 14, y: -12 + bodyBob),
+            control1: CGPoint(x: -30, y: -10 + bodyBob),
+            control2: CGPoint(x: -6, y: -14 + waistDip + bodyBob)
+        )
+        torso.addCurve(
+            to: CGPoint(x: 25, y: 9 + bodyBob),
+            control1: CGPoint(x: 24, y: -10 + bodyBob),
+            control2: CGPoint(x: 28, y: 2 + bodyBob)
+        )
+        torso.addCurve(
+            to: CGPoint(x: -26, y: 10 + bodyBob),
+            control1: CGPoint(x: 10, y: 20 + bodyBob),
+            control2: CGPoint(x: -14, y: 21 + bodyBob)
+        )
+        torso.closeSubpath()
+
+        ctx.saveGState()
+        ctx.addPath(torso)
+        ctx.clip()
+        if let furGrad = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: [
+                NSColor(red: 1.00, green: 0.60, blue: 0.29, alpha: 1).cgColor,
+                NSColor(red: 0.92, green: 0.42, blue: 0.14, alpha: 1).cgColor,
+                NSColor(red: 0.74, green: 0.25, blue: 0.08, alpha: 1).cgColor,
+            ] as CFArray,
+            locations: [0, 0.55, 1]
+        ) {
+            ctx.drawLinearGradient(furGrad, start: CGPoint(x: 0, y: -14), end: CGPoint(x: 0, y: 21), options: [])
+        }
+        // Cream belly & chest undercoat
+        ctx.setFillColor(NSColor(red: 1.0, green: 0.96, blue: 0.89, alpha: 0.96).cgColor)
+        ctx.fillEllipse(in: CGRect(x: -10, y: 7 + bodyBob, width: 34, height: 15))
+        ctx.restoreGState()
+
+        // Fluffy scalloped chest ruff
+        let ruff = CGMutablePath()
+        ruff.move(to: CGPoint(x: 8, y: -8 + bodyBob))
+        ruff.addQuadCurve(to: CGPoint(x: 26, y: 3 + bodyBob), control: CGPoint(x: 22, y: -8 + bodyBob))
+        ruff.addQuadCurve(to: CGPoint(x: 21, y: 11 + bodyBob), control: CGPoint(x: 28, y: 7 + bodyBob))
+        ruff.addQuadCurve(to: CGPoint(x: 13, y: 17 + bodyBob), control: CGPoint(x: 22, y: 16 + bodyBob))
+        ruff.addQuadCurve(to: CGPoint(x: 3, y: 13 + bodyBob), control: CGPoint(x: 6, y: 19 + bodyBob))
+        ruff.closeSubpath()
+        ctx.setFillColor(NSColor(red: 1.0, green: 0.97, blue: 0.91, alpha: 1).cgColor)
+        ctx.addPath(ruff)
+        ctx.fillPath()
+
+        // 3. Near tapered legs
+        drawTaperedFoxLeg(at: CGPoint(x: -14, y: 11 + bodyBob), thighAngle: -hindPose * 0.8, isHind: true, darker: false, in: ctx)
+        drawTaperedFoxLeg(at: CGPoint(x: 15, y: 11 + bodyBob), thighAngle: -frontPose * 0.8, isHind: false, darker: false, in: ctx)
+
+        // 4. Crimson spirit collar with silk ribbon tails & gleaming gold bell
+        let ribbonFlow = sin(fox.tailPhase) * 3.0
+        let ribbon = CGMutablePath()
+        ribbon.move(to: CGPoint(x: 10, y: -6 + bodyBob))
+        ribbon.addQuadCurve(to: CGPoint(x: -2, y: -3 + ribbonFlow + bodyBob), control: CGPoint(x: 4, y: -2 + bodyBob))
+        ribbon.addQuadCurve(to: CGPoint(x: 8, y: -2 + bodyBob), control: CGPoint(x: 3, y: 1 + ribbonFlow + bodyBob))
+        ribbon.closeSubpath()
+        ctx.setFillColor(NSColor(red: 0.78, green: 0.16, blue: 0.22, alpha: 1).cgColor)
+        ctx.addPath(ribbon)
+        ctx.fillPath()
+
+        ctx.setStrokeColor(NSColor(red: 0.88, green: 0.21, blue: 0.26, alpha: 1).cgColor)
+        ctx.setLineWidth(4.2)
+        ctx.setLineCap(.round)
+        ctx.move(to: CGPoint(x: 9, y: -8 + bodyBob))
+        ctx.addQuadCurve(to: CGPoint(x: 23, y: -1 + bodyBob), control: CGPoint(x: 18, y: -2 + bodyBob))
+        ctx.strokePath()
+
+        ctx.setFillColor(NSColor(red: 1.0, green: 0.84, blue: 0.34, alpha: 1).cgColor)
+        ctx.fillEllipse(in: CGRect(x: 19, y: -1 + bodyBob, width: 7.5, height: 7.5))
+        ctx.setFillColor(NSColor.white.withAlphaComponent(0.8).cgColor)
+        ctx.fillEllipse(in: CGRect(x: 20.6, y: 0.5 + bodyBob, width: 2.3, height: 2.3))
+
+        // 5. Sleek Sculpted Kitsune Head
+        let headTilt: Double = switch fox.activity {
+        case .alert, .waking: -0.11
+        case .petted: 0.08 * sin(fox.activityTime * 8)
+        case .celebrating: -0.07 * sin(fox.activityTime * 10)
+        default: 0
+        }
+        let earSweep = isMobile ? -0.34 : (fox.activity == .alert ? 0.10 : 0.0)
+        ctx.saveGState()
+        ctx.translateBy(x: 20, y: -17 + bodyBob)
+        ctx.rotate(by: headTilt)
+
+        // Far ear
+        drawFoxEar(at: CGPoint(x: 3, y: -13), rotation: 0.10 - earSweep * 0.5, perk: fox.activity == .alert ? -0.10 : 0, darker: true, in: ctx)
+
+        // Sculpted fox cranium + tapered snout silhouette
+        let skull = CGMutablePath()
+        skull.move(to: CGPoint(x: -16, y: 1))
+        skull.addCurve(to: CGPoint(x: 1, y: -16), control1: CGPoint(x: -18, y: -12), control2: CGPoint(x: -8, y: -18))
+        skull.addCurve(to: CGPoint(x: 18, y: -3), control1: CGPoint(x: 11, y: -14), control2: CGPoint(x: 14, y: -8))
+        skull.addQuadCurve(to: CGPoint(x: 28, y: 2), control: CGPoint(x: 24, y: -2))
+        skull.addQuadCurve(to: CGPoint(x: 16, y: 11), control: CGPoint(x: 26, y: 8))
+        skull.addCurve(to: CGPoint(x: -16, y: 1), control1: CGPoint(x: 4, y: 14), control2: CGPoint(x: -12, y: 12))
+        skull.closeSubpath()
+
+        ctx.saveGState()
+        ctx.addPath(skull)
+        ctx.clip()
+        if let headGrad = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: [
+                NSColor(red: 1.00, green: 0.62, blue: 0.30, alpha: 1).cgColor,
+                NSColor(red: 0.93, green: 0.45, blue: 0.17, alpha: 1).cgColor,
+            ] as CFArray,
+            locations: [0, 1]
+        ) {
+            ctx.drawLinearGradient(headGrad, start: CGPoint(x: 0, y: -16), end: CGPoint(x: 12, y: 12), options: [])
+        }
+        ctx.restoreGState()
+
+        // Feathered cream cheek fur ruffs
+        let cheek = CGMutablePath()
+        cheek.move(to: CGPoint(x: -14, y: 3))
+        cheek.addQuadCurve(to: CGPoint(x: -2, y: 0), control: CGPoint(x: -8, y: -2))
+        cheek.addQuadCurve(to: CGPoint(x: 27, y: 2.5), control: CGPoint(x: 11, y: -1))
+        cheek.addQuadCurve(to: CGPoint(x: 11, y: 12), control: CGPoint(x: 22, y: 11))
+        cheek.addQuadCurve(to: CGPoint(x: -9, y: 10), control: CGPoint(x: -1, y: 13))
+        cheek.addQuadCurve(to: CGPoint(x: -14, y: 3), control: CGPoint(x: -15, y: 8))
+        cheek.closeSubpath()
+        ctx.setFillColor(NSColor(red: 1.0, green: 0.97, blue: 0.90, alpha: 1).cgColor)
+        ctx.addPath(cheek)
+        ctx.fillPath()
+
+        // Near ear
+        drawFoxEar(at: CGPoint(x: -9, y: -11), rotation: -0.22 + earSweep, perk: fox.activity == .alert ? -0.14 : 0, darker: false, in: ctx)
+
+        // Subtle crimson kitsune spirit eye accent
+        ctx.setStrokeColor(NSColor(red: 0.86, green: 0.22, blue: 0.24, alpha: 0.72).cgColor)
+        ctx.setLineWidth(1.5)
+        ctx.setLineCap(.round)
+        ctx.move(to: CGPoint(x: 1.5, y: -3.5))
+        ctx.addQuadCurve(to: CGPoint(x: -3.5, y: -6.5), control: CGPoint(x: -0.5, y: -5.5))
+        ctx.strokePath()
+
+        // Nose
+        ctx.setFillColor(NSColor(red: 0.18, green: 0.10, blue: 0.08, alpha: 1).cgColor)
+        ctx.fillEllipse(in: CGRect(x: 24.5, y: 0.5, width: 5.0, height: 3.8))
+
+        // Rosy blush when petted or celebrating
         if fox.activity == .petted || fox.activity == .celebrating {
-            ctx.setFillColor(NSColor(red: 1.0, green: 0.45, blue: 0.56, alpha: 0.48).cgColor)
-            ctx.fillEllipse(in: CGRect(x: 1, y: 3, width: 8, height: 4.5))
+            ctx.setFillColor(NSColor(red: 1.0, green: 0.45, blue: 0.56, alpha: 0.52).cgColor)
+            ctx.fillEllipse(in: CGRect(x: 1, y: 3, width: 8, height: 4.2))
         }
 
-        // Expressive eyes
+        // Expressive almond golden-amber eyes
         if fox.activity == .petted || fox.activity == .celebrating {
-            // Happy "^ ^" smile arc
             ctx.setStrokeColor(NSColor(red: 0.20, green: 0.11, blue: 0.09, alpha: 1).cgColor)
             ctx.setLineWidth(2.2)
             ctx.setLineCap(.round)
-            ctx.move(to: CGPoint(x: 3, y: -2))
-            ctx.addQuadCurve(to: CGPoint(x: 11, y: -2), control: CGPoint(x: 7, y: -7))
+            ctx.move(to: CGPoint(x: 3, y: -2.2))
+            ctx.addQuadCurve(to: CGPoint(x: 11.5, y: -2.2), control: CGPoint(x: 7.2, y: -7.5))
             ctx.strokePath()
         } else if fox.isBlinking {
             ctx.setStrokeColor(NSColor(red: 0.20, green: 0.11, blue: 0.09, alpha: 1).cgColor)
-            ctx.setLineWidth(2.0)
+            ctx.setLineWidth(1.9)
             ctx.setLineCap(.round)
             ctx.move(to: CGPoint(x: 3, y: -3))
-            ctx.addLine(to: CGPoint(x: 11, y: -3))
+            ctx.addQuadCurve(to: CGPoint(x: 11.5, y: -2.6), control: CGPoint(x: 7.2, y: -1.0))
             ctx.strokePath()
         } else {
-            let eyeCenter = CGPoint(x: 7.5, y: -3.5)
-            ctx.setFillColor(NSColor(red: 0.15, green: 0.09, blue: 0.08, alpha: 1).cgColor)
-            let eyeSize: CGFloat = fox.activity == .waking || fox.activity == .alert ? 6.8 : 6.0
-            ctx.fillEllipse(in: CGRect(x: eyeCenter.x - eyeSize * 0.5, y: eyeCenter.y - eyeSize * 0.5,
-                                       width: eyeSize, height: eyeSize))
+            let eyeCenter = CGPoint(x: 7.4, y: -3.6)
+            let w: CGFloat = fox.activity == .waking || fox.activity == .alert ? 7.6 : 7.0
+            let h: CGFloat = fox.activity == .waking || fox.activity == .alert ? 6.2 : 5.4
 
-            // Subtle gaze tracking toward lookTarget
-            var glanceX: CGFloat = 0.8
-            var glanceY: CGFloat = -0.8
+            // Outer dark almond rim
+            ctx.setFillColor(NSColor(red: 0.16, green: 0.09, blue: 0.07, alpha: 1).cgColor)
+            ctx.fillEllipse(in: CGRect(x: eyeCenter.x - w * 0.5, y: eyeCenter.y - h * 0.5, width: w, height: h))
+
+            // Golden-amber iris + gaze tracking
+            var glanceX: CGFloat = 0.7
+            var glanceY: CGFloat = -0.4
             if let look = fox.lookTarget {
                 let dx = (look.x - fox.position.x) * fox.facing / (120 * scale)
                 let dy = (look.y - fox.position.y) / (120 * scale)
-                glanceX = CGFloat(min(1.6, max(-1.4, dx)))
-                glanceY = CGFloat(min(1.4, max(-1.6, dy)))
+                glanceX = CGFloat(min(1.4, max(-1.3, dx)))
+                glanceY = CGFloat(min(1.1, max(-1.3, dy)))
             }
+            ctx.setFillColor(NSColor(red: 0.96, green: 0.67, blue: 0.18, alpha: 1).cgColor)
+            ctx.fillEllipse(in: CGRect(x: eyeCenter.x + glanceX * 0.45 - 2.3, y: eyeCenter.y + glanceY * 0.45 - 2.0, width: 4.6, height: 4.0))
+            ctx.setFillColor(NSColor(red: 0.12, green: 0.07, blue: 0.06, alpha: 1).cgColor)
+            ctx.fillEllipse(in: CGRect(x: eyeCenter.x + glanceX - 1.4, y: eyeCenter.y + glanceY - 1.5, width: 2.8, height: 3.0))
             ctx.setFillColor(NSColor.white.cgColor)
-            ctx.fillEllipse(in: CGRect(x: eyeCenter.x + glanceX - 1.1, y: eyeCenter.y + glanceY - 1.1,
-                                       width: 2.3, height: 2.3))
+            ctx.fillEllipse(in: CGRect(x: eyeCenter.x + glanceX * 0.4 - 1.2, y: eyeCenter.y + glanceY * 0.4 - 1.4, width: 2.0, height: 2.0))
         }
 
         ctx.restoreGState()
     }
 
-    private func drawLeg(at origin: CGPoint, angle: Double, darker: Bool, in ctx: CGContext) {
+    private func drawTaperedFoxLeg(at origin: CGPoint, thighAngle: Double, isHind: Bool, darker: Bool, in ctx: CGContext) {
         ctx.saveGState()
         ctx.translateBy(x: origin.x, y: origin.y)
-        ctx.rotate(by: angle)
-        let fur = darker ? NSColor(red: 0.78, green: 0.35, blue: 0.14, alpha: 1)
-                         : NSColor(red: 0.92, green: 0.45, blue: 0.19, alpha: 1)
+        ctx.rotate(by: thighAngle)
+
+        let limb = CGMutablePath()
+        if isHind {
+            limb.move(to: CGPoint(x: -5.5, y: -3))
+            limb.addQuadCurve(to: CGPoint(x: 4.5, y: -1), control: CGPoint(x: 0, y: -5))
+            limb.addQuadCurve(to: CGPoint(x: 1.5, y: 12), control: CGPoint(x: 5.5, y: 6))
+            limb.addQuadCurve(to: CGPoint(x: -4.0, y: 12), control: CGPoint(x: -1.5, y: 13.5))
+            limb.addQuadCurve(to: CGPoint(x: -5.5, y: -3), control: CGPoint(x: -7, y: 4))
+        } else {
+            limb.move(to: CGPoint(x: -4.2, y: -3))
+            limb.addQuadCurve(to: CGPoint(x: 4.0, y: -2), control: CGPoint(x: 0, y: -4))
+            limb.addQuadCurve(to: CGPoint(x: 2.5, y: 12), control: CGPoint(x: 3.8, y: 5))
+            limb.addQuadCurve(to: CGPoint(x: -2.8, y: 12), control: CGPoint(x: 0, y: 13.5))
+            limb.addQuadCurve(to: CGPoint(x: -4.2, y: -3), control: CGPoint(x: -4.5, y: 5))
+        }
+        limb.closeSubpath()
+
+        let fur = darker ? NSColor(red: 0.74, green: 0.30, blue: 0.11, alpha: 1)
+                         : NSColor(red: 0.91, green: 0.43, blue: 0.16, alpha: 1)
+        ctx.saveGState()
+        ctx.addPath(limb)
+        ctx.clip()
         ctx.setFillColor(fur.cgColor)
-        ctx.fill(CGRect(x: -4, y: -3, width: 8, height: 11))
-        ctx.setFillColor(NSColor(red: 0.22, green: 0.13, blue: 0.10, alpha: 1).cgColor)
-        ctx.fillEllipse(in: CGRect(x: -4.2, y: 5, width: 9.2, height: 5.5))
+        ctx.fill(CGRect(x: -10, y: -6, width: 20, height: 22))
+        // Espresso ankle sock & sleek pointed paw
+        ctx.setFillColor(NSColor(red: 0.21, green: 0.12, blue: 0.09, alpha: 1).cgColor)
+        ctx.fill(CGRect(x: -6, y: 6.5, width: 14, height: 8))
+        ctx.restoreGState()
+
+        ctx.setFillColor(NSColor(red: 0.21, green: 0.12, blue: 0.09, alpha: 1).cgColor)
+        ctx.fillEllipse(in: CGRect(x: -2.5, y: 9.8, width: 6.8, height: 4.0))
         ctx.restoreGState()
     }
 
@@ -370,32 +585,31 @@ final class CompanionCanvasView: NSView {
         ctx.rotate(by: rotation + perk)
 
         let outer = CGMutablePath()
-        outer.move(to: CGPoint(x: -7, y: 4))
-        outer.addQuadCurve(to: CGPoint(x: 0, y: -17), control: CGPoint(x: -6, y: -8))
-        outer.addQuadCurve(to: CGPoint(x: 7, y: 4), control: CGPoint(x: 6, y: -8))
+        outer.move(to: CGPoint(x: -7.5, y: 4.5))
+        outer.addCurve(to: CGPoint(x: 0, y: -19), control1: CGPoint(x: -8.5, y: -6), control2: CGPoint(x: -3, y: -14))
+        outer.addCurve(to: CGPoint(x: 7.5, y: 4.5), control1: CGPoint(x: 4, y: -14), control2: CGPoint(x: 8.5, y: -5))
         outer.closeSubpath()
 
-        let base = darker ? NSColor(red: 0.80, green: 0.37, blue: 0.15, alpha: 1)
-                          : NSColor(red: 0.94, green: 0.48, blue: 0.20, alpha: 1)
+        let base = darker ? NSColor(red: 0.78, green: 0.35, blue: 0.14, alpha: 1)
+                          : NSColor(red: 0.95, green: 0.48, blue: 0.20, alpha: 1)
         ctx.setFillColor(base.cgColor)
         ctx.addPath(outer)
         ctx.fillPath()
 
-        // Dark ear tip
         ctx.saveGState()
         ctx.addPath(outer)
         ctx.clip()
-        ctx.setFillColor(NSColor(red: 0.22, green: 0.13, blue: 0.10, alpha: 1).cgColor)
-        ctx.fill(CGRect(x: -8, y: -18, width: 16, height: 7))
+        ctx.setFillColor(NSColor(red: 0.20, green: 0.12, blue: 0.09, alpha: 1).cgColor)
+        ctx.fill(CGRect(x: -9, y: -20, width: 18, height: 7.5))
         ctx.restoreGState()
 
         if !darker {
             let inner = CGMutablePath()
             inner.move(to: CGPoint(x: -3.5, y: 2))
-            inner.addLine(to: CGPoint(x: 0, y: -9))
-            inner.addLine(to: CGPoint(x: 3.5, y: 2))
+            inner.addQuadCurve(to: CGPoint(x: 0, y: -10), control: CGPoint(x: -3.5, y: -4))
+            inner.addQuadCurve(to: CGPoint(x: 3.5, y: 2), control: CGPoint(x: 3.5, y: -4))
             inner.closeSubpath()
-            ctx.setFillColor(NSColor(red: 1.0, green: 0.93, blue: 0.84, alpha: 1).cgColor)
+            ctx.setFillColor(NSColor(red: 1.0, green: 0.94, blue: 0.85, alpha: 1).cgColor)
             ctx.addPath(inner)
             ctx.fillPath()
         }
@@ -407,20 +621,32 @@ final class CompanionCanvasView: NSView {
         for lure in lures {
             let bob = sin(lure.age * 5.2) * 4.5
             let center = CGPoint(x: lure.position.x, y: lure.position.y + bob)
-            let radius = 24 * scale * (0.9 + 0.1 * sin(lure.age * 7.0))
+            let radius = 26 * scale * (0.9 + 0.1 * sin(lure.age * 7.0))
             if let gradient = CGGradient(
                 colorsSpace: space,
                 colors: [
-                    NSColor(red: 1.0, green: 0.88, blue: 0.42, alpha: 0.85).cgColor,
-                    NSColor(red: 1.0, green: 0.72, blue: 0.22, alpha: 0.28).cgColor,
-                    NSColor(red: 1.0, green: 0.65, blue: 0.15, alpha: 0).cgColor,
+                    NSColor(red: 1.0, green: 0.90, blue: 0.46, alpha: 0.85).cgColor,
+                    NSColor(red: 0.65, green: 0.92, blue: 1.0, alpha: 0.26).cgColor,
+                    NSColor(red: 0.40, green: 0.82, blue: 1.0, alpha: 0).cgColor,
                 ] as CFArray,
-                locations: [0, 0.35, 1]
+                locations: [0, 0.42, 1]
             ) {
                 ctx.drawRadialGradient(gradient, startCenter: center, startRadius: 0,
                                        endCenter: center, endRadius: radius, options: [])
             }
-            ctx.setFillColor(NSColor(red: 1.0, green: 0.98, blue: 0.88, alpha: 1).cgColor)
+
+            // Fluttering translucent spirit firefly wings
+            let flap = sin(lure.age * 28.0) * 0.35
+            for sign in [-1.0, 1.0] {
+                ctx.saveGState()
+                ctx.translateBy(x: center.x, y: center.y)
+                ctx.rotate(by: sign * (0.55 + flap))
+                ctx.setFillColor(NSColor(red: 0.88, green: 0.97, blue: 1.0, alpha: 0.65).cgColor)
+                ctx.fillEllipse(in: CGRect(x: -2.5 * scale, y: -9.5 * scale, width: 5.0 * scale, height: 8.5 * scale))
+                ctx.restoreGState()
+            }
+
+            ctx.setFillColor(NSColor(red: 1.0, green: 0.98, blue: 0.90, alpha: 1).cgColor)
             ctx.fillEllipse(in: CGRect(x: center.x - 4 * scale, y: center.y - 4 * scale,
                                        width: 8 * scale, height: 8 * scale))
         }
