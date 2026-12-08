@@ -10,11 +10,13 @@ final class CompanionCanvasView: NSView {
         case koi(KoiCompanion)
     }
 
+    let monitorIndex: Int
+    let displaySeed: UInt64
     var mode: Mode
     var settings: InteractiveWallpaper {
         didSet {
             guard settings.style != oldValue.style, settings.style.isCompanion else { return }
-            mode = Self.makeMode(for: settings.style, size: bounds.size)
+            mode = Self.makeMode(for: settings.style, size: bounds.size, monitorIndex: monitorIndex, displaySeed: displaySeed)
             needsDisplay = true
         }
     }
@@ -22,19 +24,22 @@ final class CompanionCanvasView: NSView {
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
 
-    init(frame: NSRect, settings: InteractiveWallpaper) {
+    init(frame: NSRect, settings: InteractiveWallpaper, monitorIndex: Int = 0, displaySeed: UInt64 = 0) {
+        self.monitorIndex = monitorIndex
+        self.displaySeed = displaySeed
         self.settings = settings
-        self.mode = Self.makeMode(for: settings.style, size: frame.size)
+        self.mode = Self.makeMode(for: settings.style, size: frame.size, monitorIndex: monitorIndex, displaySeed: displaySeed)
         super.init(frame: frame)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    private static func makeMode(for style: InteractiveWallpaper.Style, size: CGSize) -> Mode {
+    private static func makeMode(for style: InteractiveWallpaper.Style, size: CGSize,
+                                 monitorIndex: Int, displaySeed: UInt64) -> Mode {
         switch style {
-        case .koi: .koi(KoiCompanion(bounds: size))
-        case .fox, .ripple, .bloom, .sparks: .fox(FoxCompanion(bounds: size))
+        case .koi: .koi(KoiCompanion(bounds: size, monitorIndex: monitorIndex, seed: displaySeed))
+        case .fox, .ripple, .bloom, .sparks: .fox(FoxCompanion(bounds: size, monitorIndex: monitorIndex, seed: displaySeed))
         }
     }
 
@@ -94,10 +99,224 @@ final class CompanionCanvasView: NSView {
 
     // MARK: - Spirit Fox
 
-    private func drawFox(_ fox: FoxCompanion, scale: CGFloat, in ctx: CGContext) {
-        drawFoxTrail(fox.trail, scale: scale, in: ctx)
+    private struct FoxPalette {
+        let auraStart: NSColor
+        let auraEnd: NSColor
+        let trailColor: NSColor
+        let tailStops: [NSColor]
+        let tailTipCream: NSColor
+        let bodyStops: [NSColor]
+        let sleepStops: [NSColor]
+        let headStops: [NSColor]
+        let cheekCream: NSColor
+        let legLight: NSColor
+        let legDark: NSColor
+        let sockDark: NSColor
+        let earLight: NSColor
+        let earDark: NSColor
+        let earInner: NSColor
+        let collarColor: NSColor
+        let ribbonColor: NSColor
+        let bellColor: NSColor
+        let eyeMarkColor: NSColor
+        let irisColor: NSColor
 
-        // Ground contact shadow + warm ambient spirit aura
+        static func palette(for coat: FoxCompanion.Coat) -> FoxPalette {
+            switch coat {
+            case .amber:
+                return FoxPalette(
+                    auraStart: NSColor(red: 1.0, green: 0.72, blue: 0.32, alpha: 0.16),
+                    auraEnd: NSColor(red: 1.0, green: 0.60, blue: 0.24, alpha: 0.0),
+                    trailColor: NSColor(red: 1.0, green: 0.84, blue: 0.46, alpha: 1),
+                    tailStops: [
+                        NSColor(red: 0.78, green: 0.30, blue: 0.10, alpha: 1),
+                        NSColor(red: 0.95, green: 0.47, blue: 0.19, alpha: 1),
+                        NSColor(red: 1.00, green: 0.65, blue: 0.30, alpha: 1),
+                    ],
+                    tailTipCream: NSColor(red: 1.0, green: 0.97, blue: 0.90, alpha: 1),
+                    bodyStops: [
+                        NSColor(red: 1.00, green: 0.60, blue: 0.29, alpha: 1),
+                        NSColor(red: 0.92, green: 0.42, blue: 0.14, alpha: 1),
+                        NSColor(red: 0.74, green: 0.25, blue: 0.08, alpha: 1),
+                    ],
+                    sleepStops: [
+                        NSColor(red: 0.98, green: 0.56, blue: 0.25, alpha: 1),
+                        NSColor(red: 0.84, green: 0.36, blue: 0.13, alpha: 1),
+                    ],
+                    headStops: [
+                        NSColor(red: 1.00, green: 0.62, blue: 0.30, alpha: 1),
+                        NSColor(red: 0.93, green: 0.45, blue: 0.17, alpha: 1),
+                    ],
+                    cheekCream: NSColor(red: 1.0, green: 0.97, blue: 0.90, alpha: 1),
+                    legLight: NSColor(red: 0.91, green: 0.43, blue: 0.16, alpha: 1),
+                    legDark: NSColor(red: 0.74, green: 0.30, blue: 0.11, alpha: 1),
+                    sockDark: NSColor(red: 0.21, green: 0.12, blue: 0.09, alpha: 1),
+                    earLight: NSColor(red: 0.95, green: 0.48, blue: 0.20, alpha: 1),
+                    earDark: NSColor(red: 0.78, green: 0.35, blue: 0.14, alpha: 1),
+                    earInner: NSColor(red: 1.0, green: 0.94, blue: 0.85, alpha: 1),
+                    collarColor: NSColor(red: 0.88, green: 0.21, blue: 0.26, alpha: 1),
+                    ribbonColor: NSColor(red: 0.78, green: 0.16, blue: 0.22, alpha: 1),
+                    bellColor: NSColor(red: 1.0, green: 0.84, blue: 0.34, alpha: 1),
+                    eyeMarkColor: NSColor(red: 0.86, green: 0.22, blue: 0.24, alpha: 0.72),
+                    irisColor: NSColor(red: 0.96, green: 0.67, blue: 0.18, alpha: 1)
+                )
+            case .arctic:
+                return FoxPalette(
+                    auraStart: NSColor(red: 0.62, green: 0.88, blue: 1.0, alpha: 0.18),
+                    auraEnd: NSColor(red: 0.46, green: 0.76, blue: 1.0, alpha: 0.0),
+                    trailColor: NSColor(red: 0.72, green: 0.94, blue: 1.0, alpha: 1),
+                    tailStops: [
+                        NSColor(red: 0.72, green: 0.82, blue: 0.92, alpha: 1),
+                        NSColor(red: 0.88, green: 0.94, blue: 0.99, alpha: 1),
+                        NSColor(red: 0.98, green: 0.99, blue: 1.00, alpha: 1),
+                    ],
+                    tailTipCream: NSColor(red: 0.82, green: 0.95, blue: 1.0, alpha: 1),
+                    bodyStops: [
+                        NSColor(red: 0.97, green: 0.99, blue: 1.00, alpha: 1),
+                        NSColor(red: 0.85, green: 0.91, blue: 0.97, alpha: 1),
+                        NSColor(red: 0.68, green: 0.77, blue: 0.88, alpha: 1),
+                    ],
+                    sleepStops: [
+                        NSColor(red: 0.95, green: 0.98, blue: 1.0, alpha: 1),
+                        NSColor(red: 0.77, green: 0.85, blue: 0.94, alpha: 1),
+                    ],
+                    headStops: [
+                        NSColor(red: 0.98, green: 0.99, blue: 1.0, alpha: 1),
+                        NSColor(red: 0.87, green: 0.92, blue: 0.98, alpha: 1),
+                    ],
+                    cheekCream: NSColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1),
+                    legLight: NSColor(red: 0.86, green: 0.91, blue: 0.97, alpha: 1),
+                    legDark: NSColor(red: 0.69, green: 0.77, blue: 0.86, alpha: 1),
+                    sockDark: NSColor(red: 0.32, green: 0.40, blue: 0.52, alpha: 1),
+                    earLight: NSColor(red: 0.92, green: 0.96, blue: 1.0, alpha: 1),
+                    earDark: NSColor(red: 0.74, green: 0.82, blue: 0.90, alpha: 1),
+                    earInner: NSColor(red: 0.96, green: 0.85, blue: 0.90, alpha: 1),
+                    collarColor: NSColor(red: 0.24, green: 0.58, blue: 0.92, alpha: 1),
+                    ribbonColor: NSColor(red: 0.18, green: 0.45, blue: 0.80, alpha: 1),
+                    bellColor: NSColor(red: 0.86, green: 0.94, blue: 1.0, alpha: 1),
+                    eyeMarkColor: NSColor(red: 0.30, green: 0.66, blue: 0.96, alpha: 0.75),
+                    irisColor: NSColor(red: 0.34, green: 0.78, blue: 0.98, alpha: 1)
+                )
+            case .sakura:
+                return FoxPalette(
+                    auraStart: NSColor(red: 1.0, green: 0.68, blue: 0.82, alpha: 0.17),
+                    auraEnd: NSColor(red: 1.0, green: 0.56, blue: 0.76, alpha: 0.0),
+                    trailColor: NSColor(red: 1.0, green: 0.80, blue: 0.90, alpha: 1),
+                    tailStops: [
+                        NSColor(red: 0.86, green: 0.42, blue: 0.56, alpha: 1),
+                        NSColor(red: 0.97, green: 0.66, blue: 0.76, alpha: 1),
+                        NSColor(red: 1.00, green: 0.82, blue: 0.88, alpha: 1),
+                    ],
+                    tailTipCream: NSColor(red: 1.0, green: 0.96, blue: 0.98, alpha: 1),
+                    bodyStops: [
+                        NSColor(red: 1.00, green: 0.76, blue: 0.84, alpha: 1),
+                        NSColor(red: 0.95, green: 0.56, blue: 0.69, alpha: 1),
+                        NSColor(red: 0.80, green: 0.38, blue: 0.52, alpha: 1),
+                    ],
+                    sleepStops: [
+                        NSColor(red: 0.99, green: 0.72, blue: 0.82, alpha: 1),
+                        NSColor(red: 0.86, green: 0.46, blue: 0.60, alpha: 1),
+                    ],
+                    headStops: [
+                        NSColor(red: 1.00, green: 0.78, blue: 0.86, alpha: 1),
+                        NSColor(red: 0.95, green: 0.58, blue: 0.71, alpha: 1),
+                    ],
+                    cheekCream: NSColor(red: 1.0, green: 0.96, blue: 0.97, alpha: 1),
+                    legLight: NSColor(red: 0.95, green: 0.58, blue: 0.70, alpha: 1),
+                    legDark: NSColor(red: 0.78, green: 0.40, blue: 0.54, alpha: 1),
+                    sockDark: NSColor(red: 0.46, green: 0.22, blue: 0.34, alpha: 1),
+                    earLight: NSColor(red: 0.98, green: 0.66, blue: 0.76, alpha: 1),
+                    earDark: NSColor(red: 0.82, green: 0.44, blue: 0.57, alpha: 1),
+                    earInner: NSColor(red: 1.0, green: 0.92, blue: 0.95, alpha: 1),
+                    collarColor: NSColor(red: 0.62, green: 0.22, blue: 0.52, alpha: 1),
+                    ribbonColor: NSColor(red: 0.52, green: 0.17, blue: 0.44, alpha: 1),
+                    bellColor: NSColor(red: 1.0, green: 0.88, blue: 0.50, alpha: 1),
+                    eyeMarkColor: NSColor(red: 0.88, green: 0.24, blue: 0.48, alpha: 0.75),
+                    irisColor: NSColor(red: 0.98, green: 0.44, blue: 0.66, alpha: 1)
+                )
+            case .midnight:
+                return FoxPalette(
+                    auraStart: NSColor(red: 0.58, green: 0.50, blue: 1.0, alpha: 0.20),
+                    auraEnd: NSColor(red: 0.42, green: 0.34, blue: 0.92, alpha: 0.0),
+                    trailColor: NSColor(red: 0.72, green: 0.64, blue: 1.0, alpha: 1),
+                    tailStops: [
+                        NSColor(red: 0.18, green: 0.20, blue: 0.38, alpha: 1),
+                        NSColor(red: 0.30, green: 0.33, blue: 0.58, alpha: 1),
+                        NSColor(red: 0.46, green: 0.44, blue: 0.78, alpha: 1),
+                    ],
+                    tailTipCream: NSColor(red: 0.84, green: 0.88, blue: 1.0, alpha: 1),
+                    bodyStops: [
+                        NSColor(red: 0.34, green: 0.36, blue: 0.60, alpha: 1),
+                        NSColor(red: 0.22, green: 0.24, blue: 0.44, alpha: 1),
+                        NSColor(red: 0.14, green: 0.15, blue: 0.30, alpha: 1),
+                    ],
+                    sleepStops: [
+                        NSColor(red: 0.30, green: 0.32, blue: 0.55, alpha: 1),
+                        NSColor(red: 0.17, green: 0.18, blue: 0.36, alpha: 1),
+                    ],
+                    headStops: [
+                        NSColor(red: 0.36, green: 0.38, blue: 0.62, alpha: 1),
+                        NSColor(red: 0.24, green: 0.25, blue: 0.46, alpha: 1),
+                    ],
+                    cheekCream: NSColor(red: 0.84, green: 0.87, blue: 0.98, alpha: 1),
+                    legLight: NSColor(red: 0.28, green: 0.30, blue: 0.52, alpha: 1),
+                    legDark: NSColor(red: 0.18, green: 0.19, blue: 0.36, alpha: 1),
+                    sockDark: NSColor(red: 0.09, green: 0.10, blue: 0.18, alpha: 1),
+                    earLight: NSColor(red: 0.33, green: 0.35, blue: 0.58, alpha: 1),
+                    earDark: NSColor(red: 0.20, green: 0.22, blue: 0.40, alpha: 1),
+                    earInner: NSColor(red: 0.72, green: 0.68, blue: 0.96, alpha: 1),
+                    collarColor: NSColor(red: 0.48, green: 0.32, blue: 0.92, alpha: 1),
+                    ribbonColor: NSColor(red: 0.38, green: 0.24, blue: 0.78, alpha: 1),
+                    bellColor: NSColor(red: 0.92, green: 0.84, blue: 1.0, alpha: 1),
+                    eyeMarkColor: NSColor(red: 0.66, green: 0.54, blue: 1.0, alpha: 0.82),
+                    irisColor: NSColor(red: 0.72, green: 0.62, blue: 1.0, alpha: 1)
+                )
+            case .golden:
+                return FoxPalette(
+                    auraStart: NSColor(red: 1.0, green: 0.86, blue: 0.36, alpha: 0.18),
+                    auraEnd: NSColor(red: 0.98, green: 0.74, blue: 0.22, alpha: 0.0),
+                    trailColor: NSColor(red: 1.0, green: 0.92, blue: 0.48, alpha: 1),
+                    tailStops: [
+                        NSColor(red: 0.80, green: 0.54, blue: 0.10, alpha: 1),
+                        NSColor(red: 0.96, green: 0.74, blue: 0.22, alpha: 1),
+                        NSColor(red: 1.00, green: 0.86, blue: 0.40, alpha: 1),
+                    ],
+                    tailTipCream: NSColor(red: 1.0, green: 0.99, blue: 0.90, alpha: 1),
+                    bodyStops: [
+                        NSColor(red: 1.00, green: 0.84, blue: 0.34, alpha: 1),
+                        NSColor(red: 0.94, green: 0.68, blue: 0.18, alpha: 1),
+                        NSColor(red: 0.76, green: 0.48, blue: 0.08, alpha: 1),
+                    ],
+                    sleepStops: [
+                        NSColor(red: 0.99, green: 0.80, blue: 0.30, alpha: 1),
+                        NSColor(red: 0.84, green: 0.58, blue: 0.12, alpha: 1),
+                    ],
+                    headStops: [
+                        NSColor(red: 1.00, green: 0.86, blue: 0.36, alpha: 1),
+                        NSColor(red: 0.94, green: 0.70, blue: 0.20, alpha: 1),
+                    ],
+                    cheekCream: NSColor(red: 1.0, green: 0.98, blue: 0.88, alpha: 1),
+                    legLight: NSColor(red: 0.94, green: 0.70, blue: 0.20, alpha: 1),
+                    legDark: NSColor(red: 0.76, green: 0.50, blue: 0.10, alpha: 1),
+                    sockDark: NSColor(red: 0.30, green: 0.20, blue: 0.08, alpha: 1),
+                    earLight: NSColor(red: 0.98, green: 0.76, blue: 0.26, alpha: 1),
+                    earDark: NSColor(red: 0.80, green: 0.54, blue: 0.12, alpha: 1),
+                    earInner: NSColor(red: 1.0, green: 0.96, blue: 0.84, alpha: 1),
+                    collarColor: NSColor(red: 0.16, green: 0.62, blue: 0.48, alpha: 1),
+                    ribbonColor: NSColor(red: 0.12, green: 0.48, blue: 0.38, alpha: 1),
+                    bellColor: NSColor(red: 1.0, green: 0.92, blue: 0.46, alpha: 1),
+                    eyeMarkColor: NSColor(red: 0.20, green: 0.72, blue: 0.56, alpha: 0.75),
+                    irisColor: NSColor(red: 0.24, green: 0.78, blue: 0.58, alpha: 1)
+                )
+            }
+        }
+    }
+
+    private func drawFox(_ fox: FoxCompanion, scale: CGFloat, in ctx: CGContext) {
+        let palette = FoxPalette.palette(for: fox.coat)
+        drawFoxTrail(fox.trail, palette: palette, scale: scale, in: ctx)
+
+        // Ground contact shadow + ambient spirit aura
         let shadowScale = max(0.35, 1.0 - fox.jumpHeight / (155.0 * scale))
         let shadowRect = CGRect(
             x: fox.position.x - 42 * scale * shadowScale,
@@ -114,8 +333,8 @@ final class CompanionCanvasView: NSView {
         if let aura = CGGradient(
             colorsSpace: CGColorSpaceCreateDeviceRGB(),
             colors: [
-                NSColor(red: 1.0, green: 0.72, blue: 0.32, alpha: 0.16).cgColor,
-                NSColor(red: 1.0, green: 0.60, blue: 0.24, alpha: 0.0).cgColor,
+                palette.auraStart.cgColor,
+                palette.auraEnd.cgColor,
             ] as CFArray,
             locations: [0, 1]
         ) {
@@ -125,7 +344,7 @@ final class CompanionCanvasView: NSView {
         ctx.restoreGState()
 
         if fox.activity != .sleeping {
-            drawFoxTail(fox.tailSpine, scale: scale, in: ctx)
+            drawFoxTail(fox.tailSpine, palette: palette, scale: scale, in: ctx)
         }
 
         ctx.saveGState()
@@ -140,18 +359,18 @@ final class CompanionCanvasView: NSView {
         }
 
         if fox.activity == .sleeping {
-            drawSleepingFox(breathe: fox.breathePhase, in: ctx)
+            drawSleepingFox(breathe: fox.breathePhase, palette: palette, in: ctx)
         } else {
-            drawAwakeFox(fox, scale: scale, in: ctx)
+            drawAwakeFox(fox, palette: palette, scale: scale, in: ctx)
         }
         ctx.restoreGState()
 
         if fox.activity == .sleeping {
-            drawFoxTail(fox.tailSpine, scale: scale, in: ctx)
+            drawFoxTail(fox.tailSpine, palette: palette, scale: scale, in: ctx)
         }
     }
 
-    private func drawFoxTrail(_ trail: [FoxCompanion.TrailPoint], scale: Double, in ctx: CGContext) {
+    private func drawFoxTrail(_ trail: [FoxCompanion.TrailPoint], palette: FoxPalette, scale: Double, in ctx: CGContext) {
         guard trail.count >= 2 else { return }
         ctx.saveGState()
         ctx.setLineCap(.round)
@@ -163,7 +382,7 @@ final class CompanionCanvasView: NSView {
             let t = Double(i) / Double(trail.count - 1)
             let alpha = life * life * t * 0.42
             guard alpha > 0.01 else { continue }
-            ctx.setStrokeColor(NSColor(red: 1.0, green: 0.84, blue: 0.46, alpha: alpha).cgColor)
+            ctx.setStrokeColor(palette.trailColor.withAlphaComponent(alpha).cgColor)
             ctx.setLineWidth(CGFloat((3.0 + 9.0 * t) * life * scale))
             ctx.move(to: a.position)
             ctx.addLine(to: b.position)
@@ -172,7 +391,7 @@ final class CompanionCanvasView: NSView {
         ctx.restoreGState()
     }
 
-    private func drawFoxTail(_ spine: [CGPoint], scale: Double, in ctx: CGContext) {
+    private func drawFoxTail(_ spine: [CGPoint], palette: FoxPalette, scale: Double, in ctx: CGContext) {
         guard spine.count >= 4 else { return }
         let widthProfile: [Double] = [0.34, 0.62, 0.90, 1.00, 0.94, 0.76, 0.46, 0.16]
         let maxHalf = 16.5 * scale
@@ -229,11 +448,7 @@ final class CompanionCanvasView: NSView {
         let space = CGColorSpaceCreateDeviceRGB()
         if let gradient = CGGradient(
             colorsSpace: space,
-            colors: [
-                NSColor(red: 0.78, green: 0.30, blue: 0.10, alpha: 1).cgColor,
-                NSColor(red: 0.95, green: 0.47, blue: 0.19, alpha: 1).cgColor,
-                NSColor(red: 1.00, green: 0.65, blue: 0.30, alpha: 1).cgColor,
-            ] as CFArray,
+            colors: palette.tailStops.map(\.cgColor) as CFArray,
             locations: [0, 0.55, 1]
         ) {
             ctx.drawLinearGradient(gradient, start: spine[0], end: tip, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
@@ -246,8 +461,8 @@ final class CompanionCanvasView: NSView {
         if let creamGrad = CGGradient(
             colorsSpace: space,
             colors: [
-                NSColor(red: 1.0, green: 0.97, blue: 0.90, alpha: 1).cgColor,
-                NSColor(red: 1.0, green: 0.93, blue: 0.80, alpha: 0.0).cgColor,
+                palette.tailTipCream.cgColor,
+                palette.tailTipCream.withAlphaComponent(0.0).cgColor,
             ] as CFArray,
             locations: [0.45, 1.0]
         ) {
@@ -264,7 +479,7 @@ final class CompanionCanvasView: NSView {
         ctx.restoreGState()
     }
 
-    private func drawSleepingFox(breathe: Double, in ctx: CGContext) {
+    private func drawSleepingFox(breathe: Double, palette: FoxPalette, in ctx: CGContext) {
         let breath = 1.0 + 0.03 * sin(breathe)
         ctx.scaleBy(x: 1.0 + (1.0 - breath) * 0.35, y: breath)
 
@@ -287,10 +502,7 @@ final class CompanionCanvasView: NSView {
         ctx.clip()
         if let grad = CGGradient(
             colorsSpace: CGColorSpaceCreateDeviceRGB(),
-            colors: [
-                NSColor(red: 0.98, green: 0.56, blue: 0.25, alpha: 1).cgColor,
-                NSColor(red: 0.84, green: 0.36, blue: 0.13, alpha: 1).cgColor,
-            ] as CFArray,
+            colors: palette.sleepStops.map(\.cgColor) as CFArray,
             locations: [0, 1]
         ) {
             ctx.drawLinearGradient(grad, start: CGPoint(x: -10, y: -18), end: CGPoint(x: 0, y: 22), options: [])
@@ -304,7 +516,7 @@ final class CompanionCanvasView: NSView {
         head.addQuadCurve(to: CGPoint(x: 38, y: 4), control: CGPoint(x: 38, y: -1))
         head.addCurve(to: CGPoint(x: 6, y: 14), control1: CGPoint(x: 31, y: 15), control2: CGPoint(x: 16, y: 17))
         head.closeSubpath()
-        ctx.setFillColor(NSColor(red: 0.94, green: 0.48, blue: 0.20, alpha: 1).cgColor)
+        ctx.setFillColor(palette.headStops[1].cgColor)
         ctx.addPath(head)
         ctx.fillPath()
 
@@ -313,12 +525,12 @@ final class CompanionCanvasView: NSView {
         cheek.addQuadCurve(to: CGPoint(x: 37, y: 4), control: CGPoint(x: 26, y: 0))
         cheek.addQuadCurve(to: CGPoint(x: 14, y: 14), control: CGPoint(x: 30, y: 14))
         cheek.closeSubpath()
-        ctx.setFillColor(NSColor(red: 1.0, green: 0.96, blue: 0.89, alpha: 1).cgColor)
+        ctx.setFillColor(palette.cheekCream.cgColor)
         ctx.addPath(cheek)
         ctx.fillPath()
 
-        drawFoxEar(at: CGPoint(x: 10, y: -11), rotation: -0.75, perk: 0, darker: true, in: ctx)
-        drawFoxEar(at: CGPoint(x: 22, y: -12), rotation: -0.45, perk: 0, darker: false, in: ctx)
+        drawFoxEar(at: CGPoint(x: 10, y: -11), rotation: -0.75, perk: 0, darker: true, palette: palette, in: ctx)
+        drawFoxEar(at: CGPoint(x: 22, y: -12), rotation: -0.45, perk: 0, darker: false, palette: palette, in: ctx)
 
         ctx.setStrokeColor(NSColor(red: 0.22, green: 0.12, blue: 0.09, alpha: 1).cgColor)
         ctx.setLineWidth(1.9)
@@ -331,7 +543,7 @@ final class CompanionCanvasView: NSView {
         ctx.fillEllipse(in: CGRect(x: 35, y: 2, width: 4.8, height: 3.6))
     }
 
-    private func drawAwakeFox(_ fox: FoxCompanion, scale: Double, in ctx: CGContext) {
+    private func drawAwakeFox(_ fox: FoxCompanion, palette: FoxPalette, scale: Double, in ctx: CGContext) {
         let breath = sin(fox.breathePhase) * 1.2
         let isMobile = fox.activity == .running || fox.activity == .pouncing || fox.activity == .zoomies || fox.activity == .wandering
         let legSwing = isMobile ? sin(fox.stridePhase) * 14.0 : 0.0
@@ -341,10 +553,10 @@ final class CompanionCanvasView: NSView {
         let frontPose = fox.activity == .pouncing ? -0.58 : (isMobile ? legSwing * 0.045 : 0.06)
 
         // 1. Far legs
-        drawTaperedFoxLeg(at: CGPoint(x: -18, y: 9 + bodyBob), thighAngle: hindPose, isHind: true, darker: true, in: ctx)
-        drawTaperedFoxLeg(at: CGPoint(x: 11, y: 9 + bodyBob), thighAngle: frontPose, isHind: false, darker: true, in: ctx)
+        drawTaperedFoxLeg(at: CGPoint(x: -18, y: 9 + bodyBob), thighAngle: hindPose, isHind: true, darker: true, palette: palette, in: ctx)
+        drawTaperedFoxLeg(at: CGPoint(x: 11, y: 9 + bodyBob), thighAngle: frontPose, isHind: false, darker: true, palette: palette, in: ctx)
 
-        // 2. Continuous sculpted Fox torso + sunlit fur gradient
+        // 2. Continuous sculpted Fox torso + gradient fur
         let waistDip = isMobile ? -1.5 : 2.0
         let torso = CGMutablePath()
         torso.move(to: CGPoint(x: -26, y: 10 + bodyBob))
@@ -370,17 +582,13 @@ final class CompanionCanvasView: NSView {
         ctx.clip()
         if let furGrad = CGGradient(
             colorsSpace: CGColorSpaceCreateDeviceRGB(),
-            colors: [
-                NSColor(red: 1.00, green: 0.60, blue: 0.29, alpha: 1).cgColor,
-                NSColor(red: 0.92, green: 0.42, blue: 0.14, alpha: 1).cgColor,
-                NSColor(red: 0.74, green: 0.25, blue: 0.08, alpha: 1).cgColor,
-            ] as CFArray,
+            colors: palette.bodyStops.map(\.cgColor) as CFArray,
             locations: [0, 0.55, 1]
         ) {
             ctx.drawLinearGradient(furGrad, start: CGPoint(x: 0, y: -14), end: CGPoint(x: 0, y: 21), options: [])
         }
         // Cream belly & chest undercoat
-        ctx.setFillColor(NSColor(red: 1.0, green: 0.96, blue: 0.89, alpha: 0.96).cgColor)
+        ctx.setFillColor(palette.cheekCream.withAlphaComponent(0.96).cgColor)
         ctx.fillEllipse(in: CGRect(x: -10, y: 7 + bodyBob, width: 34, height: 15))
         ctx.restoreGState()
 
@@ -392,33 +600,33 @@ final class CompanionCanvasView: NSView {
         ruff.addQuadCurve(to: CGPoint(x: 13, y: 17 + bodyBob), control: CGPoint(x: 22, y: 16 + bodyBob))
         ruff.addQuadCurve(to: CGPoint(x: 3, y: 13 + bodyBob), control: CGPoint(x: 6, y: 19 + bodyBob))
         ruff.closeSubpath()
-        ctx.setFillColor(NSColor(red: 1.0, green: 0.97, blue: 0.91, alpha: 1).cgColor)
+        ctx.setFillColor(palette.cheekCream.cgColor)
         ctx.addPath(ruff)
         ctx.fillPath()
 
         // 3. Near tapered legs
-        drawTaperedFoxLeg(at: CGPoint(x: -14, y: 11 + bodyBob), thighAngle: -hindPose * 0.8, isHind: true, darker: false, in: ctx)
-        drawTaperedFoxLeg(at: CGPoint(x: 15, y: 11 + bodyBob), thighAngle: -frontPose * 0.8, isHind: false, darker: false, in: ctx)
+        drawTaperedFoxLeg(at: CGPoint(x: -14, y: 11 + bodyBob), thighAngle: -hindPose * 0.8, isHind: true, darker: false, palette: palette, in: ctx)
+        drawTaperedFoxLeg(at: CGPoint(x: 15, y: 11 + bodyBob), thighAngle: -frontPose * 0.8, isHind: false, darker: false, palette: palette, in: ctx)
 
-        // 4. Crimson spirit collar with silk ribbon tails & gleaming gold bell
+        // 4. Spirit collar with silk ribbon tails & gleaming bell
         let ribbonFlow = sin(fox.tailPhase) * 3.0
         let ribbon = CGMutablePath()
         ribbon.move(to: CGPoint(x: 10, y: -6 + bodyBob))
         ribbon.addQuadCurve(to: CGPoint(x: -2, y: -3 + ribbonFlow + bodyBob), control: CGPoint(x: 4, y: -2 + bodyBob))
         ribbon.addQuadCurve(to: CGPoint(x: 8, y: -2 + bodyBob), control: CGPoint(x: 3, y: 1 + ribbonFlow + bodyBob))
         ribbon.closeSubpath()
-        ctx.setFillColor(NSColor(red: 0.78, green: 0.16, blue: 0.22, alpha: 1).cgColor)
+        ctx.setFillColor(palette.ribbonColor.cgColor)
         ctx.addPath(ribbon)
         ctx.fillPath()
 
-        ctx.setStrokeColor(NSColor(red: 0.88, green: 0.21, blue: 0.26, alpha: 1).cgColor)
+        ctx.setStrokeColor(palette.collarColor.cgColor)
         ctx.setLineWidth(4.2)
         ctx.setLineCap(.round)
         ctx.move(to: CGPoint(x: 9, y: -8 + bodyBob))
         ctx.addQuadCurve(to: CGPoint(x: 23, y: -1 + bodyBob), control: CGPoint(x: 18, y: -2 + bodyBob))
         ctx.strokePath()
 
-        ctx.setFillColor(NSColor(red: 1.0, green: 0.84, blue: 0.34, alpha: 1).cgColor)
+        ctx.setFillColor(palette.bellColor.cgColor)
         ctx.fillEllipse(in: CGRect(x: 19, y: -1 + bodyBob, width: 7.5, height: 7.5))
         ctx.setFillColor(NSColor.white.withAlphaComponent(0.8).cgColor)
         ctx.fillEllipse(in: CGRect(x: 20.6, y: 0.5 + bodyBob, width: 2.3, height: 2.3))
@@ -436,7 +644,7 @@ final class CompanionCanvasView: NSView {
         ctx.rotate(by: headTilt)
 
         // Far ear
-        drawFoxEar(at: CGPoint(x: 3, y: -13), rotation: 0.10 - earSweep * 0.5, perk: fox.activity == .alert ? -0.10 : 0, darker: true, in: ctx)
+        drawFoxEar(at: CGPoint(x: 3, y: -13), rotation: 0.10 - earSweep * 0.5, perk: fox.activity == .alert ? -0.10 : 0, darker: true, palette: palette, in: ctx)
 
         // Sculpted fox cranium + tapered snout silhouette
         let skull = CGMutablePath()
@@ -453,10 +661,7 @@ final class CompanionCanvasView: NSView {
         ctx.clip()
         if let headGrad = CGGradient(
             colorsSpace: CGColorSpaceCreateDeviceRGB(),
-            colors: [
-                NSColor(red: 1.00, green: 0.62, blue: 0.30, alpha: 1).cgColor,
-                NSColor(red: 0.93, green: 0.45, blue: 0.17, alpha: 1).cgColor,
-            ] as CFArray,
+            colors: palette.headStops.map(\.cgColor) as CFArray,
             locations: [0, 1]
         ) {
             ctx.drawLinearGradient(headGrad, start: CGPoint(x: 0, y: -16), end: CGPoint(x: 12, y: 12), options: [])
@@ -472,15 +677,15 @@ final class CompanionCanvasView: NSView {
         cheek.addQuadCurve(to: CGPoint(x: -9, y: 10), control: CGPoint(x: -1, y: 13))
         cheek.addQuadCurve(to: CGPoint(x: -14, y: 3), control: CGPoint(x: -15, y: 8))
         cheek.closeSubpath()
-        ctx.setFillColor(NSColor(red: 1.0, green: 0.97, blue: 0.90, alpha: 1).cgColor)
+        ctx.setFillColor(palette.cheekCream.cgColor)
         ctx.addPath(cheek)
         ctx.fillPath()
 
         // Near ear
-        drawFoxEar(at: CGPoint(x: -9, y: -11), rotation: -0.22 + earSweep, perk: fox.activity == .alert ? -0.14 : 0, darker: false, in: ctx)
+        drawFoxEar(at: CGPoint(x: -9, y: -11), rotation: -0.22 + earSweep, perk: fox.activity == .alert ? -0.14 : 0, darker: false, palette: palette, in: ctx)
 
-        // Subtle crimson kitsune spirit eye accent
-        ctx.setStrokeColor(NSColor(red: 0.86, green: 0.22, blue: 0.24, alpha: 0.72).cgColor)
+        // Subtle kitsune spirit eye accent
+        ctx.setStrokeColor(palette.eyeMarkColor.cgColor)
         ctx.setLineWidth(1.5)
         ctx.setLineCap(.round)
         ctx.move(to: CGPoint(x: 1.5, y: -3.5))
@@ -497,7 +702,7 @@ final class CompanionCanvasView: NSView {
             ctx.fillEllipse(in: CGRect(x: 1, y: 3, width: 8, height: 4.2))
         }
 
-        // Expressive almond golden-amber eyes
+        // Expressive almond eyes
         if fox.activity == .petted || fox.activity == .celebrating {
             ctx.setStrokeColor(NSColor(red: 0.20, green: 0.11, blue: 0.09, alpha: 1).cgColor)
             ctx.setLineWidth(2.2)
@@ -521,7 +726,7 @@ final class CompanionCanvasView: NSView {
             ctx.setFillColor(NSColor(red: 0.16, green: 0.09, blue: 0.07, alpha: 1).cgColor)
             ctx.fillEllipse(in: CGRect(x: eyeCenter.x - w * 0.5, y: eyeCenter.y - h * 0.5, width: w, height: h))
 
-            // Golden-amber iris + gaze tracking
+            // Iris + gaze tracking
             var glanceX: CGFloat = 0.7
             var glanceY: CGFloat = -0.4
             if let look = fox.lookTarget {
@@ -530,7 +735,7 @@ final class CompanionCanvasView: NSView {
                 glanceX = CGFloat(min(1.4, max(-1.3, dx)))
                 glanceY = CGFloat(min(1.1, max(-1.3, dy)))
             }
-            ctx.setFillColor(NSColor(red: 0.96, green: 0.67, blue: 0.18, alpha: 1).cgColor)
+            ctx.setFillColor(palette.irisColor.cgColor)
             ctx.fillEllipse(in: CGRect(x: eyeCenter.x + glanceX * 0.45 - 2.3, y: eyeCenter.y + glanceY * 0.45 - 2.0, width: 4.6, height: 4.0))
             ctx.setFillColor(NSColor(red: 0.12, green: 0.07, blue: 0.06, alpha: 1).cgColor)
             ctx.fillEllipse(in: CGRect(x: eyeCenter.x + glanceX - 1.4, y: eyeCenter.y + glanceY - 1.5, width: 2.8, height: 3.0))
@@ -541,7 +746,7 @@ final class CompanionCanvasView: NSView {
         ctx.restoreGState()
     }
 
-    private func drawTaperedFoxLeg(at origin: CGPoint, thighAngle: Double, isHind: Bool, darker: Bool, in ctx: CGContext) {
+    private func drawTaperedFoxLeg(at origin: CGPoint, thighAngle: Double, isHind: Bool, darker: Bool, palette: FoxPalette, in ctx: CGContext) {
         ctx.saveGState()
         ctx.translateBy(x: origin.x, y: origin.y)
         ctx.rotate(by: thighAngle)
@@ -562,24 +767,23 @@ final class CompanionCanvasView: NSView {
         }
         limb.closeSubpath()
 
-        let fur = darker ? NSColor(red: 0.74, green: 0.30, blue: 0.11, alpha: 1)
-                         : NSColor(red: 0.91, green: 0.43, blue: 0.16, alpha: 1)
+        let fur = darker ? palette.legDark : palette.legLight
         ctx.saveGState()
         ctx.addPath(limb)
         ctx.clip()
         ctx.setFillColor(fur.cgColor)
         ctx.fill(CGRect(x: -10, y: -6, width: 20, height: 22))
-        // Espresso ankle sock & sleek pointed paw
-        ctx.setFillColor(NSColor(red: 0.21, green: 0.12, blue: 0.09, alpha: 1).cgColor)
+        // Ankle sock & sleek pointed paw
+        ctx.setFillColor(palette.sockDark.cgColor)
         ctx.fill(CGRect(x: -6, y: 6.5, width: 14, height: 8))
         ctx.restoreGState()
 
-        ctx.setFillColor(NSColor(red: 0.21, green: 0.12, blue: 0.09, alpha: 1).cgColor)
+        ctx.setFillColor(palette.sockDark.cgColor)
         ctx.fillEllipse(in: CGRect(x: -2.5, y: 9.8, width: 6.8, height: 4.0))
         ctx.restoreGState()
     }
 
-    private func drawFoxEar(at point: CGPoint, rotation: Double, perk: Double, darker: Bool, in ctx: CGContext) {
+    private func drawFoxEar(at point: CGPoint, rotation: Double, perk: Double, darker: Bool, palette: FoxPalette, in ctx: CGContext) {
         ctx.saveGState()
         ctx.translateBy(x: point.x, y: point.y)
         ctx.rotate(by: rotation + perk)
@@ -590,8 +794,7 @@ final class CompanionCanvasView: NSView {
         outer.addCurve(to: CGPoint(x: 7.5, y: 4.5), control1: CGPoint(x: 4, y: -14), control2: CGPoint(x: 8.5, y: -5))
         outer.closeSubpath()
 
-        let base = darker ? NSColor(red: 0.78, green: 0.35, blue: 0.14, alpha: 1)
-                          : NSColor(red: 0.95, green: 0.48, blue: 0.20, alpha: 1)
+        let base = darker ? palette.earDark : palette.earLight
         ctx.setFillColor(base.cgColor)
         ctx.addPath(outer)
         ctx.fillPath()
@@ -599,7 +802,7 @@ final class CompanionCanvasView: NSView {
         ctx.saveGState()
         ctx.addPath(outer)
         ctx.clip()
-        ctx.setFillColor(NSColor(red: 0.20, green: 0.12, blue: 0.09, alpha: 1).cgColor)
+        ctx.setFillColor(palette.sockDark.cgColor)
         ctx.fill(CGRect(x: -9, y: -20, width: 18, height: 7.5))
         ctx.restoreGState()
 
@@ -609,7 +812,7 @@ final class CompanionCanvasView: NSView {
             inner.addQuadCurve(to: CGPoint(x: 0, y: -10), control: CGPoint(x: -3.5, y: -4))
             inner.addQuadCurve(to: CGPoint(x: 3.5, y: 2), control: CGPoint(x: 3.5, y: -4))
             inner.closeSubpath()
-            ctx.setFillColor(NSColor(red: 1.0, green: 0.94, blue: 0.85, alpha: 1).cgColor)
+            ctx.setFillColor(palette.earInner.cgColor)
             ctx.addPath(inner)
             ctx.fillPath()
         }
@@ -779,9 +982,44 @@ final class CompanionCanvasView: NSView {
             drawSpot(at: fish.spine[2], radius: halfWidth * 0.95, color: NSColor(red: 0.13, green: 0.15, blue: 0.19, alpha: 1), in: ctx)
             drawSpot(at: fish.spine[5], radius: halfWidth * 0.90, color: NSColor(red: 0.89, green: 0.22, blue: 0.12, alpha: 1), in: ctx)
             drawSpot(at: fish.spine[7], radius: halfWidth * 0.60, color: NSColor(red: 0.13, green: 0.15, blue: 0.19, alpha: 1), in: ctx)
-        case .asagi, .platinum, .tancho, .ochiba, .shusui, .sanke:
-            ctx.setFillColor(NSColor(red: 0.96, green: 0.97, blue: 0.98, alpha: 1).cgColor)
+        case .asagi:
+            ctx.setFillColor(NSColor(red: 0.84, green: 0.89, blue: 0.96, alpha: 1).cgColor)
             ctx.fill(bodyPath.boundingBoxOfPath)
+            drawSpot(at: fish.spine[2], radius: halfWidth * 0.92, color: NSColor(red: 0.28, green: 0.40, blue: 0.64, alpha: 0.95), in: ctx)
+            drawSpot(at: fish.spine[4], radius: halfWidth * 0.86, color: NSColor(red: 0.26, green: 0.37, blue: 0.60, alpha: 0.95), in: ctx)
+            drawSpot(at: fish.spine[6], radius: halfWidth * 0.68, color: NSColor(red: 0.28, green: 0.40, blue: 0.64, alpha: 0.95), in: ctx)
+            drawSpot(at: fish.spine[1], radius: halfWidth * 0.48, color: NSColor(red: 0.94, green: 0.31, blue: 0.20, alpha: 0.9), in: ctx)
+        case .platinum:
+            ctx.setFillColor(NSColor(red: 0.96, green: 0.98, blue: 1.0, alpha: 1).cgColor)
+            ctx.fill(bodyPath.boundingBoxOfPath)
+            drawSpot(at: fish.spine[2], radius: halfWidth * 0.95, color: NSColor(red: 0.82, green: 0.91, blue: 1.0, alpha: 0.72), in: ctx)
+            drawSpot(at: fish.spine[5], radius: halfWidth * 0.78, color: NSColor(red: 0.86, green: 0.94, blue: 1.0, alpha: 0.65), in: ctx)
+        case .tancho:
+            ctx.setFillColor(NSColor(red: 0.99, green: 0.99, blue: 1.0, alpha: 1).cgColor)
+            ctx.fill(bodyPath.boundingBoxOfPath)
+            let crown = CGPoint(x: (fish.spine[0].x + fish.spine[1].x) * 0.5, y: (fish.spine[0].y + fish.spine[1].y) * 0.5)
+            drawSpot(at: crown, radius: halfWidth * 0.52, color: NSColor(red: 0.90, green: 0.14, blue: 0.14, alpha: 1), in: ctx)
+        case .ochiba:
+            ctx.setFillColor(NSColor(red: 0.64, green: 0.73, blue: 0.82, alpha: 1).cgColor)
+            ctx.fill(bodyPath.boundingBoxOfPath)
+            drawSpot(at: fish.spine[2], radius: halfWidth * 0.95, color: NSColor(red: 0.78, green: 0.44, blue: 0.18, alpha: 0.95), in: ctx)
+            drawSpot(at: fish.spine[5], radius: halfWidth * 0.88, color: NSColor(red: 0.74, green: 0.40, blue: 0.15, alpha: 0.95), in: ctx)
+            drawSpot(at: fish.spine[7], radius: halfWidth * 0.55, color: NSColor(red: 0.78, green: 0.44, blue: 0.18, alpha: 0.95), in: ctx)
+        case .shusui:
+            ctx.setFillColor(NSColor(red: 0.92, green: 0.96, blue: 1.0, alpha: 1).cgColor)
+            ctx.fill(bodyPath.boundingBoxOfPath)
+            for idx in 1...6 {
+                drawSpot(at: fish.spine[idx], radius: halfWidth * 0.42, color: NSColor(red: 0.24, green: 0.58, blue: 0.88, alpha: 0.92), in: ctx)
+            }
+            drawSpot(at: fish.spine[2], radius: halfWidth * 0.62, color: NSColor(red: 0.92, green: 0.26, blue: 0.16, alpha: 0.88), in: ctx)
+            drawSpot(at: fish.spine[5], radius: halfWidth * 0.58, color: NSColor(red: 0.92, green: 0.26, blue: 0.16, alpha: 0.88), in: ctx)
+        case .sanke:
+            ctx.setFillColor(NSColor(red: 0.98, green: 0.97, blue: 0.95, alpha: 1).cgColor)
+            ctx.fill(bodyPath.boundingBoxOfPath)
+            drawSpot(at: fish.spine[1], radius: halfWidth * 0.84, color: NSColor(red: 0.96, green: 0.42, blue: 0.22, alpha: 1), in: ctx)
+            drawSpot(at: fish.spine[4], radius: halfWidth * 0.88, color: NSColor(red: 0.96, green: 0.42, blue: 0.22, alpha: 1), in: ctx)
+            drawSpot(at: fish.spine[3], radius: halfWidth * 0.36, color: NSColor(red: 0.12, green: 0.13, blue: 0.16, alpha: 1), in: ctx)
+            drawSpot(at: fish.spine[6], radius: halfWidth * 0.34, color: NSColor(red: 0.12, green: 0.13, blue: 0.16, alpha: 1), in: ctx)
         }
         ctx.restoreGState()
 
@@ -846,8 +1084,16 @@ final class CompanionCanvasView: NSView {
 
     private func finColor(for variant: KoiCompanion.Variant, alpha: Double) -> NSColor {
         switch variant {
-        case .kohaku, .showa, .asagi, .platinum, .tancho, .ochiba, .shusui, .sanke: NSColor(red: 0.98, green: 0.98, blue: 1.0, alpha: alpha)
-        case .yamabuki: NSColor(red: 1.0, green: 0.88, blue: 0.48, alpha: alpha)
+        case .kohaku, .showa, .tancho, .sanke:
+            NSColor(red: 0.98, green: 0.98, blue: 1.0, alpha: alpha)
+        case .yamabuki:
+            NSColor(red: 1.0, green: 0.88, blue: 0.48, alpha: alpha)
+        case .asagi, .shusui:
+            NSColor(red: 0.72, green: 0.84, blue: 0.98, alpha: alpha)
+        case .platinum:
+            NSColor(red: 0.92, green: 0.96, blue: 1.0, alpha: alpha * 1.1)
+        case .ochiba:
+            NSColor(red: 0.92, green: 0.72, blue: 0.52, alpha: alpha)
         }
     }
 
@@ -910,10 +1156,59 @@ final class CompanionCanvasView: NSView {
                 drawGlyph("!", at: pos, size: sz, color: NSColor(red: 1.0, green: 0.88, blue: 0.40, alpha: alpha))
             case .zzz:
                 drawGlyph("z", at: pos, size: sz, color: NSColor(red: 0.82, green: 0.90, blue: 1.0, alpha: alpha * 0.88))
-            case .petal, .glow, .ember:
-                drawStar(at: pos, size: sz * 0.85, color: NSColor(red: 0.74, green: 0.95, blue: 1.0, alpha: alpha), in: ctx)
+            case .petal:
+                drawPetal(at: pos, size: sz, rotation: particle.age * 4.0 + Double(pos.x), alpha: alpha, in: ctx)
+            case .glow:
+                drawGlowOrb(at: pos, size: sz, alpha: alpha, in: ctx)
+            case .ember:
+                drawEmber(at: pos, size: sz, alpha: alpha, in: ctx)
             }
         }
+    }
+
+    private func drawPetal(at center: CGPoint, size: Double, rotation: Double, alpha: Double, in ctx: CGContext) {
+        ctx.saveGState()
+        ctx.translateBy(x: center.x, y: center.y)
+        ctx.rotate(by: rotation)
+        let r = size * 0.55
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: 0, y: -r))
+        path.addQuadCurve(to: CGPoint(x: 0, y: r), control: CGPoint(x: r * 0.9, y: 0))
+        path.addQuadCurve(to: CGPoint(x: 0, y: -r), control: CGPoint(x: -r * 0.9, y: 0))
+        path.closeSubpath()
+        ctx.setFillColor(NSColor(red: 1.0, green: 0.76, blue: 0.88, alpha: alpha * 0.90).cgColor)
+        ctx.addPath(path)
+        ctx.fillPath()
+        ctx.restoreGState()
+    }
+
+    private func drawGlowOrb(at center: CGPoint, size: Double, alpha: Double, in ctx: CGContext) {
+        let space = CGColorSpaceCreateDeviceRGB()
+        if let grad = CGGradient(
+            colorsSpace: space,
+            colors: [
+                NSColor(red: 0.65, green: 0.95, blue: 1.0, alpha: alpha * 0.95).cgColor,
+                NSColor(red: 0.55, green: 0.65, blue: 1.0, alpha: alpha * 0.35).cgColor,
+                NSColor(red: 0.45, green: 0.55, blue: 1.0, alpha: 0).cgColor,
+            ] as CFArray,
+            locations: [0, 0.45, 1]
+        ) {
+            ctx.drawRadialGradient(grad, startCenter: center, startRadius: 0,
+                                   endCenter: center, endRadius: size * 0.95, options: [])
+        }
+    }
+
+    private func drawEmber(at center: CGPoint, size: Double, alpha: Double, in ctx: CGContext) {
+        let r = size * 0.55
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: center.x, y: center.y - r * 1.15))
+        path.addLine(to: CGPoint(x: center.x + r * 0.55, y: center.y))
+        path.addLine(to: CGPoint(x: center.x, y: center.y + r * 1.15))
+        path.addLine(to: CGPoint(x: center.x - r * 0.55, y: center.y))
+        path.closeSubpath()
+        ctx.setFillColor(NSColor(red: 1.0, green: 0.74, blue: 0.30, alpha: alpha * 0.92).cgColor)
+        ctx.addPath(path)
+        ctx.fillPath()
     }
 
     private func drawHeart(at center: CGPoint, size: Double, alpha: Double, in ctx: CGContext) {

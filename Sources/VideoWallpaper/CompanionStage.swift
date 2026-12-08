@@ -7,6 +7,7 @@ import WallpaperCore
 @MainActor
 final class CompanionStage: NSObject {
     private struct Entry {
+        let slot: Int
         let window: NSWindow
         let view: CompanionCanvasView
         var isPaused: Bool
@@ -20,6 +21,7 @@ final class CompanionStage: NSObject {
     }
 
     private var entries: [String: Entry] = [:]
+    private var displaySlots: [String: Int] = [:]
     private var link: CADisplayLink?
     private weak var linkHost: NSView?
     private var lastTick: CFTimeInterval?
@@ -41,6 +43,15 @@ final class CompanionStage: NSObject {
             guard let id = screen.displayUUID, displayIDs.contains(id) else { continue }
             activeScreens.append((id, screen))
         }
+        activeScreens.sort { lhs, rhs in
+            if lhs.screen.frame.minX != rhs.screen.frame.minX {
+                return lhs.screen.frame.minX < rhs.screen.frame.minX
+            }
+            if lhs.screen.frame.minY != rhs.screen.frame.minY {
+                return lhs.screen.frame.minY < rhs.screen.frame.minY
+            }
+            return lhs.id < rhs.id
+        }
         let validIDs = Set(activeScreens.map(\.id))
 
         for (id, entry) in entries where !validIDs.contains(id) {
@@ -53,6 +64,7 @@ final class CompanionStage: NSObject {
             entries[id] = nil
         }
 
+        var usedSlots = Set(entries.values.map(\.slot))
         for (id, screen) in activeScreens {
             let paused = pausedDisplays.contains(id)
             if var existing = entries[id] {
@@ -64,12 +76,28 @@ final class CompanionStage: NSObject {
                 existing.isPaused = paused
                 entries[id] = existing
             } else {
+                let slot: Int
+                if let remembered = displaySlots[id], !usedSlots.contains(remembered) {
+                    slot = remembered
+                } else {
+                    var candidate = 0
+                    while usedSlots.contains(candidate) { candidate += 1 }
+                    slot = candidate
+                }
+                usedSlots.insert(slot)
+                displaySlots[id] = slot
+
                 let window = makeWindow(on: screen)
-                let view = CompanionCanvasView(frame: NSRect(origin: .zero, size: screen.frame.size), settings: settings)
+                let view = CompanionCanvasView(
+                    frame: NSRect(origin: .zero, size: screen.frame.size),
+                    settings: settings,
+                    monitorIndex: slot,
+                    displaySeed: CompanionSeed.hash(id)
+                )
                 view.wantsLayer = true
                 window.contentView = view
                 window.orderFront(nil)
-                entries[id] = Entry(window: window, view: view, isPaused: paused)
+                entries[id] = Entry(slot: slot, window: window, view: view, isPaused: paused)
             }
         }
 
@@ -95,6 +123,7 @@ final class CompanionStage: NSObject {
         lastTick = nil
         entries.values.forEach { $0.window.close() }
         entries = [:]
+        displaySlots = [:]
     }
 
     private func ensureDisplayLink() {
