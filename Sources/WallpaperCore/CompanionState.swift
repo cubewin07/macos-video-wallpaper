@@ -286,10 +286,10 @@ public struct FoxCompanion: Equatable, Sendable {
         }
         tailPhase += dt * tailRate
 
-        // Smooth facing transition so turns look fluid
-        facingSmooth += (facing - facingSmooth) * min(1, dt * 16)
-        if abs(facingSmooth) < 0.08 {
-            facingSmooth = facing >= 0 ? 0.08 : -0.08
+        // Smooth facing transition so turns look fluid without collapsing below 55% width
+        facingSmooth += (facing - facingSmooth) * min(1, dt * 18)
+        if abs(facingSmooth) < 0.55 {
+            facingSmooth = facing >= 0 ? 0.55 : -0.55
         }
 
         // Periodic subtle eye blink when awake
@@ -385,7 +385,7 @@ public struct FoxCompanion: Equatable, Sendable {
 
             stridePhase += dt * 16.0 * energy
             jumpHeight = abs(sin(stridePhase)) * 15 * scale
-            targetPitch = min(0.28, max(-0.28, cos(stridePhase) * 0.18 + (velocity.y / speed) * 0.16 * facing))
+            targetPitch = min(0.28, max(-0.28, cos(stridePhase) * 0.18 + (velocity.y / speed) * 0.22))
             squashX = 1.07
             squashY = 0.93
 
@@ -478,12 +478,16 @@ public struct FoxCompanion: Equatable, Sendable {
             position = targetPos
             stridePhase += dt * 20.0 * energy
             jumpHeight = abs(sin(stridePhase)) * 18 * scale
-            targetPitch = min(0.28, max(-0.28, (dy / max(1, abs(dx) + abs(dy))) * 0.35 * facing))
+            targetPitch = min(0.28, max(-0.28, (dy / max(1, abs(dx) + abs(dy))) * 0.35))
             if progress >= 1 {
                 velocity = .zero
                 jumpHeight = 0
                 spawnBurst(at: position, count: 8, kind: .star, speed: 90 * scale, size: 11 * scale)
-                enter(.celebrating)
+                if !lures.isEmpty {
+                    enter(.running)
+                } else {
+                    enter(.celebrating)
+                }
             }
 
         case .wandering:
@@ -607,8 +611,17 @@ public struct FoxCompanion: Equatable, Sendable {
         }
 
         let isMobile = activity == .running || activity == .pouncing || activity == .flipping || activity == .zoomies || activity == .wandering
-        let hipOffset = CGPoint(x: -21 * facingSmooth * scale, y: (isMobile ? 3.0 : 6.0) * scale)
-        tailSpine[0] = CGPoint(x: position.x + hipOffset.x, y: position.y - jumpHeight + hipOffset.y)
+        let hx = -21 * facingSmooth * scale
+        let hy = (isMobile ? 3.0 : 6.0) * scale
+        if abs(flipAngle) > 0.001 {
+            let cosF = cos(flipAngle)
+            let sinF = sin(flipAngle)
+            let rx = hx * cosF - hy * sinF
+            let ry = hx * sinF + hy * cosF
+            tailSpine[0] = CGPoint(x: position.x + rx, y: position.y - jumpHeight + ry)
+        } else {
+            tailSpine[0] = CGPoint(x: position.x + hx, y: position.y - jumpHeight + hy)
+        }
 
         let dirX = -facingSmooth
         let liftY = isMobile ? -0.18 : -0.45

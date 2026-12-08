@@ -108,8 +108,12 @@ final class Player {
             guard interactive != oldValue else { return }
             let wasMetal = !effects.isNeutral || windowEffectsActive || (interactiveEffectsActive && oldValue.style.usesMetalShader)
             if wasMetal != usesMetal { return swapLayers() }
-            outputs.values.forEach { $0.effect?.interactive = interactive }
+            outputs.values.forEach {
+                $0.effect?.interactive = interactive
+                $0.effect?.interactiveEffectsActive = interactiveShaderActive
+            }
             span?.effect?.interactive = interactive
+            span?.effect?.interactiveEffectsActive = interactiveShaderActive
         }
     }
     var interactiveEffectsActive = false {
@@ -117,12 +121,15 @@ final class Player {
             guard interactiveEffectsActive != oldValue else { return }
             let wasMetal = !effects.isNeutral || windowEffectsActive || (oldValue && interactive.style.usesMetalShader)
             if wasMetal != usesMetal { return swapLayers() }
-            outputs.values.forEach { $0.effect?.interactiveEffectsActive = interactiveEffectsActive }
-            span?.effect?.interactiveEffectsActive = interactiveEffectsActive
+            outputs.values.forEach { $0.effect?.interactiveEffectsActive = interactiveShaderActive }
+            span?.effect?.interactiveEffectsActive = interactiveShaderActive
         }
     }
+    private var interactiveShaderActive: Bool {
+        interactiveEffectsActive && interactive.style.usesMetalShader
+    }
     private var usesMetal: Bool {
-        !effects.isNeutral || windowEffectsActive || (interactiveEffectsActive && interactive.style.usesMetalShader)
+        !effects.isNeutral || windowEffectsActive || interactiveShaderActive
     }
 
     /// Made once, when effects are first used.
@@ -137,14 +144,14 @@ final class Player {
         guard usesMetal, let renderer else { return nil }
         return EffectSource(player: player, renderer: renderer, effects: effects,
                             windowAwareness: windowAwareness, windowEffectsActive: windowEffectsActive,
-                            interactive: interactive, interactiveEffectsActive: interactiveEffectsActive,
+                            interactive: interactive, interactiveEffectsActive: interactiveShaderActive,
                             allowZoom: allowZoom)
     }
 
     /// Switches every window between the plain layer and the effect layer. The players are kept,
     /// so the videos carry on from where they are instead of starting their loops again.
     private func swapLayers() {
-        log("metal \(usesMetal ? "on: effects=\(effects), windows=\(windowEffectsActive), interactive=\(interactiveEffectsActive)" : "off")")
+        log("metal \(usesMetal ? "on: effects=\(effects), windows=\(windowEffectsActive), interactive=\(interactiveShaderActive)" : "off")")
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (id, var output) in outputs {
@@ -190,7 +197,7 @@ final class Player {
     }
 
     func triggerDesktopClick(at quartzPoint: CGPoint, displayID: String) {
-        guard interactiveEffectsActive && isPlaying else { return }
+        guard interactiveShaderActive && isPlaying else { return }
         let displays = displayMetrics()
         outputs[displayID]?.effect?.triggerClick(at: quartzPoint, targetDisplayID: displayID,
                                                 displays: displays, spanAll: false)

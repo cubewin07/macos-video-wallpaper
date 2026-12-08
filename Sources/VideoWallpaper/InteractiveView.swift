@@ -27,11 +27,11 @@ struct InteractiveControls: View {
             if store.interactive.style.isCompanion {
                 HStack(spacing: 8) {
                     Text("Energy").font(.caption).frame(width: 64, alignment: .leading)
-                    Slider(value: liveBinding(\.strength), in: 0.4...1.5) { editing in
+                    Slider(value: liveBinding(\.strength, in: 0.4...1.5), in: 0.4...1.5) { editing in
                         if !editing { store.commitInteractive() }
                     }
                     .controlSize(.mini)
-                    Text("\(Int((store.interactive.strength * 100).rounded()))%")
+                    Text("\(Int((min(1.5, max(0.4, store.interactive.strength)) * 100).rounded()))%")
                         .font(.caption)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
@@ -40,7 +40,7 @@ struct InteractiveControls: View {
 
                 HStack(spacing: 8) {
                     Text("Scale").font(.caption).frame(width: 64, alignment: .leading)
-                    Slider(value: liveBinding(\.size), in: 140...600) { editing in
+                    Slider(value: liveBinding(\.size, in: 140...600), in: 140...600) { editing in
                         if !editing { store.commitInteractive() }
                     }
                     .controlSize(.mini)
@@ -53,7 +53,7 @@ struct InteractiveControls: View {
             } else {
                 HStack(spacing: 8) {
                     Text("Strength").font(.caption).frame(width: 64, alignment: .leading)
-                    Slider(value: liveBinding(\.strength), in: 0.2...1.5) { editing in
+                    Slider(value: liveBinding(\.strength, in: 0.2...1.5), in: 0.2...1.5) { editing in
                         if !editing { store.commitInteractive() }
                     }
                     .controlSize(.mini)
@@ -66,7 +66,7 @@ struct InteractiveControls: View {
 
                 HStack(spacing: 8) {
                     Text("Radius").font(.caption).frame(width: 64, alignment: .leading)
-                    Slider(value: liveBinding(\.size), in: 140...600) { editing in
+                    Slider(value: liveBinding(\.size, in: 140...600), in: 140...600) { editing in
                         if !editing { store.commitInteractive() }
                     }
                     .controlSize(.mini)
@@ -125,9 +125,10 @@ struct InteractiveControls: View {
         .buttonStyle(.plain)
     }
 
-    private func liveBinding(_ key: WritableKeyPath<InteractiveWallpaper, Double>) -> Binding<Double> {
+    private func liveBinding(_ key: WritableKeyPath<InteractiveWallpaper, Double>,
+                             in range: ClosedRange<Double>) -> Binding<Double> {
         Binding(
-            get: { store.interactive[keyPath: key] },
+            get: { min(range.upperBound, max(range.lowerBound, store.interactive[keyPath: key])) },
             set: { value in store.previewInteractive { $0[keyPath: key] = value } }
         )
     }

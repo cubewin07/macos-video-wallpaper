@@ -56,10 +56,11 @@ final class CompanionStage: NSObject {
         for (id, screen) in activeScreens {
             let paused = pausedDisplays.contains(id)
             if var existing = entries[id] {
-                existing.window.setFrame(screen.frame, display: false)
-                existing.view.frame = NSRect(origin: .zero, size: screen.frame.size)
-                existing.view.resizeSimulation(to: screen.frame.size)
-                existing.view.settings = settings
+                if existing.view.bounds.size != screen.frame.size {
+                    existing.window.setFrame(screen.frame, display: false)
+                    existing.view.frame = NSRect(origin: .zero, size: screen.frame.size)
+                    existing.view.resizeSimulation(to: screen.frame.size)
+                }
                 existing.isPaused = paused
                 entries[id] = existing
             } else {

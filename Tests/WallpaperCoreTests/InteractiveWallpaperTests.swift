@@ -11,10 +11,12 @@ struct InteractiveWallpaperTests {
         #expect(standard.strength == 0.8)
         #expect(standard.size == 320)
 
-        let custom = InteractiveWallpaper(isOn: true, style: .sparks, strength: 1.2, size: 420)
-        let data = try JSONEncoder().encode(custom)
-        let roundTripped = try JSONDecoder().decode(InteractiveWallpaper.self, from: data)
-        #expect(roundTripped == custom)
+        for style in [InteractiveWallpaper.Style.ripple, .bloom, .sparks, .fox, .koi] {
+            let entry = InteractiveWallpaper(isOn: true, style: style, strength: 1.1, size: 420)
+            let encoded = try JSONEncoder().encode(entry)
+            let decoded = try JSONDecoder().decode(InteractiveWallpaper.self, from: encoded)
+            #expect(decoded == entry)
+        }
 
         let empty = try JSONDecoder().decode(InteractiveWallpaper.self, from: Data("{}".utf8))
         #expect(empty == standard)

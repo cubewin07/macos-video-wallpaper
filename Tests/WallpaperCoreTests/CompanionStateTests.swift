@@ -144,4 +144,54 @@ struct CompanionStateTests {
         #expect(fox.lures.isEmpty)
         #expect(hypot(fox.position.x - lureB.x, fox.position.y - lureB.y) < 35)
     }
+
+    @Test func foxPitchIsSymmetricLeftAndRightAndFacingNeverCollapses() {
+        let settings = InteractiveWallpaper(isOn: true, style: .fox, strength: 1.0, size: 320)
+
+        var upRight = FoxCompanion(bounds: CGSize(width: 1400, height: 900))
+        upRight.handleClick(at: CGPoint(x: upRight.position.x + 350, y: upRight.position.y - 260), settings: settings)
+        for _ in 0..<18 { upRight.step(dt: 0.03, settings: settings) }
+        #expect(upRight.activity == .running)
+
+        var upLeft = FoxCompanion(bounds: CGSize(width: 1400, height: 900))
+        upLeft.handleClick(at: CGPoint(x: upLeft.position.x - 350, y: upLeft.position.y - 260), settings: settings)
+        for _ in 0..<18 {
+            upLeft.step(dt: 0.03, settings: settings)
+            #expect(abs(upLeft.facingSmooth) >= 0.55)
+        }
+        #expect(upLeft.activity == .running)
+        // Moving upward (negative dy) tilts nose upward (negative pitch) equally regardless of left/right facing
+        #expect(abs(upRight.bodyPitch - upLeft.bodyPitch) < 0.08)
+    }
+
+    @Test func foxZoomiesAndFlipTailOrbit() {
+        let settings = InteractiveWallpaper(isOn: true, style: .fox, strength: 1.0, size: 320)
+        var fox = FoxCompanion(bounds: CGSize(width: 1400, height: 900))
+
+        // 1st click: pet -> 2nd click: flip
+        fox.handleClick(at: fox.position, settings: settings)
+        fox.step(dt: 0.05, settings: settings)
+        fox.handleClick(at: fox.position, settings: settings)
+        #expect(fox.activity == .flipping)
+
+        // Advance near 90-deg flip angle and verify tailSpine[0] orbits vertically away from baseline hip
+        for _ in 0..<6 { fox.step(dt: 0.033, settings: settings) }
+        let flippedHip = fox.tailSpine[0]
+        #expect(abs(flippedHip.y - (fox.position.y - fox.jumpHeight)) > 10)
+
+        // 3rd click mid-flip -> zoomies; drop a lure during zoomies and verify it sprints next
+        fox.handleClick(at: fox.position, settings: settings)
+        #expect(fox.activity == .zoomies)
+
+        let distantLure = CGPoint(x: 200, y: 200)
+        fox.handleClick(at: distantLure, settings: settings)
+        #expect(fox.lures.count == 1)
+
+        var transitionedToRun = false
+        for _ in 0..<60 {
+            fox.step(dt: 0.03, settings: settings)
+            if fox.activity == .running { transitionedToRun = true }
+        }
+        #expect(transitionedToRun)
+    }
 }
