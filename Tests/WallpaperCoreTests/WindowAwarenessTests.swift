@@ -102,4 +102,20 @@ struct WindowAwarenessTests {
         #expect(snapped.zoom == 1)
         #expect(snapped.focusRect == focused.bounds)
     }
+
+    @Test func spaceSwitchDoesNotTriggerSpuriousUncoverReveal() {
+        var reaction = WindowReaction()
+        let settings = WindowAwareness(isOn: true, blur: 14, dimming: 0.5, glow: 0.3, reveal: 1)
+        let big = window(1, CGRect(x: 0, y: 0, width: 1000, height: 500))
+
+        reaction.update(snapshot: WindowSnapshot(windows: [big]), focusedWindow: big,
+                        displayBounds: main, scale: 1, settings: settings, spaceGeneration: 1)
+        _ = reaction.step(dt: 0.016, settings: settings)
+
+        // Switching to an empty Space bumps spaceGeneration: no reveal pulse should fire.
+        reaction.update(snapshot: WindowSnapshot(windows: []), focusedWindow: nil,
+                        displayBounds: main, scale: 1, settings: settings, spaceGeneration: 2)
+        let afterSwitch = reaction.step(dt: 0.05, settings: settings)
+        #expect(afterSwitch.revealStrength == 0)
+    }
 }

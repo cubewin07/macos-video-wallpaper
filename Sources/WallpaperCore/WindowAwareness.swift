@@ -174,6 +174,7 @@ public struct WindowReaction: Sendable {
     public static let maxRevealLift: Double = 0.28
 
     private var previousSnapshot: WindowSnapshot?
+    private var lastSpaceGeneration: Int?
     private var scale: CGFloat = 1
     private var displayPixelSize: CGSize = .zero
 
@@ -196,12 +197,15 @@ public struct WindowReaction: Sendable {
     public init() {}
 
     /// Updates targets from a new window snapshot and focused window on this display.
+    /// Changing `spaceGeneration` (e.g. on Space switch or resume from lock) refreshes the
+    /// baseline snapshot without triggering a spurious uncover reveal pulse.
     public mutating func update(
         snapshot: WindowSnapshot,
         focusedWindow: WindowInfo?,
         displayBounds: CGRect,
         scale: CGFloat,
-        settings: WindowAwareness
+        settings: WindowAwareness,
+        spaceGeneration: Int = 0
     ) {
         self.scale = scale
         displayPixelSize = CGSize(width: displayBounds.width * scale, height: displayBounds.height * scale)
@@ -218,7 +222,7 @@ public struct WindowReaction: Sendable {
         }
 
         openFraction = 1 - snapshot.coverage(of: displayBounds)
-        if let previousSnapshot {
+        if let previousSnapshot, lastSpaceGeneration == spaceGeneration {
             let uncovered = snapshot.newlyUncovered(from: previousSnapshot, on: displayBounds)
             if uncovered.fraction >= Self.minUncoverFraction, settings.reveal > 0,
                displayBounds.width > 0, displayBounds.height > 0 {
@@ -231,6 +235,7 @@ public struct WindowReaction: Sendable {
             }
         }
         previousSnapshot = snapshot
+        lastSpaceGeneration = spaceGeneration
     }
 
     /// Advances animations by `dt` seconds and returns the `WindowEffect` for this frame.

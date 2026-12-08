@@ -6,6 +6,9 @@ import WallpaperCore
 @MainActor
 final class WindowGeometry {
     private(set) var snapshot = WindowSnapshot(windows: [])
+    /// Incremented on Space changes and fresh starts so callers don't treat Space switches
+    /// or unlock transitions as windows being closed.
+    private(set) var spaceGeneration = 0
     private var frontmostPID: pid_t?
     /// Called when any window moved, opened or closed since the last read, or the active app changed.
     var onChange: (() -> Void)?
@@ -19,7 +22,9 @@ final class WindowGeometry {
     var isRunning: Bool { timer != nil }
 
     func start() {
+        let startingFresh = timer == nil
         timer?.invalidate()
+        if startingFresh { spaceGeneration += 1 }
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.read() }
         }
@@ -36,7 +41,12 @@ final class WindowGeometry {
             ]
             observers = names.map { name in
                 center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.read() }
+                    MainActor.assumeIsolated {
+                        if name == NSWorkspace.activeSpaceDidChangeNotification {
+                            self?.spaceGeneration += 1
+                        }
+                        self?.read()
+                    }
                 }
             }
         }

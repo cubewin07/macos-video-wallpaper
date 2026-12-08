@@ -45,6 +45,7 @@ final class AppModel {
             if fixedEffects == nil { player.log("VWALL_EFFECTS not understood: \(text)") }
         }
         player.observeSystem()
+        player.onPlayingChange = { [weak self] in self?.applyWindowWatching() }
         applyClock()
         applySettings()
         applyDockPolicy()
@@ -64,9 +65,9 @@ final class AppModel {
     }
 
     /// Reads windows only while it can matter: full-screen pause or window-aware effects are on,
-    /// and a desktop has a video.
+    /// a desktop has a video, and playback is active (stops polling while locked, sleeping or paused).
     private func applyWindowWatching() {
-        let needed = (settings.pausesWhenCovered || windowEffectsActive) && settings.hasDesktopVideo
+        let needed = (settings.pausesWhenCovered || windowEffectsActive) && settings.hasDesktopVideo && player.isPlaying
         windows.interval = windowEffectsActive ? 0.25 : 1.0
         if needed && !windows.isRunning { windows.start() }
         if !needed && windows.isRunning { windows.stop() }
@@ -89,7 +90,8 @@ final class AppModel {
         player.windowAwareness = settings.windowAwareness
         player.windowEffectsActive = windowEffectsActive
         if windowEffectsActive {
-            player.updateWindows(snapshot: windows.snapshot, focusedWindow: windows.focusedWindow)
+            player.updateWindows(snapshot: windows.snapshot, focusedWindow: windows.focusedWindow,
+                                 spaceGeneration: windows.spaceGeneration)
         }
     }
 

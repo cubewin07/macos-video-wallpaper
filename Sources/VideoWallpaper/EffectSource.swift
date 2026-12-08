@@ -132,7 +132,8 @@ final class EffectSource: NSObject {
         focusedWindow: WindowInfo?,
         displays: [String: (bounds: CGRect, scale: CGFloat)],
         settings: WindowAwareness,
-        active: Bool
+        active: Bool,
+        spaceGeneration: Int = 0
     ) {
         windowAwareness = settings
         windowEffectsActive = active
@@ -151,7 +152,8 @@ final class EffectSource: NSObject {
             guard let info = displays[layer.displayID] else { continue }
             var reaction = reactions[layer.displayID] ?? WindowReaction()
             reaction.update(snapshot: snapshot, focusedWindow: focusedWindow,
-                            displayBounds: info.bounds, scale: info.scale, settings: settings)
+                            displayBounds: info.bounds, scale: info.scale, settings: settings,
+                            spaceGeneration: spaceGeneration)
             if isPaused {
                 let next = reaction.snap(settings: settings, allowZoom: allowZoom)
                 if next != layer.windowEffect {

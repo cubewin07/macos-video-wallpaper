@@ -63,9 +63,11 @@ final class Player {
     var preferredVariant: String? { didSet { if preferredVariant != oldValue { apply() } } }
     private var outputs: [String: Output] = [:]
     private var span: Span?
-    private var lastWindowState: (snapshot: WindowSnapshot, focusedWindow: WindowInfo?) = (
-        WindowSnapshot(windows: []), nil
+    private var lastWindowState: (snapshot: WindowSnapshot, focusedWindow: WindowInfo?, spaceGeneration: Int) = (
+        WindowSnapshot(windows: []), nil, 0
     )
+    /// Called when `isPlaying` flips (lock, sleep, battery/heat pause, or user pause).
+    var onPlayingChange: (() -> Void)?
 
     /// Looks drawn on every desktop video. Neutral keeps the plain layers, which cost nothing extra;
     /// turning Metal on or off swaps the layers in place, changing effects only redraws.
@@ -89,12 +91,13 @@ final class Player {
         didSet {
             guard windowEffectsActive != oldValue else { return }
             if !windowEffectsActive {
-                lastWindowState = (WindowSnapshot(windows: []), nil)
+                lastWindowState = (WindowSnapshot(windows: []), nil, lastWindowState.spaceGeneration + 1)
             }
             let wasMetal = !effects.isNeutral || oldValue
             if wasMetal != usesMetal { return swapLayers() }
             if !windowEffectsActive {
-                pushWindows(snapshot: lastWindowState.snapshot, focusedWindow: lastWindowState.focusedWindow)
+                pushWindows(snapshot: lastWindowState.snapshot, focusedWindow: lastWindowState.focusedWindow,
+                            spaceGeneration: lastWindowState.spaceGeneration)
             }
         }
     }
@@ -152,17 +155,18 @@ final class Player {
         // Places the panorama's new layers.
         if span != nil { apply() }
         if windowEffectsActive {
-            pushWindows(snapshot: lastWindowState.snapshot, focusedWindow: lastWindowState.focusedWindow)
+            pushWindows(snapshot: lastWindowState.snapshot, focusedWindow: lastWindowState.focusedWindow,
+                        spaceGeneration: lastWindowState.spaceGeneration)
         }
         updatePlayback()
     }
 
-    func updateWindows(snapshot: WindowSnapshot, focusedWindow: WindowInfo?) {
-        lastWindowState = (snapshot, focusedWindow)
-        pushWindows(snapshot: snapshot, focusedWindow: focusedWindow)
+    func updateWindows(snapshot: WindowSnapshot, focusedWindow: WindowInfo?, spaceGeneration: Int = 0) {
+        lastWindowState = (snapshot, focusedWindow, spaceGeneration)
+        pushWindows(snapshot: snapshot, focusedWindow: focusedWindow, spaceGeneration: spaceGeneration)
     }
 
-    private func pushWindows(snapshot: WindowSnapshot, focusedWindow: WindowInfo?) {
+    private func pushWindows(snapshot: WindowSnapshot, focusedWindow: WindowInfo?, spaceGeneration: Int) {
         var displays: [String: (bounds: CGRect, scale: CGFloat)] = [:]
         for screen in NSScreen.screens {
             guard let id = screen.displayUUID, let number = screen.displayID else { continue }
@@ -170,10 +174,12 @@ final class Player {
         }
         outputs.values.forEach {
             $0.effect?.updateWindows(snapshot: snapshot, focusedWindow: focusedWindow,
-                                     displays: displays, settings: windowAwareness, active: windowEffectsActive)
+                                     displays: displays, settings: windowAwareness, active: windowEffectsActive,
+                                     spaceGeneration: spaceGeneration)
         }
         span?.effect?.updateWindows(snapshot: snapshot, focusedWindow: focusedWindow,
-                                    displays: displays, settings: windowAwareness, active: windowEffectsActive)
+                                    displays: displays, settings: windowAwareness, active: windowEffectsActive,
+                                    spaceGeneration: spaceGeneration)
     }
 
     private func close(_ output: Output) {
@@ -261,7 +267,8 @@ final class Player {
             }
         }
         if windowEffectsActive {
-            pushWindows(snapshot: lastWindowState.snapshot, focusedWindow: lastWindowState.focusedWindow)
+            pushWindows(snapshot: lastWindowState.snapshot, focusedWindow: lastWindowState.focusedWindow,
+                        spaceGeneration: lastWindowState.spaceGeneration)
         }
         log("showing \(outputs.count) window(s)")
     }
@@ -424,10 +431,12 @@ final class Player {
 
     func set(_ reason: String, paused: Bool) {
         guard pauseReasons.contains(reason) != paused else { return }
+        let wasPlaying = isPlaying
         if paused { pauseReasons.insert(reason) } else { pauseReasons.remove(reason) }
         if reason == "user" { isPausedByUser = paused }
         updatePlayback()
         log("\(reason) \(paused ? "began" : "ended"); playing=\(isPlaying)")
+        if isPlaying != wasPlaying { onPlayingChange?() }
     }
 
     /// Pauses for lock, screen saver and display sleep, and follows monitor changes.
