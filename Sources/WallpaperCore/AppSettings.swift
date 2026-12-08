@@ -26,6 +26,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var evening: EveningLighting = .standard
     /// Blurs and dims behind the focused window and subtly reveals uncovered regions (issue #12).
     public var windowAwareness: WindowAwareness = .standard
+    /// Reacts to bare-desktop clicks with ripples, bloom pulses, or sparks (issue #17).
+    public var interactive: InteractiveWallpaper = .standard
 
     public init(videos: [String: String] = [:], library: [String] = [], lockScreen: [String: String] = [:],
                 showsInDock: Bool = false, pausesOnBattery: Bool = true, pausesWhenHot: Bool = true,
@@ -64,6 +66,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         panoramaDisplays = try values.decodeIfPresent([String].self, forKey: .panoramaDisplays)
         evening = try values.decodeIfPresent(EveningLighting.self, forKey: .evening) ?? .standard
         windowAwareness = try values.decodeIfPresent(WindowAwareness.self, forKey: .windowAwareness) ?? .standard
+        interactive = try values.decodeIfPresent(InteractiveWallpaper.self, forKey: .interactive) ?? .standard
     }
 
     public mutating func addToLibrary(_ path: String) {
