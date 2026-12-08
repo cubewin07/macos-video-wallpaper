@@ -74,7 +74,7 @@ final class Player {
     var effects = VideoEffects.none {
         didSet {
             guard effects != oldValue else { return }
-            let wasMetal = !oldValue.isNeutral || windowEffectsActive
+            let wasMetal = !oldValue.isNeutral || windowEffectsActive || interactiveEffectsActive
             if wasMetal != usesMetal { return swapLayers() }
             outputs.values.forEach { $0.effect?.effects = effects }
             span?.effect?.effects = effects
@@ -93,7 +93,7 @@ final class Player {
             if !windowEffectsActive {
                 lastWindowState = (WindowSnapshot(windows: []), nil, lastWindowState.spaceGeneration + 1)
             }
-            let wasMetal = !effects.isNeutral || oldValue
+            let wasMetal = !effects.isNeutral || oldValue || interactiveEffectsActive
             if wasMetal != usesMetal { return swapLayers() }
             if !windowEffectsActive {
                 pushWindows(snapshot: lastWindowState.snapshot, focusedWindow: lastWindowState.focusedWindow,
@@ -101,7 +101,23 @@ final class Player {
             }
         }
     }
-    private var usesMetal: Bool { !effects.isNeutral || windowEffectsActive }
+    var interactive = InteractiveWallpaper.standard {
+        didSet {
+            guard interactive != oldValue else { return }
+            outputs.values.forEach { $0.effect?.interactive = interactive }
+            span?.effect?.interactive = interactive
+        }
+    }
+    var interactiveEffectsActive = false {
+        didSet {
+            guard interactiveEffectsActive != oldValue else { return }
+            let wasMetal = !effects.isNeutral || windowEffectsActive || oldValue
+            if wasMetal != usesMetal { return swapLayers() }
+            outputs.values.forEach { $0.effect?.interactiveEffectsActive = interactiveEffectsActive }
+            span?.effect?.interactiveEffectsActive = interactiveEffectsActive
+        }
+    }
+    private var usesMetal: Bool { !effects.isNeutral || windowEffectsActive || interactiveEffectsActive }
 
     /// Made once, when effects are first used.
     private lazy var renderer: FrameRenderer? = {
@@ -115,13 +131,14 @@ final class Player {
         guard usesMetal, let renderer else { return nil }
         return EffectSource(player: player, renderer: renderer, effects: effects,
                             windowAwareness: windowAwareness, windowEffectsActive: windowEffectsActive,
+                            interactive: interactive, interactiveEffectsActive: interactiveEffectsActive,
                             allowZoom: allowZoom)
     }
 
     /// Switches every window between the plain layer and the effect layer. The players are kept,
     /// so the videos carry on from where they are instead of starting their loops again.
     private func swapLayers() {
-        log("metal \(usesMetal ? "on: effects=\(effects), windows=\(windowEffectsActive)" : "off")")
+        log("metal \(usesMetal ? "on: effects=\(effects), windows=\(windowEffectsActive), interactive=\(interactiveEffectsActive)" : "off")")
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (id, var output) in outputs {
@@ -166,12 +183,26 @@ final class Player {
         pushWindows(snapshot: snapshot, focusedWindow: focusedWindow, spaceGeneration: spaceGeneration)
     }
 
-    private func pushWindows(snapshot: WindowSnapshot, focusedWindow: WindowInfo?, spaceGeneration: Int) {
+    func triggerDesktopClick(at quartzPoint: CGPoint, displayID: String) {
+        guard interactiveEffectsActive && isPlaying else { return }
+        let displays = displayMetrics()
+        outputs[displayID]?.effect?.triggerClick(at: quartzPoint, targetDisplayID: displayID,
+                                                displays: displays, spanAll: false)
+        span?.effect?.triggerClick(at: quartzPoint, targetDisplayID: displayID,
+                                   displays: displays, spanAll: true)
+    }
+
+    private func displayMetrics() -> [String: (bounds: CGRect, scale: CGFloat)] {
         var displays: [String: (bounds: CGRect, scale: CGFloat)] = [:]
         for screen in NSScreen.screens {
             guard let id = screen.displayUUID, let number = screen.displayID else { continue }
             displays[id] = (CGDisplayBounds(number), screen.backingScaleFactor)
         }
+        return displays
+    }
+
+    private func pushWindows(snapshot: WindowSnapshot, focusedWindow: WindowInfo?, spaceGeneration: Int) {
+        let displays = displayMetrics()
         outputs.values.forEach {
             $0.effect?.updateWindows(snapshot: snapshot, focusedWindow: focusedWindow,
                                      displays: displays, settings: windowAwareness, active: windowEffectsActive,
