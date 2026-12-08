@@ -96,4 +96,12 @@ struct WindowSnapshotTests {
         #expect(moved.bounds == CGRect(x: 1280, y: 0, width: 320, height: 720))
         #expect(moved.center == CGPoint(x: 1440, y: 360))
     }
+
+    @Test func frontWindowSkipsInvisibleAndTinyHelperWindows() {
+        let hidden = window(1, pid: 100, CGRect(x: 0, y: 0, width: 500, height: 500), alpha: 0)
+        let tiny = window(2, pid: 100, CGRect(x: 0, y: 0, width: 1, height: 1), alpha: 1)
+        let real = window(3, pid: 100, CGRect(x: 100, y: 100, width: 600, height: 400), alpha: 1)
+        let snapshot = WindowSnapshot(windows: [hidden, tiny, real])
+        #expect(snapshot.frontWindow(of: 100) == real)
+    }
 }
