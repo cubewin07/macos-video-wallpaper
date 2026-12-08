@@ -194,4 +194,45 @@ struct CompanionStateTests {
         }
         #expect(transitionedToRun)
     }
+
+    @Test func koiDiffersInVariantsPatternAndTrajectoryAcrossMonitors() {
+        let settings = InteractiveWallpaper(isOn: true, style: .koi, strength: 1.0, size: 320)
+        let bounds = CGSize(width: 1440, height: 900)
+        var koi0 = KoiCompanion(bounds: bounds, monitorIndex: 0, seed: CompanionSeed.hash("display-A"))
+        var koi1 = KoiCompanion(bounds: bounds, monitorIndex: 1, seed: CompanionSeed.hash("display-B"))
+
+        #expect(koi0.swimPattern != koi1.swimPattern)
+        #expect(Set(koi0.fish.map(\.variant)) != Set(koi1.fish.map(\.variant)))
+
+        for _ in 0..<150 {
+            koi0.step(dt: 0.04, settings: settings)
+            koi1.step(dt: 0.04, settings: settings)
+        }
+
+        let avgDist = zip(koi0.fish, koi1.fish).reduce(0.0) { acc, pair in
+            acc + hypot(pair.0.position.x - pair.1.position.x, pair.0.position.y - pair.1.position.y)
+        } / Double(koi0.fish.count)
+        #expect(avgDist > 80)
+        let anyHeadingDiff = zip(koi0.fish, koi1.fish).contains { abs($0.angle - $1.angle) > 0.1 }
+        #expect(anyHeadingDiff)
+    }
+
+    @Test func foxDiffersInCoatAndAutonomousBehaviorAcrossMonitors() {
+        let settings = InteractiveWallpaper(isOn: true, style: .fox, strength: 1.0, size: 320)
+        let bounds = CGSize(width: 1440, height: 900)
+        var fox0 = FoxCompanion(bounds: bounds, monitorIndex: 0, seed: CompanionSeed.hash("display-A"))
+        var fox1 = FoxCompanion(bounds: bounds, monitorIndex: 1, seed: CompanionSeed.hash("display-B"))
+
+        #expect(fox0.coat != fox1.coat)
+        #expect(fox0.facing != fox1.facing)
+        #expect(fox0.position != fox1.position)
+
+        for _ in 0..<240 {
+            fox0.step(dt: 0.05, settings: settings)
+            fox1.step(dt: 0.05, settings: settings)
+        }
+
+        let dist = hypot(fox0.position.x - fox1.position.x, fox0.position.y - fox1.position.y)
+        #expect(dist > 40)
+    }
 }

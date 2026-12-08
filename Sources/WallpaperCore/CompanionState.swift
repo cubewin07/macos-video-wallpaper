@@ -8,6 +8,10 @@ public struct CompanionRipple: Equatable, Sendable {
         case cyan
         case pink
         case water
+        case violet
+        case emerald
+        case amber
+        case rose
     }
 
     public var center: CGPoint
@@ -36,6 +40,9 @@ public struct CompanionParticle: Equatable, Sendable {
         case droplet
         case zzz
         case alert
+        case petal
+        case glow
+        case ember
     }
 
     public var position: CGPoint
@@ -59,6 +66,14 @@ public struct CompanionParticle: Equatable, Sendable {
 /// Click-interactive Kitsune / Spirit Fox simulation in display-local top-left coordinates (#17).
 public struct FoxCompanion: Equatable, Sendable {
     public static let tailJointCount = 8
+
+    public enum Coat: String, CaseIterable, Equatable, Sendable {
+        case amber
+        case arctic
+        case sakura
+        case midnight
+        case golden
+    }
 
     public enum Activity: String, Equatable, Sendable {
         case idle
@@ -97,6 +112,7 @@ public struct FoxCompanion: Equatable, Sendable {
     }
 
     public private(set) var bounds: CGSize
+    public var coat: Coat
     public var position: CGPoint
     public var velocity: CGPoint
     public var facing: Double
@@ -127,18 +143,63 @@ public struct FoxCompanion: Equatable, Sendable {
     private var zoomCenter: CGPoint = .zero
     private var recentPetTimer: Double = 0
     private var wanderCounter: Int = 0
+    private var wanderInterval: Double = 7.5
+    private var sleepThreshold: Double = 18.0
+    private var wanderAngleStep: Double = 2.39996
+    private var wanderAngleOffset: Double = 0
     private var dustAccumulator: Double = 0
     private var trailAccumulator: Double = 0
     private var sleepZAccumulator: Double = 0
 
-    public init(bounds: CGSize) {
+    public init(bounds: CGSize, monitorIndex: Int = 0, seed: UInt64 = 0) {
         let safe = CGSize(width: max(bounds.width, 320), height: max(bounds.height, 240))
-        let start = CGPoint(x: safe.width * 0.5, y: safe.height * 0.68)
+        let coats = Coat.allCases
+        let slot = abs(monitorIndex)
+        let selectedCoat: Coat
+        let start: CGPoint
+        let initialFacing: Double
+        let initialWanderCounter: Int
+        let initialWanderInterval: Double
+        let initialSleepThreshold: Double
+        let initialAngleStep: Double
+        let initialAngleOffset: Double
+        let initialBreathe: Double
+        let initialTail: Double
+
+        if monitorIndex == 0 && seed == 0 {
+            selectedCoat = .amber
+            start = CGPoint(x: safe.width * 0.5, y: safe.height * 0.68)
+            initialFacing = 1
+            initialWanderCounter = 0
+            initialWanderInterval = 7.5
+            initialSleepThreshold = 18.0
+            initialAngleStep = 2.39996
+            initialAngleOffset = 0
+            initialBreathe = 0
+            initialTail = 0
+        } else {
+            var rng = CompanionRNG(seed: seed, monitorIndex: monitorIndex, salt: 0xF0C5)
+            selectedCoat = coats[slot % coats.count]
+            let xSpan = (slot % 2 == 0) ? rng.nextDouble(in: 0.26...0.52) : rng.nextDouble(in: 0.48...0.74)
+            let ySpan = rng.nextDouble(in: 0.56...0.76)
+            start = CGPoint(x: safe.width * xSpan, y: safe.height * ySpan)
+            initialFacing = (slot % 2 == 0) ? 1 : -1
+            initialWanderCounter = rng.nextInt(in: 0...11)
+            initialWanderInterval = rng.nextDouble(in: 4.8...8.4)
+            initialSleepThreshold = rng.nextDouble(in: 17.0...25.0)
+            let dir = (slot % 2 == 0) ? 1.0 : -1.0
+            initialAngleStep = dir * rng.nextDouble(in: 1.95...2.85)
+            initialAngleOffset = rng.nextDouble(in: 0...(2.0 * .pi))
+            initialBreathe = rng.nextDouble(in: 0...(2.0 * .pi))
+            initialTail = rng.nextDouble(in: 0...(2.0 * .pi))
+        }
+
         self.bounds = safe
+        self.coat = selectedCoat
         self.position = start
         self.velocity = .zero
-        self.facing = 1
-        self.facingSmooth = 1
+        self.facing = initialFacing
+        self.facingSmooth = initialFacing
         self.bodyPitch = 0
         self.activity = .idle
         self.activityTime = 0
@@ -148,16 +209,21 @@ public struct FoxCompanion: Equatable, Sendable {
         self.squashX = 1
         self.squashY = 1
         self.stridePhase = 0
-        self.tailPhase = 0
-        self.breathePhase = 0
+        self.tailPhase = initialTail
+        self.breathePhase = initialBreathe
         self.blinkTimer = 0
         self.isBlinking = false
         self.lookTarget = nil
         self.lures = []
-        self.tailSpine = Self.defaultTailSpine(from: start, facing: 1, scale: 1)
+        self.tailSpine = Self.defaultTailSpine(from: start, facing: initialFacing, scale: 1)
         self.trail = []
         self.ripples = []
         self.particles = []
+        self.wanderCounter = initialWanderCounter
+        self.wanderInterval = initialWanderInterval
+        self.sleepThreshold = initialSleepThreshold
+        self.wanderAngleStep = initialAngleStep
+        self.wanderAngleOffset = initialAngleOffset
     }
 
     private static func defaultTailSpine(from pos: CGPoint, facing: Double, scale: Double) -> [CGPoint] {
@@ -171,12 +237,7 @@ public struct FoxCompanion: Equatable, Sendable {
 
     /// Maps `InteractiveWallpaper.size` (`140...600`, default `320`) smoothly onto `0.65...1.45` (`1.0` at `320`).
     public static func scaleFactor(for sizeSetting: Double) -> Double {
-        let clamped = min(600, max(140, sizeSetting))
-        if clamped <= 320 {
-            return 0.65 + (clamped - 140) / 180.0 * 0.35
-        } else {
-            return 1.0 + (clamped - 320) / 280.0 * 0.45
-        }
+        CompanionMath.scaleFactor(for: sizeSetting)
     }
 
     public mutating func resize(to newBounds: CGSize) {
@@ -526,11 +587,11 @@ public struct FoxCompanion: Equatable, Sendable {
             idleSinceClick += dt
             if !lures.isEmpty {
                 enter(.alert)
-            } else if idleSinceClick >= 18.0 {
+            } else if idleSinceClick >= sleepThreshold {
                 enter(.sleeping)
-            } else if activityTime >= 7.5 && idleSinceClick < 15.0 {
+            } else if activityTime >= wanderInterval && idleSinceClick < sleepThreshold - 3.0 {
                 wanderCounter += 1
-                let angle = Double(wanderCounter) * 2.39996 // golden-angle spread
+                let angle = wanderAngleOffset + Double(wanderCounter) * wanderAngleStep
                 let raw = CGPoint(
                     x: position.x + cos(angle) * min(bounds.width * 0.25, 280),
                     y: position.y + sin(angle) * min(bounds.height * 0.18, 140)
@@ -677,7 +738,7 @@ public struct FoxCompanion: Equatable, Sendable {
             case .dust:
                 particles[i].velocity.x *= (1.0 - 2.2 * dt)
                 particles[i].velocity.y *= (1.0 - 2.2 * dt)
-            case .star, .sparkle, .droplet, .bubble:
+            case .star, .sparkle, .droplet, .bubble, .petal, .glow, .ember:
                 particles[i].velocity.y += 45 * dt
                 particles[i].velocity.x *= (1.0 - 1.5 * dt)
             }
@@ -732,6 +793,19 @@ public struct KoiCompanion: Equatable, Sendable {
         case kohaku   // Pearlescent white with vermilion-red markings
         case yamabuki // Metallic sunlit gold
         case showa    // Crisp white, charcoal ink & vermilion tri-color
+        case asagi    // Indigo-slate dorsal net with vermilion cheeks & flanks
+        case platinum // Luminous silver-white Ogon
+        case tancho   // Snow-white with a crimson head crown
+        case ochiba   // Steel-blue with copper-bronze autumn markings
+        case shusui   // Sky-blue dorsal stripe with vermilion flanks
+        case sanke    // Ivory white with tangerine-coral & charcoal ink flecks
+    }
+
+    public enum SwimPattern: String, CaseIterable, Equatable, Sendable {
+        case figureEight
+        case orbiting
+        case meandering
+        case shoaling
     }
 
     public struct Pellet: Equatable, Sendable {
@@ -760,8 +834,14 @@ public struct KoiCompanion: Equatable, Sendable {
         public var splashTimer: Double
         public var wanderPhase: Double
         public var wakeTimer: Double
+        public var wanderFreqA: Double
+        public var wanderFreqB: Double
+        public var turnBias: Double
+        public var orbitRadiusScale: Double
 
-        public init(variant: Variant, position: CGPoint, angle: Double, baseSpeed: Double, length: Double, wanderPhase: Double) {
+        public init(variant: Variant, position: CGPoint, angle: Double, baseSpeed: Double, length: Double,
+                    wanderPhase: Double, wanderFreqA: Double = 0.65, wanderFreqB: Double = 0.27,
+                    turnBias: Double = 0.0, orbitRadiusScale: Double = 0.32) {
             self.variant = variant
             self.position = position
             self.angle = angle
@@ -772,6 +852,10 @@ public struct KoiCompanion: Equatable, Sendable {
             self.splashTimer = 0
             self.wanderPhase = wanderPhase
             self.wakeTimer = 0
+            self.wanderFreqA = wanderFreqA
+            self.wanderFreqB = wanderFreqB
+            self.turnBias = turnBias
+            self.orbitRadiusScale = orbitRadiusScale
             let seg = length / Double(Self.jointCount - 1)
             self.spine = (0..<Self.jointCount).map { idx in
                 CGPoint(x: position.x - cos(angle) * seg * Double(idx),
@@ -781,22 +865,83 @@ public struct KoiCompanion: Equatable, Sendable {
     }
 
     public private(set) var bounds: CGSize
+    public let swimPattern: SwimPattern
+    public let orbitDirection: Double
     public private(set) var fish: [Fish]
     public private(set) var pellets: [Pellet]
     public private(set) var ripples: [CompanionRipple]
     public private(set) var particles: [CompanionParticle]
 
-    public init(bounds: CGSize) {
+    public init(bounds: CGSize, monitorIndex: Int = 0, seed: UInt64 = 0) {
         let safe = CGSize(width: max(bounds.width, 320), height: max(bounds.height, 240))
         self.bounds = safe
-        self.fish = [
-            Fish(variant: .kohaku, position: CGPoint(x: safe.width * 0.32, y: safe.height * 0.42),
-                 angle: 0.25, baseSpeed: 105, length: 126, wanderPhase: 0.0),
-            Fish(variant: .yamabuki, position: CGPoint(x: safe.width * 0.68, y: safe.height * 0.56),
-                 angle: 2.60, baseSpeed: 96, length: 112, wanderPhase: 2.1),
-            Fish(variant: .showa, position: CGPoint(x: safe.width * 0.48, y: safe.height * 0.72),
-                 angle: -1.10, baseSpeed: 112, length: 118, wanderPhase: 4.2),
-        ]
+        if monitorIndex == 0 && seed == 0 {
+            self.swimPattern = .figureEight
+            self.orbitDirection = 1.0
+            self.fish = [
+                Fish(variant: .kohaku, position: CGPoint(x: safe.width * 0.32, y: safe.height * 0.42),
+                     angle: 0.25, baseSpeed: 105, length: 126, wanderPhase: 0.0),
+                Fish(variant: .yamabuki, position: CGPoint(x: safe.width * 0.68, y: safe.height * 0.56),
+                     angle: 2.60, baseSpeed: 96, length: 112, wanderPhase: 2.1),
+                Fish(variant: .showa, position: CGPoint(x: safe.width * 0.48, y: safe.height * 0.72),
+                     angle: -1.10, baseSpeed: 112, length: 118, wanderPhase: 4.2),
+            ]
+        } else {
+            var rng = CompanionRNG(seed: seed, monitorIndex: monitorIndex, salt: 0xC01F)
+            let patterns = SwimPattern.allCases
+            let slot = abs(monitorIndex)
+            let chosenPattern = patterns[slot % patterns.count]
+            let dir = (slot % 2 == 0) ? 1.0 : -1.0
+            self.swimPattern = chosenPattern
+            self.orbitDirection = dir
+
+            let trios: [[Variant]] = [
+                [.kohaku, .yamabuki, .showa],
+                [.asagi, .platinum, .tancho],
+                [.ochiba, .shusui, .sanke],
+            ]
+            var variants = trios[slot % trios.count]
+            if slot >= 3 {
+                // Rotate and remix for 4+ displays so they stay distinct from slots 0-2
+                let all = Variant.allCases
+                let offset = (slot * 2 + rng.nextInt(in: 0...all.count - 1)) % all.count
+                variants = [
+                    all[offset % all.count],
+                    all[(offset + 3) % all.count],
+                    all[(offset + 6) % all.count],
+                ]
+            }
+
+            let baseHeading = rng.nextDouble(in: -.pi...(.pi))
+            var built: [Fish] = []
+            for idx in 0..<3 {
+                let x = safe.width * rng.nextDouble(in: 0.20...0.80)
+                let y = safe.height * rng.nextDouble(in: 0.22...0.78)
+                let angle = chosenPattern == .shoaling
+                    ? baseHeading + rng.nextDouble(in: -0.35...0.35)
+                    : rng.nextDouble(in: -.pi...(.pi))
+                let speed = rng.nextDouble(in: 86...124)
+                let len = rng.nextDouble(in: 106...134)
+                let wPhase = rng.nextDouble(in: 0...(2.0 * .pi))
+                let freqA = rng.nextDouble(in: 0.42...0.85)
+                let freqB = rng.nextDouble(in: 0.19...0.45)
+                let bias = dir * rng.nextDouble(in: 0.12...0.42)
+                let orbitR = rng.nextDouble(in: 0.22...0.38)
+                built.append(Fish(
+                    variant: variants[idx],
+                    position: CGPoint(x: x, y: y),
+                    angle: angle,
+                    baseSpeed: speed,
+                    length: len,
+                    wanderPhase: wPhase,
+                    wanderFreqA: freqA,
+                    wanderFreqB: freqB,
+                    turnBias: bias,
+                    orbitRadiusScale: orbitR
+                ))
+            }
+            self.fish = built
+        }
         self.pellets = []
         self.ripples = []
         self.particles = []
@@ -870,6 +1015,15 @@ public struct KoiCompanion: Equatable, Sendable {
         let snapshotFish = fish
         let marginX = min(75.0, bounds.width * 0.14)
         let marginY = min(85.0, bounds.height * 0.16)
+        let center = CGPoint(x: bounds.width * 0.5, y: bounds.height * 0.5)
+        let minDim = min(bounds.width, bounds.height)
+
+        var meanShoalAngle = 0.0
+        if swimPattern == .shoaling && !snapshotFish.isEmpty {
+            let sumCos = snapshotFish.reduce(0.0) { $0 + cos($1.angle) }
+            let sumSin = snapshotFish.reduce(0.0) { $0 + sin($1.angle) }
+            meanShoalAngle = atan2(sumSin, sumCos)
+        }
 
         for i in fish.indices {
             fish[i].wanderPhase += dt
@@ -895,9 +1049,34 @@ public struct KoiCompanion: Equatable, Sendable {
                 desiredAngle = atan2(target.y - fish[i].position.y, target.x - fish[i].position.x)
                 targetSpeed = fish[i].baseSpeed * 2.2 * energy
             } else {
-                // Graceful autonomous figure-8 wandering
-                let sway = sin(fish[i].wanderPhase * 0.65) * 0.9 + cos(fish[i].wanderPhase * 0.27 + Double(i)) * 0.5
-                desiredAngle = fish[i].angle + sway * dt * 1.4
+                switch swimPattern {
+                case .figureEight:
+                    let sway = sin(fish[i].wanderPhase * fish[i].wanderFreqA) * 0.9
+                        + cos(fish[i].wanderPhase * fish[i].wanderFreqB + Double(i)) * 0.5
+                        + fish[i].turnBias * 0.25
+                    desiredAngle = fish[i].angle + sway * dt * 1.4
+                case .orbiting:
+                    let dx = fish[i].position.x - center.x
+                    let dy = fish[i].position.y - center.y
+                    let radialAngle = atan2(dy, dx)
+                    let dist = max(1.0, hypot(dx, dy))
+                    let targetRadius = fish[i].orbitRadiusScale * minDim * (0.9 + 0.14 * sin(fish[i].wanderPhase * 0.5))
+                    let tangentAngle = radialAngle + orbitDirection * (.pi * 0.5)
+                    let radialPull = (dist - targetRadius) / max(1.0, minDim * 0.45)
+                    let inwardAngle = radialAngle + .pi
+                    desiredAngle = CompanionMath.blendAngle(tangentAngle, inwardAngle, weight: min(0.55, max(-0.35, radialPull * 0.7)))
+                    desiredAngle += sin(fish[i].wanderPhase * fish[i].wanderFreqA) * 0.25 * dt
+                case .meandering:
+                    let lazyArc = sin(fish[i].wanderPhase * fish[i].wanderFreqB) * 0.68
+                        + cos(fish[i].wanderPhase * fish[i].wanderFreqA * 0.65 + Double(i) * 1.4) * 0.42
+                        + fish[i].turnBias * 0.30
+                    desiredAngle = fish[i].angle + lazyArc * dt * 1.25
+                    targetSpeed = fish[i].baseSpeed * (0.80 + 0.32 * sin(fish[i].wanderPhase * 0.42)) * energy
+                case .shoaling:
+                    let schoolCurve = sin(snapshotFish[0].wanderPhase * 0.34) * 0.65 + fish[i].turnBias * 0.45
+                    let aligned = CompanionMath.blendAngle(fish[i].angle, meanShoalAngle, weight: 0.35)
+                    desiredAngle = aligned + schoolCurve * dt * 1.2
+                }
             }
 
             // Soft separation from other koi
@@ -908,7 +1087,7 @@ public struct KoiCompanion: Equatable, Sendable {
                 let avoidDist = 90 * scale
                 if d > 1 && d < avoidDist {
                     let away = atan2(dy, dx)
-                    desiredAngle = blendAngle(desiredAngle, away, weight: (avoidDist - d) / avoidDist * 0.55)
+                    desiredAngle = CompanionMath.blendAngle(desiredAngle, away, weight: (avoidDist - d) / avoidDist * 0.55)
                 }
             }
 
@@ -917,11 +1096,11 @@ public struct KoiCompanion: Equatable, Sendable {
             if pos.x < marginX || pos.x > bounds.width - marginX
                 || pos.y < marginY || pos.y > bounds.height - marginY {
                 let centerAngle = atan2(bounds.height * 0.5 - pos.y, bounds.width * 0.5 - pos.x)
-                desiredAngle = blendAngle(desiredAngle, centerAngle, weight: 0.8)
+                desiredAngle = CompanionMath.blendAngle(desiredAngle, centerAngle, weight: 0.8)
             }
 
             let turnRate = (fish[i].splashTimer > 0 ? 5.2 : (!pellets.isEmpty ? 3.8 : 1.9)) * energy
-            fish[i].angle = stepAngle(from: fish[i].angle, to: desiredAngle, maxDelta: turnRate * dt)
+            fish[i].angle = CompanionMath.stepAngle(from: fish[i].angle, to: desiredAngle, maxDelta: turnRate * dt)
             fish[i].speed += (targetSpeed - fish[i].speed) * min(1, dt * 5)
 
             fish[i].position.x += cos(fish[i].angle) * fish[i].speed * dt
@@ -1007,17 +1186,6 @@ public struct KoiCompanion: Equatable, Sendable {
             }
         }
         return bestIndex
-    }
-
-    private func blendAngle(_ a: Double, _ b: Double, weight: Double) -> Double {
-        let diff = atan2(sin(b - a), cos(b - a))
-        return a + diff * min(1, max(0, weight))
-    }
-
-    private func stepAngle(from current: Double, to target: Double, maxDelta: Double) -> Double {
-        let diff = atan2(sin(target - current), cos(target - current))
-        if abs(diff) <= maxDelta { return target }
-        return current + (diff >= 0 ? maxDelta : -maxDelta)
     }
 
     private mutating func pruneLists() {

@@ -779,6 +779,9 @@ final class CompanionCanvasView: NSView {
             drawSpot(at: fish.spine[2], radius: halfWidth * 0.95, color: NSColor(red: 0.13, green: 0.15, blue: 0.19, alpha: 1), in: ctx)
             drawSpot(at: fish.spine[5], radius: halfWidth * 0.90, color: NSColor(red: 0.89, green: 0.22, blue: 0.12, alpha: 1), in: ctx)
             drawSpot(at: fish.spine[7], radius: halfWidth * 0.60, color: NSColor(red: 0.13, green: 0.15, blue: 0.19, alpha: 1), in: ctx)
+        case .asagi, .platinum, .tancho, .ochiba, .shusui, .sanke:
+            ctx.setFillColor(NSColor(red: 0.96, green: 0.97, blue: 0.98, alpha: 1).cgColor)
+            ctx.fill(bodyPath.boundingBoxOfPath)
         }
         ctx.restoreGState()
 
@@ -843,7 +846,7 @@ final class CompanionCanvasView: NSView {
 
     private func finColor(for variant: KoiCompanion.Variant, alpha: Double) -> NSColor {
         switch variant {
-        case .kohaku, .showa: NSColor(red: 0.98, green: 0.98, blue: 1.0, alpha: alpha)
+        case .kohaku, .showa, .asagi, .platinum, .tancho, .ochiba, .shusui, .sanke: NSColor(red: 0.98, green: 0.98, blue: 1.0, alpha: alpha)
         case .yamabuki: NSColor(red: 1.0, green: 0.88, blue: 0.48, alpha: alpha)
         }
     }
@@ -861,6 +864,10 @@ final class CompanionCanvasView: NSView {
             case .cyan: NSColor(red: 0.42, green: 0.90, blue: 1.0, alpha: alpha)
             case .pink: NSColor(red: 1.0, green: 0.62, blue: 0.76, alpha: alpha)
             case .water: NSColor(red: 0.78, green: 0.94, blue: 1.0, alpha: alpha)
+            case .violet: NSColor(red: 0.72, green: 0.56, blue: 1.0, alpha: alpha)
+            case .emerald: NSColor(red: 0.42, green: 0.92, blue: 0.74, alpha: alpha)
+            case .amber: NSColor(red: 1.0, green: 0.76, blue: 0.34, alpha: alpha)
+            case .rose: NSColor(red: 1.0, green: 0.58, blue: 0.74, alpha: alpha)
             }
             ctx.setStrokeColor(baseColor.cgColor)
             ctx.setLineWidth(max(1.0, 2.8 * (1.0 - p)))
@@ -903,6 +910,8 @@ final class CompanionCanvasView: NSView {
                 drawGlyph("!", at: pos, size: sz, color: NSColor(red: 1.0, green: 0.88, blue: 0.40, alpha: alpha))
             case .zzz:
                 drawGlyph("z", at: pos, size: sz, color: NSColor(red: 0.82, green: 0.90, blue: 1.0, alpha: alpha * 0.88))
+            case .petal, .glow, .ember:
+                drawStar(at: pos, size: sz * 0.85, color: NSColor(red: 0.74, green: 0.95, blue: 1.0, alpha: alpha), in: ctx)
             }
         }
     }
