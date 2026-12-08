@@ -75,4 +75,15 @@ struct InteractiveWallpaperTests {
         sim.clear()
         #expect(!sim.hasActiveImpulses)
     }
+
+    @Test func stylePropertiesDistinguishShaderAndCompanions() {
+        #expect(InteractiveWallpaper.Style.ripple.usesMetalShader)
+        #expect(InteractiveWallpaper.Style.bloom.usesMetalShader)
+        #expect(InteractiveWallpaper.Style.sparks.usesMetalShader)
+        #expect(!InteractiveWallpaper.Style.fox.usesMetalShader)
+        #expect(!InteractiveWallpaper.Style.koi.usesMetalShader)
+        #expect(InteractiveWallpaper.Style.fox.isCompanion)
+        #expect(InteractiveWallpaper.Style.koi.isCompanion)
+        #expect(!InteractiveWallpaper.Style.ripple.isCompanion)
+    }
 }

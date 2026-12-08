@@ -766,6 +766,8 @@ final class GalleryStore {
         case .ripple: "Ripple"
         case .bloom: "Bloom"
         case .sparks: "Sparks"
+        case .fox: "Spirit Fox"
+        case .koi: "Koi Pond"
         }
         return "Click desktop · \(styleLabel)"
     }

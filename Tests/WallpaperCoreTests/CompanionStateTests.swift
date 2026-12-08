@@ -1,0 +1,120 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import WallpaperCore
+
+struct CompanionStateTests {
+    @Test func foxChasesLurePouncesAndCelebrates() {
+        let settings = InteractiveWallpaper(isOn: true, style: .fox, strength: 1.0, size: 320)
+        var fox = FoxCompanion(bounds: CGSize(width: 1200, height: 800))
+        let start = fox.position
+
+        // Click far right of fox -> alert -> run -> pounce -> celebrate
+        let lurePoint = CGPoint(x: start.x + 280, y: start.y - 30)
+        fox.handleClick(at: lurePoint, settings: settings)
+        #expect(fox.activity == .alert)
+        #expect(fox.lures.count == 1)
+        #expect(fox.facing == 1)
+
+        var seenRunning = false
+        var seenPouncing = false
+        var seenCelebrating = false
+        for _ in 0..<80 {
+            fox.step(dt: 0.03, settings: settings)
+            if fox.activity == .running { seenRunning = true }
+            if fox.activity == .pouncing { seenPouncing = true }
+            if fox.activity == .celebrating { seenCelebrating = true }
+        }
+        #expect(seenRunning)
+        #expect(seenPouncing)
+        #expect(seenCelebrating)
+        #expect(fox.lures.isEmpty)
+        #expect(hypot(fox.position.x - lurePoint.x, fox.position.y - lurePoint.y) < 30)
+    }
+
+    @Test func foxPettingAndDoubleClickBackflip() {
+        let settings = InteractiveWallpaper(isOn: true, style: .fox, strength: 1.0, size: 320)
+        var fox = FoxCompanion(bounds: CGSize(width: 1200, height: 800))
+
+        // Single click directly on fox -> petted + heart particles
+        fox.handleClick(at: fox.position, settings: settings)
+        #expect(fox.activity == .petted)
+        #expect(fox.particles.contains { $0.kind == .heart })
+
+        // Rapid second click -> acrobatic flip + stars
+        fox.step(dt: 0.05, settings: settings)
+        fox.handleClick(at: fox.position, settings: settings)
+        #expect(fox.activity == .flipping)
+        #expect(fox.particles.contains { $0.kind == .star })
+
+        var peakJump = 0.0
+        var maxFlipAngle = 0.0
+        for _ in 0..<25 {
+            fox.step(dt: 0.04, settings: settings)
+            peakJump = max(peakJump, fox.jumpHeight)
+            maxFlipAngle = max(maxFlipAngle, abs(fox.flipAngle))
+        }
+        #expect(peakJump > 70)
+        #expect(maxFlipAngle > .pi)
+        #expect(fox.activity == .idle)
+        #expect(fox.flipAngle == 0)
+    }
+
+    @Test func foxSleepsAfterInactivityAndWakesForClick() {
+        let settings = InteractiveWallpaper(isOn: true, style: .fox, strength: 0.8, size: 320)
+        var fox = FoxCompanion(bounds: CGSize(width: 1200, height: 800))
+
+        for _ in 0..<400 {
+            fox.step(dt: 0.05, settings: settings)
+        }
+        #expect(fox.activity == .sleeping)
+        #expect(fox.particles.contains { $0.kind == .zzz })
+
+        let target = CGPoint(x: 200, y: 200)
+        fox.handleClick(at: target, settings: settings)
+        #expect(fox.activity == .waking)
+        #expect(fox.lures.count == 1)
+
+        var chasedAfterWaking = false
+        for _ in 0..<40 {
+            fox.step(dt: 0.03, settings: settings)
+            if fox.activity == .running { chasedAfterWaking = true }
+        }
+        #expect(chasedAfterWaking)
+    }
+
+    @Test func koiChasesTreatsSplashesOnClickAndKeepsValidSpine() {
+        let settings = InteractiveWallpaper(isOn: true, style: .koi, strength: 1.0, size: 320)
+        var koi = KoiCompanion(bounds: CGSize(width: 1200, height: 800))
+        #expect(koi.fish.count == 3)
+        #expect(koi.fish.allSatisfy { $0.spine.count == KoiCompanion.Fish.jointCount })
+
+        // Click empty water -> drops 3 treats
+        let emptyWater = CGPoint(x: 150, y: 150)
+        koi.handleClick(at: emptyWater, settings: settings)
+        #expect(koi.pellets.count == 3)
+
+        // Advance simulation until treats are eaten
+        for _ in 0..<200 {
+            koi.step(dt: 0.04, settings: settings)
+        }
+        #expect(koi.pellets.count < 3)
+
+        // Click directly on first fish -> startle splash & droplets
+        let fishHead = koi.fish[0].position
+        koi.handleClick(at: fishHead, settings: settings)
+        #expect(koi.fish[0].splashTimer > 0)
+        #expect(koi.particles.contains { $0.kind == .droplet || $0.kind == .bubble })
+
+        // Verify spine lengths remain bounded and finite after movement
+        for _ in 0..<50 { koi.step(dt: 0.04, settings: settings) }
+        for f in koi.fish {
+            let expectedSeg = f.length / Double(KoiCompanion.Fish.jointCount - 1)
+            for idx in 1..<f.spine.count {
+                let d = hypot(f.spine[idx].x - f.spine[idx - 1].x, f.spine[idx].y - f.spine[idx - 1].y)
+                #expect(abs(d - expectedSeg) < 0.01)
+                #expect(d.isFinite)
+            }
+        }
+    }
+}

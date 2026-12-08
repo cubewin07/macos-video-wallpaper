@@ -1,0 +1,813 @@
+import CoreGraphics
+import Foundation
+
+/// Expanding click/splash/landing ring shared by desktop companions (#17).
+public struct CompanionRipple: Equatable, Sendable {
+    public enum Tint: String, Equatable, Sendable {
+        case gold
+        case cyan
+        case pink
+        case water
+    }
+
+    public var center: CGPoint
+    public var age: Double
+    public var duration: Double
+    public var maxRadius: Double
+    public var tint: Tint
+
+    public init(center: CGPoint, age: Double = 0, duration: Double = 0.85, maxRadius: Double = 90, tint: Tint = .gold) {
+        self.center = center
+        self.age = age
+        self.duration = duration
+        self.maxRadius = maxRadius
+        self.tint = tint
+    }
+}
+
+/// Particle emitted during companion interactions (hearts, stars, splashes, bubbles, sleep Zzz).
+public struct CompanionParticle: Equatable, Sendable {
+    public enum Kind: String, Equatable, Sendable {
+        case heart
+        case star
+        case sparkle
+        case dust
+        case bubble
+        case droplet
+        case zzz
+        case alert
+    }
+
+    public var position: CGPoint
+    public var velocity: CGPoint
+    public var age: Double
+    public var duration: Double
+    public var size: Double
+    public var kind: Kind
+
+    public init(position: CGPoint, velocity: CGPoint = .zero, age: Double = 0,
+                duration: Double = 0.9, size: Double = 10, kind: Kind) {
+        self.position = position
+        self.velocity = velocity
+        self.age = age
+        self.duration = duration
+        self.size = size
+        self.kind = kind
+    }
+}
+
+/// Click-interactive Kitsune / Spirit Fox simulation in display-local top-left coordinates (#17).
+public struct FoxCompanion: Equatable, Sendable {
+    public enum Activity: String, Equatable, Sendable {
+        case idle
+        case alert
+        case running
+        case pouncing
+        case celebrating
+        case petted
+        case flipping
+        case wandering
+        case sleeping
+        case waking
+    }
+
+    public struct Lure: Equatable, Sendable {
+        public var position: CGPoint
+        public var age: Double
+
+        public init(position: CGPoint, age: Double = 0) {
+            self.position = position
+            self.age = age
+        }
+    }
+
+    public private(set) var bounds: CGSize
+    public var position: CGPoint
+    public var facing: Double
+    public private(set) var activity: Activity
+    public private(set) var activityTime: Double
+    public private(set) var idleSinceClick: Double
+    public var jumpHeight: Double
+    public var flipAngle: Double
+    public var squashX: Double
+    public var squashY: Double
+    public var stridePhase: Double
+    public var tailPhase: Double
+    public var breathePhase: Double
+    public var blinkTimer: Double
+    public var isBlinking: Bool
+    public var lookTarget: CGPoint?
+    public private(set) var lures: [Lure]
+    public private(set) var ripples: [CompanionRipple]
+    public private(set) var particles: [CompanionParticle]
+
+    private var wanderTarget: CGPoint?
+    private var pounceStart: CGPoint = .zero
+    private var pounceTarget: CGPoint = .zero
+    private var recentPetTimer: Double = 0
+    private var wanderCounter: Int = 0
+    private var dustAccumulator: Double = 0
+    private var sleepZAccumulator: Double = 0
+
+    public init(bounds: CGSize) {
+        let safe = CGSize(width: max(bounds.width, 320), height: max(bounds.height, 240))
+        self.bounds = safe
+        self.position = CGPoint(x: safe.width * 0.5, y: safe.height * 0.68)
+        self.facing = 1
+        self.activity = .idle
+        self.activityTime = 0
+        self.idleSinceClick = 0
+        self.jumpHeight = 0
+        self.flipAngle = 0
+        self.squashX = 1
+        self.squashY = 1
+        self.stridePhase = 0
+        self.tailPhase = 0
+        self.breathePhase = 0
+        self.blinkTimer = 0
+        self.isBlinking = false
+        self.lookTarget = nil
+        self.lures = []
+        self.ripples = []
+        self.particles = []
+    }
+
+    /// Maps `InteractiveWallpaper.size` (`140...600`, default `320`) smoothly onto `0.65...1.45` (`1.0` at `320`).
+    public static func scaleFactor(for sizeSetting: Double) -> Double {
+        let clamped = min(600, max(140, sizeSetting))
+        if clamped <= 320 {
+            return 0.65 + (clamped - 140) / 180.0 * 0.35
+        } else {
+            return 1.0 + (clamped - 320) / 280.0 * 0.45
+        }
+    }
+
+    public mutating func resize(to newBounds: CGSize) {
+        let safe = CGSize(width: max(newBounds.width, 320), height: max(newBounds.height, 240))
+        bounds = safe
+        position = clampToSafeArea(position)
+        if let target = wanderTarget { wanderTarget = clampToSafeArea(target) }
+    }
+
+    public mutating func handleClick(at point: CGPoint, settings: InteractiveWallpaper) {
+        idleSinceClick = 0
+        lookTarget = point
+        let scale = Self.scaleFactor(for: settings.size)
+        let hitCenter = CGPoint(x: position.x, y: position.y - 12 * scale)
+        let hitRadius = 58 * scale
+        let dist = hypot(point.x - hitCenter.x, point.y - hitCenter.y)
+
+        if dist <= hitRadius {
+            if activity == .sleeping {
+                enter(.waking)
+                ripples.append(CompanionRipple(center: point, duration: 0.75, maxRadius: 75 * scale, tint: .gold))
+                spawnParticle(at: CGPoint(x: position.x, y: position.y - 52 * scale),
+                              vx: 0, vy: -32, duration: 0.85, size: 15 * scale, kind: .alert)
+                spawnBurst(at: hitCenter, count: 4, kind: .sparkle, speed: 65 * scale, size: 10 * scale)
+            } else if activity == .petted || recentPetTimer > 0 {
+                enter(.flipping)
+                recentPetTimer = 0
+                ripples.append(CompanionRipple(center: point, duration: 0.85, maxRadius: 110 * scale, tint: .gold))
+                spawnBurst(at: hitCenter, count: 5, kind: .star, speed: 95 * scale, size: 13 * scale)
+                spawnBurst(at: hitCenter, count: 3, kind: .heart, speed: 75 * scale, size: 12 * scale)
+            } else {
+                enter(.petted)
+                recentPetTimer = 1.4
+                ripples.append(CompanionRipple(center: point, duration: 0.80, maxRadius: 85 * scale, tint: .pink))
+                for i in 0..<4 {
+                    let spread = Double(i) - 1.5
+                    spawnParticle(
+                        at: CGPoint(x: position.x + spread * 14 * scale, y: position.y - 36 * scale),
+                        vx: spread * 14, vy: -52 - Double(i % 2) * 18,
+                        duration: 1.05, size: 13 * scale, kind: .heart
+                    )
+                }
+            }
+            pruneLists()
+            return
+        }
+
+        // Bare desktop click away from the fox -> drop a firefly lure!
+        lures.append(Lure(position: point, age: 0))
+        if lures.count > 3 { lures.removeFirst(lures.count - 3) }
+        ripples.append(CompanionRipple(center: point, duration: 0.90, maxRadius: 88 * scale, tint: .gold))
+
+        if abs(point.x - position.x) > 4 {
+            facing = point.x >= position.x ? 1 : -1
+        }
+
+        switch activity {
+        case .sleeping, .waking:
+            if activity == .sleeping {
+                enter(.waking)
+                spawnParticle(at: CGPoint(x: position.x, y: position.y - 48 * scale),
+                              vx: 0, vy: -30, duration: 0.75, size: 15 * scale, kind: .alert)
+            }
+        case .running:
+            // Pivot immediately toward newly queued lure with dust puffs.
+            spawnBurst(at: CGPoint(x: position.x, y: position.y + 18 * scale),
+                       count: 3, kind: .dust, speed: 45 * scale, size: 10 * scale)
+        case .pouncing, .flipping:
+            break
+        case .idle, .alert, .celebrating, .petted, .wandering:
+            enter(.alert)
+            spawnParticle(at: CGPoint(x: position.x, y: position.y - 54 * scale),
+                          vx: 0, vy: -28, duration: 0.65, size: 15 * scale, kind: .alert)
+        }
+        pruneLists()
+    }
+
+    public mutating func step(dt rawDt: Double, settings: InteractiveWallpaper) {
+        let dt = min(max(rawDt, 0), 0.05)
+        guard dt > 0 else { return }
+
+        let scale = Self.scaleFactor(for: settings.size)
+        let energy = min(1.5, max(0.4, settings.strength))
+
+        activityTime += dt
+        recentPetTimer = max(0, recentPetTimer - dt)
+        breathePhase += dt * (activity == .sleeping ? 1.8 : 2.8)
+        let tailRate: Double = switch activity {
+        case .petted, .celebrating: 10.5
+        case .running, .pouncing, .flipping: 8.5
+        case .sleeping: 1.2
+        default: 3.4
+        }
+        tailPhase += dt * tailRate
+
+        // Periodic subtle eye blink when awake
+        blinkTimer += dt
+        if isBlinking {
+            if blinkTimer >= 0.14 {
+                isBlinking = false
+                blinkTimer = 0
+            }
+        } else if blinkTimer >= 3.6 {
+            isBlinking = true
+            blinkTimer = 0
+        }
+
+        for i in lures.indices { lures[i].age += dt }
+        advanceEffects(dt: dt)
+
+        // Ease squash/stretch back toward neutral unless explicitly driven below
+        squashX += (1.0 - squashX) * min(1, dt * 10)
+        squashY += (1.0 - squashY) * min(1, dt * 10)
+
+        switch activity {
+        case .waking:
+            let progress = min(1, activityTime / 0.70)
+            jumpHeight = sin(progress * .pi) * 26 * scale
+            flipAngle = 0
+            if progress >= 1 {
+                jumpHeight = 0
+                if !lures.isEmpty {
+                    enter(.running)
+                } else {
+                    enter(.idle)
+                }
+            }
+
+        case .alert:
+            let duration = lures.count > 1 ? 0.12 : 0.20
+            squashX = 1.12
+            squashY = 0.88
+            jumpHeight = 0
+            flipAngle = 0
+            if activityTime >= duration {
+                squashX = 1.0
+                squashY = 1.0
+                if !lures.isEmpty {
+                    enter(.running)
+                } else {
+                    enter(.idle)
+                }
+            }
+
+        case .running:
+            guard let target = lures.first?.position else {
+                enter(.idle)
+                break
+            }
+            let dx = target.x - position.x
+            let dy = target.y - position.y
+            let dist = hypot(dx, dy)
+            if abs(dx) > 2 { facing = dx >= 0 ? 1 : -1 }
+
+            let pounceReach = 72 * scale
+            if dist <= pounceReach {
+                pounceStart = position
+                pounceTarget = clampToSafeArea(target)
+                enter(.pouncing)
+                break
+            }
+
+            let speed = 390 * energy
+            let stepDist = min(dist - pounceReach * 0.5, speed * dt)
+            position.x += dx / dist * stepDist
+            position.y += dy / dist * stepDist
+            stridePhase += dt * 15.0 * energy
+            jumpHeight = abs(sin(stridePhase)) * 11 * scale
+            squashX = 1.06
+            squashY = 0.94
+
+            dustAccumulator += dt
+            if dustAccumulator >= 0.085 {
+                dustAccumulator = 0
+                spawnParticle(
+                    at: CGPoint(x: position.x - facing * 18 * scale, y: position.y + 18 * scale),
+                    vx: -facing * 26, vy: -14, duration: 0.45, size: 10 * scale, kind: .dust
+                )
+            }
+
+        case .pouncing:
+            let progress = min(1, activityTime / 0.36)
+            position = CGPoint(
+                x: pounceStart.x + (pounceTarget.x - pounceStart.x) * progress,
+                y: pounceStart.y + (pounceTarget.y - pounceStart.y) * progress
+            )
+            jumpHeight = sin(progress * .pi) * 52 * scale
+            flipAngle = 0
+            if progress >= 1 {
+                jumpHeight = 0
+                squashX = 1.18
+                squashY = 0.82
+                if !lures.isEmpty {
+                    let caught = lures.removeFirst()
+                    ripples.append(CompanionRipple(center: caught.position, duration: 0.75, maxRadius: 80 * scale, tint: .gold))
+                    spawnBurst(at: caught.position, count: 8, kind: .sparkle, speed: 95 * scale, size: 11 * scale)
+                    spawnBurst(at: caught.position, count: 3, kind: .star, speed: 65 * scale, size: 11 * scale)
+                }
+                if !lures.isEmpty {
+                    enter(.alert)
+                } else {
+                    enter(.celebrating)
+                }
+            }
+
+        case .celebrating:
+            let progress = min(1, activityTime / 1.15)
+            jumpHeight = abs(sin(progress * .pi * 3.0)) * 20 * scale
+            flipAngle = 0
+            if progress >= 1 {
+                jumpHeight = 0
+                enter(.idle)
+            }
+
+        case .petted:
+            let progress = min(1, activityTime / 1.25)
+            squashX = 1.08 + 0.05 * sin(progress * .pi * 6.0)
+            squashY = 0.92 - 0.05 * sin(progress * .pi * 6.0)
+            jumpHeight = 0
+            flipAngle = 0
+            if progress >= 1 {
+                enter(.idle)
+            }
+
+        case .flipping:
+            let progress = min(1, activityTime / 0.80)
+            jumpHeight = sin(progress * .pi) * 95 * scale
+            flipAngle = progress * 2.0 * .pi * facing
+            if progress >= 1 {
+                jumpHeight = 0
+                flipAngle = 0
+                squashX = 1.20
+                squashY = 0.80
+                ripples.append(CompanionRipple(center: position, duration: 0.70, maxRadius: 72 * scale, tint: .gold))
+                spawnBurst(at: position, count: 6, kind: .sparkle, speed: 75 * scale, size: 10 * scale)
+                enter(.idle)
+            }
+
+        case .wandering:
+            guard let target = wanderTarget else {
+                enter(.idle)
+                break
+            }
+            if !lures.isEmpty {
+                enter(.alert)
+                break
+            }
+            let dx = target.x - position.x
+            let dy = target.y - position.y
+            let dist = hypot(dx, dy)
+            if abs(dx) > 2 { facing = dx >= 0 ? 1 : -1 }
+            if dist <= 6 {
+                jumpHeight = 0
+                enter(.idle)
+                break
+            }
+            let stepDist = min(dist, 125 * energy * dt)
+            position.x += dx / dist * stepDist
+            position.y += dy / dist * stepDist
+            stridePhase += dt * 7.5
+            jumpHeight = abs(sin(stridePhase)) * 5 * scale
+            idleSinceClick += dt
+
+        case .idle:
+            jumpHeight = 0
+            flipAngle = 0
+            idleSinceClick += dt
+            if !lures.isEmpty {
+                enter(.alert)
+            } else if idleSinceClick >= 18.0 {
+                enter(.sleeping)
+            } else if activityTime >= 7.5 && idleSinceClick < 15.0 {
+                wanderCounter += 1
+                let angle = Double(wanderCounter) * 2.39996 // golden-angle spread
+                let raw = CGPoint(
+                    x: position.x + cos(angle) * min(bounds.width * 0.25, 280),
+                    y: position.y + sin(angle) * min(bounds.height * 0.18, 140)
+                )
+                wanderTarget = clampToSafeArea(raw)
+                enter(.wandering)
+            }
+
+        case .sleeping:
+            jumpHeight = 0
+            flipAngle = 0
+            sleepZAccumulator += dt
+            if sleepZAccumulator >= 1.5 {
+                sleepZAccumulator = 0
+                spawnParticle(
+                    at: CGPoint(x: position.x + 18 * scale * facing, y: position.y - 26 * scale),
+                    vx: 10 * facing, vy: -26, duration: 1.8, size: 14 * scale, kind: .zzz
+                )
+            }
+            if !lures.isEmpty {
+                enter(.waking)
+            }
+        }
+
+        pruneLists()
+    }
+
+    private mutating func enter(_ next: Activity) {
+        activity = next
+        activityTime = 0
+        if next != .pouncing && next != .flipping { flipAngle = 0 }
+        if next != .sleeping { sleepZAccumulator = 0 }
+        if next != .running { dustAccumulator = 0 }
+    }
+
+    private mutating func advanceEffects(dt: Double) {
+        for i in ripples.indices { ripples[i].age += dt }
+        ripples.removeAll { $0.age >= $0.duration }
+
+        for i in particles.indices {
+            particles[i].age += dt
+            particles[i].position.x += particles[i].velocity.x * dt
+            particles[i].position.y += particles[i].velocity.y * dt
+            switch particles[i].kind {
+            case .heart, .zzz, .alert:
+                particles[i].velocity.y *= (1.0 - 0.5 * dt)
+            case .dust:
+                particles[i].velocity.x *= (1.0 - 2.2 * dt)
+                particles[i].velocity.y *= (1.0 - 2.2 * dt)
+            case .star, .sparkle, .droplet, .bubble:
+                particles[i].velocity.y += 45 * dt
+                particles[i].velocity.x *= (1.0 - 1.5 * dt)
+            }
+        }
+        particles.removeAll { $0.age >= $0.duration }
+    }
+
+    private mutating func spawnParticle(at pos: CGPoint, vx: Double, vy: Double,
+                                        duration: Double, size: Double, kind: CompanionParticle.Kind) {
+        particles.append(CompanionParticle(
+            position: pos, velocity: CGPoint(x: vx, y: vy),
+            age: 0, duration: duration, size: size, kind: kind
+        ))
+    }
+
+    private mutating func spawnBurst(at center: CGPoint, count: Int, kind: CompanionParticle.Kind,
+                                     speed: Double, size: Double) {
+        for i in 0..<count {
+            let angle = (Double(i) / Double(max(1, count))) * 2.0 * .pi + Double(i) * 0.37
+            let mag = speed * (0.65 + 0.35 * Double((i * 7) % 5) / 4.0)
+            spawnParticle(
+                at: center,
+                vx: cos(angle) * mag,
+                vy: sin(angle) * mag - 24,
+                duration: 0.72,
+                size: size,
+                kind: kind
+            )
+        }
+    }
+
+    private func clampToSafeArea(_ point: CGPoint) -> CGPoint {
+        let minX = min(70.0, bounds.width * 0.15)
+        let maxX = max(minX, bounds.width - minX)
+        let minY = min(90.0, bounds.height * 0.18)
+        let maxY = max(minY, bounds.height - 90.0)
+        return CGPoint(
+            x: min(maxX, max(minX, point.x)),
+            y: min(maxY, max(minY, point.y))
+        )
+    }
+
+    private mutating func pruneLists() {
+        if ripples.count > 12 { ripples.removeFirst(ripples.count - 12) }
+        if particles.count > 48 { particles.removeFirst(particles.count - 48) }
+    }
+}
+
+/// Click-interactive Koi Pond school simulation in display-local top-left coordinates (#17).
+public struct KoiCompanion: Equatable, Sendable {
+    public enum Variant: Int, CaseIterable, Equatable, Sendable {
+        case kohaku   // Pearlescent white with vermilion-red markings
+        case yamabuki // Metallic sunlit gold
+        case showa    // Crisp white, charcoal ink & vermilion tri-color
+    }
+
+    public struct Pellet: Equatable, Sendable {
+        public var position: CGPoint
+        public var age: Double
+        public var driftAngle: Double
+
+        public init(position: CGPoint, age: Double = 0, driftAngle: Double = 0) {
+            self.position = position
+            self.age = age
+            self.driftAngle = driftAngle
+        }
+    }
+
+    public struct Fish: Equatable, Sendable {
+        public static let jointCount = 10
+
+        public var variant: Variant
+        public var position: CGPoint
+        public var angle: Double
+        public var speed: Double
+        public var baseSpeed: Double
+        public var length: Double
+        public var spine: [CGPoint]
+        public var swimPhase: Double
+        public var splashTimer: Double
+        public var wanderPhase: Double
+        public var wakeTimer: Double
+
+        public init(variant: Variant, position: CGPoint, angle: Double, baseSpeed: Double, length: Double, wanderPhase: Double) {
+            self.variant = variant
+            self.position = position
+            self.angle = angle
+            self.speed = baseSpeed
+            self.baseSpeed = baseSpeed
+            self.length = length
+            self.swimPhase = wanderPhase
+            self.splashTimer = 0
+            self.wanderPhase = wanderPhase
+            self.wakeTimer = 0
+            let seg = length / Double(Self.jointCount - 1)
+            self.spine = (0..<Self.jointCount).map { idx in
+                CGPoint(x: position.x - cos(angle) * seg * Double(idx),
+                        y: position.y - sin(angle) * seg * Double(idx))
+            }
+        }
+    }
+
+    public private(set) var bounds: CGSize
+    public private(set) var fish: [Fish]
+    public private(set) var pellets: [Pellet]
+    public private(set) var ripples: [CompanionRipple]
+    public private(set) var particles: [CompanionParticle]
+
+    public init(bounds: CGSize) {
+        let safe = CGSize(width: max(bounds.width, 320), height: max(bounds.height, 240))
+        self.bounds = safe
+        self.fish = [
+            Fish(variant: .kohaku, position: CGPoint(x: safe.width * 0.32, y: safe.height * 0.42),
+                 angle: 0.25, baseSpeed: 105, length: 126, wanderPhase: 0.0),
+            Fish(variant: .yamabuki, position: CGPoint(x: safe.width * 0.68, y: safe.height * 0.56),
+                 angle: 2.60, baseSpeed: 96, length: 112, wanderPhase: 2.1),
+            Fish(variant: .showa, position: CGPoint(x: safe.width * 0.48, y: safe.height * 0.72),
+                 angle: -1.10, baseSpeed: 112, length: 118, wanderPhase: 4.2),
+        ]
+        self.pellets = []
+        self.ripples = []
+        self.particles = []
+    }
+
+    public mutating func resize(to newBounds: CGSize) {
+        let safe = CGSize(width: max(newBounds.width, 320), height: max(newBounds.height, 240))
+        bounds = safe
+        for i in fish.indices {
+            fish[i].position.x = min(safe.width - 50, max(50, fish[i].position.x))
+            fish[i].position.y = min(safe.height - 60, max(60, fish[i].position.y))
+        }
+    }
+
+    public mutating func handleClick(at point: CGPoint, settings: InteractiveWallpaper) {
+        let scale = FoxCompanion.scaleFactor(for: settings.size)
+        ripples.append(CompanionRipple(center: point, duration: 0.95, maxRadius: 95 * scale, tint: .water))
+
+        // Check if user clicked on any koi -> startle splash & dart!
+        let hitRadius = 46 * scale
+        var splashedAny = false
+        for i in fish.indices {
+            let head = fish[i].position
+            let mid = fish[i].spine.count > 3 ? fish[i].spine[3] : head
+            if hypot(point.x - head.x, point.y - head.y) <= hitRadius
+                || hypot(point.x - mid.x, point.y - mid.y) <= hitRadius {
+                fish[i].splashTimer = 0.75
+                fish[i].angle += (i % 2 == 0 ? 0.85 : -0.85)
+                splashedAny = true
+            }
+        }
+
+        if splashedAny {
+            ripples.append(CompanionRipple(center: point, duration: 0.85, maxRadius: 115 * scale, tint: .cyan))
+            for i in 0..<8 {
+                let ang = Double(i) / 8.0 * 2.0 * .pi
+                let kind: CompanionParticle.Kind = i % 2 == 0 ? .droplet : .bubble
+                particles.append(CompanionParticle(
+                    position: point,
+                    velocity: CGPoint(x: cos(ang) * 90 * scale, y: sin(ang) * 70 * scale - 25),
+                    age: 0, duration: 0.75, size: 7 * scale, kind: kind
+                ))
+            }
+        } else {
+            // Drop 3 koi treats around click location
+            for i in 0..<3 {
+                let ang = Double(i) * (2.0 * .pi / 3.0) + 0.4
+                let offset = CGPoint(x: point.x + cos(ang) * 16 * scale,
+                                     y: point.y + sin(ang) * 16 * scale)
+                pellets.append(Pellet(position: offset, age: 0, driftAngle: ang))
+            }
+            if pellets.count > 15 { pellets.removeFirst(pellets.count - 15) }
+        }
+        pruneLists()
+    }
+
+    public mutating func step(dt rawDt: Double, settings: InteractiveWallpaper) {
+        let dt = min(max(rawDt, 0), 0.05)
+        guard dt > 0 else { return }
+
+        let scale = FoxCompanion.scaleFactor(for: settings.size)
+        let energy = min(1.5, max(0.4, settings.strength))
+
+        for i in pellets.indices {
+            pellets[i].age += dt
+            pellets[i].position.x += cos(pellets[i].driftAngle + pellets[i].age) * 4 * dt
+            pellets[i].position.y += sin(pellets[i].driftAngle + pellets[i].age) * 4 * dt
+        }
+        pellets.removeAll { $0.age >= 16.0 }
+
+        let snapshotFish = fish
+        let marginX = min(75.0, bounds.width * 0.14)
+        let marginY = min(85.0, bounds.height * 0.16)
+
+        for i in fish.indices {
+            fish[i].wanderPhase += dt
+            fish[i].wakeTimer += dt
+
+            var desiredAngle = fish[i].angle
+            var targetSpeed = fish[i].baseSpeed * energy
+
+            if fish[i].splashTimer > 0 {
+                fish[i].splashTimer = max(0, fish[i].splashTimer - dt)
+                targetSpeed = fish[i].baseSpeed * 2.8 * energy
+                if Int((fish[i].splashTimer * 24).rounded()) % 4 == 0 {
+                    particles.append(CompanionParticle(
+                        position: fish[i].position,
+                        velocity: CGPoint(x: cos(fish[i].angle + .pi) * 20, y: -22),
+                        age: 0, duration: 0.7, size: 6 * scale, kind: .bubble
+                    ))
+                }
+            } else if !pellets.isEmpty {
+                // Pick closest pellet (biased gently per fish index so they fan out cleanly)
+                let chosen = nearestPelletIndex(for: fish[i].position, bias: i)
+                let target = pellets[chosen].position
+                desiredAngle = atan2(target.y - fish[i].position.y, target.x - fish[i].position.x)
+                targetSpeed = fish[i].baseSpeed * 2.2 * energy
+            } else {
+                // Graceful autonomous figure-8 wandering
+                let sway = sin(fish[i].wanderPhase * 0.65) * 0.9 + cos(fish[i].wanderPhase * 0.27 + Double(i)) * 0.5
+                desiredAngle = fish[i].angle + sway * dt * 1.4
+            }
+
+            // Soft separation from other koi
+            for (j, other) in snapshotFish.enumerated() where j != i {
+                let dx = fish[i].position.x - other.position.x
+                let dy = fish[i].position.y - other.position.y
+                let d = hypot(dx, dy)
+                let avoidDist = 90 * scale
+                if d > 1 && d < avoidDist {
+                    let away = atan2(dy, dx)
+                    desiredAngle = blendAngle(desiredAngle, away, weight: (avoidDist - d) / avoidDist * 0.55)
+                }
+            }
+
+            // Smooth boundary steering back into pond
+            let pos = fish[i].position
+            if pos.x < marginX || pos.x > bounds.width - marginX
+                || pos.y < marginY || pos.y > bounds.height - marginY {
+                let centerAngle = atan2(bounds.height * 0.5 - pos.y, bounds.width * 0.5 - pos.x)
+                desiredAngle = blendAngle(desiredAngle, centerAngle, weight: 0.8)
+            }
+
+            let turnRate = (fish[i].splashTimer > 0 ? 5.2 : (!pellets.isEmpty ? 3.8 : 1.9)) * energy
+            fish[i].angle = stepAngle(from: fish[i].angle, to: desiredAngle, maxDelta: turnRate * dt)
+            fish[i].speed += (targetSpeed - fish[i].speed) * min(1, dt * 5)
+
+            fish[i].position.x += cos(fish[i].angle) * fish[i].speed * dt
+            fish[i].position.y += sin(fish[i].angle) * fish[i].speed * dt
+            fish[i].position.x = min(max(20, fish[i].position.x), bounds.width - 20)
+            fish[i].position.y = min(max(20, fish[i].position.y), bounds.height - 20)
+            fish[i].swimPhase += dt * (4.0 + fish[i].speed * 0.045)
+
+            // Constrain 10-joint spine segments + tail undulation
+            let segLen = (fish[i].length * scale) / Double(Fish.jointCount - 1)
+            fish[i].spine[0] = fish[i].position
+            for joint in 1..<Fish.jointCount {
+                let prev = fish[i].spine[joint - 1]
+                let cur = fish[i].spine[joint]
+                var dx = cur.x - prev.x
+                var dy = cur.y - prev.y
+                let d = hypot(dx, dy)
+                if d < 0.0001 {
+                    dx = -cos(fish[i].angle)
+                    dy = -sin(fish[i].angle)
+                } else {
+                    dx /= d
+                    dy /= d
+                }
+                let perpX = -dy
+                let perpY = dx
+                let tailFraction = Double(joint) / Double(Fish.jointCount - 1)
+                let wave = sin(fish[i].swimPhase - tailFraction * 3.4) * (tailFraction * tailFraction * 3.6 * scale)
+                var nextPos = CGPoint(x: prev.x + dx * segLen + perpX * wave * dt * 12,
+                                      y: prev.y + dy * segLen + perpY * wave * dt * 12)
+                // Re-project to exact `segLen` so length never stretches/shrinks
+                let nx = nextPos.x - prev.x
+                let ny = nextPos.y - prev.y
+                let nd = max(0.0001, hypot(nx, ny))
+                nextPos = CGPoint(x: prev.x + nx / nd * segLen, y: prev.y + ny / nd * segLen)
+                fish[i].spine[joint] = nextPos
+            }
+
+            // Eat nearby treats
+            let eatRadius = 26 * scale
+            if let eatIndex = pellets.firstIndex(where: { hypot($0.position.x - fish[i].position.x, $0.position.y - fish[i].position.y) <= eatRadius }) {
+                let eaten = pellets.remove(at: eatIndex)
+                ripples.append(CompanionRipple(center: eaten.position, duration: 0.70, maxRadius: 60 * scale, tint: .water))
+                for p in 0..<3 {
+                    let ang = Double(p) * 2.1 + fish[i].angle
+                    particles.append(CompanionParticle(
+                        position: eaten.position,
+                        velocity: CGPoint(x: cos(ang) * 28, y: -32 - Double(p) * 8),
+                        age: 0, duration: 0.85, size: 7 * scale, kind: p == 0 ? .sparkle : .bubble
+                    ))
+                }
+            }
+
+            if fish[i].wakeTimer >= 0.85 {
+                fish[i].wakeTimer = 0
+                ripples.append(CompanionRipple(center: fish[i].position, duration: 0.90, maxRadius: 44 * scale, tint: .water))
+            }
+        }
+
+        for i in ripples.indices { ripples[i].age += dt }
+        ripples.removeAll { $0.age >= $0.duration }
+
+        for i in particles.indices {
+            particles[i].age += dt
+            particles[i].position.x += particles[i].velocity.x * dt
+            particles[i].position.y += particles[i].velocity.y * dt
+            if particles[i].kind == .droplet { particles[i].velocity.y += 95 * dt }
+        }
+        particles.removeAll { $0.age >= $0.duration }
+        pruneLists()
+    }
+
+    private func nearestPelletIndex(for point: CGPoint, bias: Int) -> Int {
+        if pellets.count == 1 { return 0 }
+        var bestIndex = 0
+        var bestScore = Double.greatestFiniteMagnitude
+        for (idx, pellet) in pellets.enumerated() {
+            let d = hypot(pellet.position.x - point.x, pellet.position.y - point.y)
+            let penalty = (idx % 3 == bias % 3) ? 0.85 : 1.0
+            if d * penalty < bestScore {
+                bestScore = d * penalty
+                bestIndex = idx
+            }
+        }
+        return bestIndex
+    }
+
+    private func blendAngle(_ a: Double, _ b: Double, weight: Double) -> Double {
+        let diff = atan2(sin(b - a), cos(b - a))
+        return a + diff * min(1, max(0, weight))
+    }
+
+    private func stepAngle(from current: Double, to target: Double, maxDelta: Double) -> Double {
+        let diff = atan2(sin(target - current), cos(target - current))
+        if abs(diff) <= maxDelta { return target }
+        return current + (diff >= 0 ? maxDelta : -maxDelta)
+    }
+
+    private mutating func pruneLists() {
+        if ripples.count > 16 { ripples.removeFirst(ripples.count - 16) }
+        if particles.count > 48 { particles.removeFirst(particles.count - 48) }
+    }
+}
