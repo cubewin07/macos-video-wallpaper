@@ -16,11 +16,14 @@ struct InteractiveControls: View {
                 }
             }
 
-            HStack(spacing: 8) {
-                Text("Companion").font(.caption).frame(width: 64, alignment: .leading)
-                HStack(spacing: 4) {
+            HStack(alignment: .top, spacing: 8) {
+                Text("Companion").font(.caption).frame(width: 64, alignment: .leading).padding(.top, 5)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 4) {
                     styleButton("Spirit Fox", icon: "pawprint.fill", style: .fox)
                     styleButton("Koi Pond", icon: "fish.fill", style: .koi)
+                    styleButton("Jellyfish", icon: "drop.fill", style: .jellyfish)
+                    styleButton("Butterflies", icon: "leaf.fill", style: .butterflies)
+                    styleButton("Sky Dragon", icon: "sparkles", style: .dragon)
                 }
             }
 
@@ -93,7 +96,13 @@ struct InteractiveControls: View {
             "Click desktop to drop a firefly for the fox to chase, click the fox to pet it, or double-click to make it flip. Auto-off on battery or heat."
         case .koi:
             "Click desktop to drop treats for the koi school to chase, or click a koi to make it splash. Auto-off on battery or heat."
-        case .jellyfish, .butterflies, .dragon, .ripple, .bloom, .sparks:
+        case .jellyfish:
+            "Click desktop to release glowing plankton, or tap a jellyfish to make it pulse and recoil. Each monitor shows distinct species and currents. Auto-off on battery or heat."
+        case .butterflies:
+            "Click desktop to bloom nectar flowers for butterflies to perch on, or tap a butterfly to scatter shimmer. Each monitor hosts unique species and flight patterns. Auto-off on battery or heat."
+        case .dragon:
+            "Click desktop to summon a Spirit Pearl for the sky dragon to swoop after, or tap the dragon for a starlight surge. Auto-off on battery or heat."
+        case .ripple, .bloom, .sparks:
             "Click anywhere on bare desktop to trigger ripples, light pulses, or sparks. Auto-off on battery or heat."
         }
     }
