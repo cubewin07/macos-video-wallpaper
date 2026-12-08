@@ -753,17 +753,17 @@ struct SettingsControls: View {
             row("React to windows", isOn: Binding(
                 get: { store.windowAwareness.isOn },
                 set: { on in store.setWindowAwareness { $0.isOn = on } }))
-                .help("Blurs and dims behind the focused window, and subtly reveals uncovered desktop")
+                .help("Frames the active window with a blurred backdrop or halo, and subtly reveals uncovered desktop")
             if store.windowAwareness.isOn {
                 HStack(spacing: 6) {
                     Text(store.windowAwarenessStatus).font(.caption).foregroundStyle(.secondary)
                     Spacer(minLength: 4)
-                    Button("Adjust…") { showsWindowAware = true }
+                    Button(showsWindowAware ? "Hide" : "Adjust") { showsWindowAware.toggle() }
                         .buttonStyle(.link)
                         .font(.caption)
-                        .popover(isPresented: $showsWindowAware, arrowEdge: .trailing) {
-                            WindowAwarePopover(store: store)
-                        }
+                }
+                if showsWindowAware {
+                    WindowAwareControls(store: store)
                 }
             }
         }

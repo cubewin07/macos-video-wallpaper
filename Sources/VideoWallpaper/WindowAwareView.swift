@@ -1,83 +1,77 @@
 import SwiftUI
 import WallpaperCore
 
-/// Style, presets and tuning sliders for window-aware wallpaper (#12).
-struct WindowAwarePopover: View {
+/// Inline style, presets and tuning sliders for window-aware wallpaper (#12).
+struct WindowAwareControls: View {
     @Bindable var store: GalleryStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Window-Aware Wallpaper").font(.headline)
-
-            VStack(alignment: .leading, spacing: 8) {
-                row("Style") {
-                    Picker("", selection: Binding(
-                        get: { store.windowAwareness.style },
-                        set: { style in store.setWindowAwareness { $0.style = style } }
-                    )) {
-                        Text("Backdrop").tag(WindowAwareness.Style.backdrop)
-                        Text("Halo").tag(WindowAwareness.Style.halo)
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
+        VStack(alignment: .leading, spacing: 8) {
+            row("Style") {
+                Picker("", selection: Binding(
+                    get: { store.windowAwareness.style },
+                    set: { style in store.setWindowAwareness { $0.style = style } }
+                )) {
+                    Text("Backdrop").tag(WindowAwareness.Style.backdrop)
+                    Text("Halo").tag(WindowAwareness.Style.halo)
                 }
-
-                row("Strength") {
-                    Picker("", selection: Binding(
-                        get: { store.windowAwareness.preset },
-                        set: { preset in store.setWindowAwareness { $0.apply(preset) } }
-                    )) {
-                        Text("Subtle").tag(WindowAwareness.Preset.subtle)
-                        Text("Balanced").tag(WindowAwareness.Preset.balanced)
-                        Text("Dramatic").tag(WindowAwareness.Preset.dramatic)
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .controlSize(.small)
             }
 
-            Divider()
-
-            VStack(alignment: .leading, spacing: 8) {
-                row("Blur") {
-                    Slider(value: liveBinding(\.blur), in: 0...24) { editing in
-                        if !editing { store.commitWindowAwareness() }
-                    }
+            row("Strength") {
+                Picker("", selection: Binding(
+                    get: { store.windowAwareness.preset },
+                    set: { preset in store.setWindowAwareness { $0.apply(preset) } }
+                )) {
+                    Text("Subtle").tag(WindowAwareness.Preset.subtle)
+                    Text("Balanced").tag(WindowAwareness.Preset.balanced)
+                    Text("Dramatic").tag(WindowAwareness.Preset.dramatic)
                 }
-                row("Dimming") {
-                    Slider(value: liveBinding(\.dimming), in: 0...0.85) { editing in
-                        if !editing { store.commitWindowAwareness() }
-                    }
-                }
-                if store.windowAwareness.style == .backdrop {
-                    row("Focus glow") {
-                        Slider(value: liveBinding(\.glow), in: 0...0.8) { editing in
-                            if !editing { store.commitWindowAwareness() }
-                        }
-                    }
-                }
-                row("Uncover reveal") {
-                    Slider(value: liveBinding(\.reveal), in: 0...1) { editing in
-                        if !editing { store.commitWindowAwareness() }
-                    }
-                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .controlSize(.small)
             }
+
+            slider("Blur", \.blur, in: 0...24)
+            slider("Dimming", \.dimming, in: 0...0.85)
+            if store.windowAwareness.style == .backdrop {
+                slider("Focus glow", \.glow, in: 0...0.8)
+            }
+            slider("Reveal", \.reveal, in: 0...1)
 
             Text(caption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(16)
-        .frame(width: 310)
+        .padding(.leading, 4)
+        .padding(.top, 2)
     }
 
     private var caption: String {
         switch store.windowAwareness.style {
         case .backdrop:
-            "Blurs and dims the surrounding desktop while framing the active window with a soft glow. Clicking the bare desktop brings everything back into focus. Auto-off on battery or heat."
+            "Blurs and dims the surrounding desktop with a soft glow framing the active window. Auto-off on battery or heat."
         case .halo:
-            "Keeps the outer desktop crisp and casts a wide frosted blur and dim halo behind the active window. Auto-off on battery or heat."
+            "Keeps the outer desktop crisp and casts a wide blur and dim halo behind the active window. Auto-off on battery or heat."
+        }
+    }
+
+    private func slider(_ title: String, _ key: WritableKeyPath<WindowAwareness, Double>,
+                        in range: ClosedRange<Double>) -> some View {
+        HStack(spacing: 8) {
+            Text(title).font(.caption).frame(width: 64, alignment: .leading)
+            Slider(value: liveBinding(key), in: range) { editing in
+                if !editing { store.commitWindowAwareness() }
+            }
+            .controlSize(.mini)
+            Text("\(Int((store.windowAwareness[keyPath: key] / range.upperBound * 100).rounded()))%")
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .frame(width: 34, alignment: .trailing)
         }
     }
 
@@ -88,10 +82,9 @@ struct WindowAwarePopover: View {
         )
     }
 
-    /// A fixed-width label, then the control in the rest of the row.
     private func row(_ title: String, @ViewBuilder control: () -> some View) -> some View {
-        HStack(spacing: 10) {
-            Text(title).frame(width: 92, alignment: .leading)
+        HStack(spacing: 8) {
+            Text(title).font(.caption).frame(width: 64, alignment: .leading)
             control()
         }
     }
