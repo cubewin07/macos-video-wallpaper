@@ -48,6 +48,7 @@ final class GalleryStore {
     private(set) var clock = SceneClock.state(atMinute: 0, lighting: .standard)
     /// Window-aware blur, dim and reveal (#12).
     private(set) var windowAwareness = WindowAwareness.standard
+    private(set) var interactive = InteractiveWallpaper.standard
     private(set) var powerConditions = PowerConditions(onBattery: false, thermalState: .nominal)
     /// Monitors paused because windows hide them.
     private(set) var coveredDisplays: Set<String> = []
@@ -120,6 +121,7 @@ final class GalleryStore {
         evening = model.settings.evening
         clock = model.clock
         windowAwareness = model.settings.windowAwareness
+        interactive = model.settings.interactive
         powerConditions = model.power.conditions
         coveredDisplays = model.player.coveredDisplays
         panorama = model.settings.panorama.map { URL(fileURLWithPath: $0) }
@@ -735,6 +737,37 @@ final class GalleryStore {
         if powerConditions.onBattery { return "Off on battery power" }
         if powerConditions.disablesHeavyEffects { return "Off while your Mac is hot" }
         return windowAwareness.style == .backdrop ? "Cinema backdrop active" : "Window halo active"
+    }
+
+    // MARK: - Interactive desktop
+
+    func setInteractive(_ change: (inout InteractiveWallpaper) -> Void) {
+        save { change(&$0.interactive) }
+    }
+
+    /// Updates sliders live without hammering disk or re-reading system plists on every drag tick.
+    func previewInteractive(_ change: (inout InteractiveWallpaper) -> Void) {
+        var next = interactive
+        change(&next)
+        interactive = next
+        model.previewInteractive(next)
+    }
+
+    func commitInteractive() {
+        let current = interactive
+        save { $0.interactive = current }
+    }
+
+    var interactiveStatus: String {
+        if !model.settings.hasDesktopVideo { return "Waiting for a desktop video" }
+        if powerConditions.onBattery { return "Off on battery power" }
+        if powerConditions.disablesHeavyEffects { return "Off while your Mac is hot" }
+        let styleLabel = switch interactive.style {
+        case .ripple: "Ripple"
+        case .bloom: "Bloom"
+        case .sparks: "Sparks"
+        }
+        return "Click desktop · \(styleLabel)"
     }
 
     func setShowsInDock(_ shows: Bool) {

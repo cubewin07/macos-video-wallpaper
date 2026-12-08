@@ -766,10 +766,27 @@ struct SettingsControls: View {
                     WindowAwareControls(store: store)
                 }
             }
+            row("Interactive desktop", isOn: Binding(
+                get: { store.interactive.isOn },
+                set: { on in store.setInteractive { $0.isOn = on } }))
+                .help("Click bare desktop for ripples, light pulses, or sparks")
+            if store.interactive.isOn {
+                HStack(spacing: 6) {
+                    Text(store.interactiveStatus).font(.caption).foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    Button(showsInteractive ? "Hide" : "Adjust") { showsInteractive.toggle() }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                }
+                if showsInteractive {
+                    InteractiveControls(store: store)
+                }
+            }
         }
     }
 
     @State private var showsWindowAware = false
+    @State private var showsInteractive = false
     /// Label on the left, switch on the right edge.
     private func row(_ title: String, isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {
