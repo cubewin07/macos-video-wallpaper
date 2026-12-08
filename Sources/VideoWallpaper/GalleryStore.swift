@@ -46,6 +46,9 @@ final class GalleryStore {
     /// Warm and dim through the evening (#11), and what it is doing now.
     private(set) var evening = EveningLighting.standard
     private(set) var clock = SceneClock.state(atMinute: 0, lighting: .standard)
+    /// Window-aware blur, dim and reveal (#12).
+    private(set) var windowAwareness = WindowAwareness.standard
+    private(set) var powerConditions = PowerConditions(onBattery: false, thermalState: .nominal)
     /// Monitors paused because windows hide them.
     private(set) var coveredDisplays: Set<String> = []
     /// The video spread across all monitors, if any.
@@ -116,6 +119,8 @@ final class GalleryStore {
         pausesWhenCovered = model.settings.pausesWhenCovered
         evening = model.settings.evening
         clock = model.clock
+        windowAwareness = model.settings.windowAwareness
+        powerConditions = model.power.conditions
         coveredDisplays = model.player.coveredDisplays
         panorama = model.settings.panorama.map { URL(fileURLWithPath: $0) }
         model.refreshPlayer()
@@ -704,6 +709,32 @@ final class GalleryStore {
         case .windDown: return "Bedtime look until \(text(evening.wake))"
         case .morning: return "Fading back · normal by \(text(evening.wake + EveningLighting.fadeOut))"
         }
+    }
+
+    // MARK: - Window-aware wallpaper
+
+    func setWindowAwareness(_ change: (inout WindowAwareness) -> Void) {
+        save { change(&$0.windowAwareness) }
+    }
+
+    /// Updates sliders live without hammering disk or re-reading system plists on every drag tick.
+    func previewWindowAwareness(_ change: (inout WindowAwareness) -> Void) {
+        var next = windowAwareness
+        change(&next)
+        windowAwareness = next
+        model.previewWindowAwareness(next)
+    }
+
+    func commitWindowAwareness() {
+        let current = windowAwareness
+        save { $0.windowAwareness = current }
+    }
+
+    var windowAwarenessStatus: String {
+        if !model.settings.hasDesktopVideo { return "Waiting for a desktop video" }
+        if powerConditions.onBattery { return "Off on battery power" }
+        if powerConditions.disablesHeavyEffects { return "Off while your Mac is hot" }
+        return windowAwareness.style == .backdrop ? "Cinema backdrop active" : "Window halo active"
     }
 
     func setShowsInDock(_ shows: Bool) {

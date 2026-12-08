@@ -57,21 +57,145 @@ public struct WindowSnapshot: Equatable, Sendable {
     /// True when opaque normal windows together hide every point of the display,
     /// as a full-screen app does. Our own windows can be left out with `ignoring`.
     public func isCovered(_ display: CGRect, ignoring pid: pid_t? = nil) -> Bool {
-        let rects = windows
-            .filter { $0.isNormal && $0.isOpaque && $0.ownerPID != pid }
-            .map { $0.bounds.intersection(display) }
-            .filter { !$0.isNull && !$0.isEmpty }
+        guard display.width > 0, display.height > 0 else { return false }
+        let rects = opaqueRects(on: display, ignoring: pid)
         guard !rects.isEmpty else { return false }
-        // Split the display along every window edge; each cell is wholly inside or outside a window.
         let xs = Set(rects.flatMap { [$0.minX, $0.maxX] } + [display.minX, display.maxX]).sorted()
-        let ys = Set(rects.flatMap { [$0.minY, $0.maxY] } + [display.minY, display.maxY]).sorted()
-        for (left, right) in zip(xs, xs.dropFirst()) {
-            for (top, bottom) in zip(ys, ys.dropFirst()) {
-                let center = CGPoint(x: (left + right) / 2, y: (top + bottom) / 2)
-                if !rects.contains(where: { $0.contains(center) }) { return false }
-            }
+        for (left, right) in zip(xs, xs.dropFirst()) where right > left {
+            let intervals = mergedYIntervals(in: rects, coveringX: left, to: right)
+            guard intervals.count == 1,
+                  intervals[0].0 <= display.minY,
+                  intervals[0].1 >= display.maxY else { return false }
         }
         return true
+    }
+
+    /// Fraction of `display` hidden by opaque normal windows, in `0...1`.
+    public func coverage(of display: CGRect, ignoring pid: pid_t? = nil) -> Double {
+        let displayArea = Double(display.width * display.height)
+        guard displayArea > 0 else { return 0 }
+        let rects = opaqueRects(on: display, ignoring: pid)
+        guard !rects.isEmpty else { return 0 }
+        let xs = Set(rects.flatMap { [$0.minX, $0.maxX] } + [display.minX, display.maxX]).sorted()
+        var coveredArea = 0.0
+        for (left, right) in zip(xs, xs.dropFirst()) where right > left {
+            let width = Double(right - left)
+            for (y0, y1) in mergedYIntervals(in: rects, coveringX: left, to: right) {
+                coveredArea += width * Double(y1 - y0)
+            }
+        }
+        return min(1, max(0, coveredArea / displayArea))
+    }
+
+    /// Regions of `display` that were covered in `previous` and are now uncovered.
+    public func newlyUncovered(from previous: WindowSnapshot, on display: CGRect,
+                               ignoring pid: pid_t? = nil) -> UncoveredRegion {
+        let displayArea = Double(display.width * display.height)
+        let fallbackCenter = CGPoint(x: display.midX, y: display.midY)
+        guard displayArea > 0, self != previous else {
+            return UncoveredRegion(fraction: 0, bounds: .null, center: fallbackCenter)
+        }
+        let prevRects = previous.opaqueRects(on: display, ignoring: pid)
+        guard !prevRects.isEmpty else { return UncoveredRegion(fraction: 0, bounds: .null, center: fallbackCenter) }
+        let currRects = opaqueRects(on: display, ignoring: pid)
+        let allRects = prevRects + currRects
+        let xs = Set(allRects.flatMap { [$0.minX, $0.maxX] } + [display.minX, display.maxX]).sorted()
+
+        var uncoveredArea = 0.0
+        var weightedX = 0.0
+        var weightedY = 0.0
+        var bounds = CGRect.null
+
+        for (left, right) in zip(xs, xs.dropFirst()) where right > left {
+            let prevY = mergedYIntervals(in: prevRects, coveringX: left, to: right)
+            guard !prevY.isEmpty else { continue }
+            let currY = mergedYIntervals(in: currRects, coveringX: left, to: right)
+            let diffY = subtractIntervals(currY, from: prevY)
+            guard !diffY.isEmpty else { continue }
+            let width = Double(right - left)
+            let midX = Double((left + right) / 2)
+            for (y0, y1) in diffY {
+                let height = Double(y1 - y0)
+                let area = width * height
+                uncoveredArea += area
+                weightedX += midX * area
+                weightedY += Double((y0 + y1) / 2) * area
+                bounds = bounds.union(CGRect(x: left, y: y0, width: right - left, height: y1 - y0))
+            }
+        }
+        guard uncoveredArea > 0 else {
+            return UncoveredRegion(fraction: 0, bounds: .null, center: fallbackCenter)
+        }
+        return UncoveredRegion(
+            fraction: min(1, max(0, uncoveredArea / displayArea)),
+            bounds: bounds,
+            center: CGPoint(x: weightedX / uncoveredArea, y: weightedY / uncoveredArea)
+        )
+    }
+
+    private func opaqueRects(on display: CGRect, ignoring pid: pid_t?) -> [CGRect] {
+        var rects: [CGRect] = []
+        rects.reserveCapacity(16)
+        for window in windows where window.isNormal && window.isOpaque && window.ownerPID != pid {
+            let clipped = window.bounds.intersection(display)
+            guard !clipped.isNull && !clipped.isEmpty else { continue }
+            rects.append(clipped)
+        }
+        return rects
+    }
+
+    /// Sorted, merged Y intervals of rectangles covering the vertical strip `[left, right]`.
+    private func mergedYIntervals(in rects: [CGRect], coveringX left: CGFloat, to right: CGFloat) -> [(CGFloat, CGFloat)] {
+        var raw: [(CGFloat, CGFloat)] = []
+        for rect in rects where rect.minX <= left && rect.maxX >= right {
+            raw.append((rect.minY, rect.maxY))
+        }
+        guard !raw.isEmpty else { return [] }
+        raw.sort { $0.0 < $1.0 }
+        var merged: [(CGFloat, CGFloat)] = [raw[0]]
+        for (start, end) in raw.dropFirst() {
+            if start <= merged[merged.count - 1].1 {
+                if end > merged[merged.count - 1].1 {
+                    merged[merged.count - 1].1 = end
+                }
+            } else {
+                merged.append((start, end))
+            }
+        }
+        return merged
+    }
+
+    /// Returns `a \ b` for sorted, disjoint intervals `a` and `b`.
+    private func subtractIntervals(_ b: [(CGFloat, CGFloat)], from a: [(CGFloat, CGFloat)]) -> [(CGFloat, CGFloat)] {
+        guard !b.isEmpty else { return a }
+        var result: [(CGFloat, CGFloat)] = []
+        var j = 0
+        for (start, end) in a {
+            var cur = start
+            while j < b.count && b[j].1 <= cur { j += 1 }
+            var k = j
+            while k < b.count && b[k].0 < end {
+                if b[k].0 > cur { result.append((cur, b[k].0)) }
+                cur = max(cur, b[k].1)
+                if cur >= end { break }
+                k += 1
+            }
+            if cur < end { result.append((cur, end)) }
+        }
+        return result
+    }
+
+    /// Regions of a display that just became uncovered when windows moved, minimized or closed.
+    public struct UncoveredRegion: Equatable, Sendable {
+        public let fraction: Double
+        public let bounds: CGRect
+        public let center: CGPoint
+
+        public init(fraction: Double, bounds: CGRect, center: CGPoint) {
+            self.fraction = fraction
+            self.bounds = bounds
+            self.center = center
+        }
     }
 
     /// True when no normal window is under the point, so a click there lands on the desktop.
@@ -79,8 +203,12 @@ public struct WindowSnapshot: Equatable, Sendable {
         !windows.contains { $0.isNormal && $0.bounds.contains(point) }
     }
 
-    /// The frontmost normal window of an app, such as the one `NSWorkspace` reports as active.
+    /// The frontmost visible normal window of an app, skipping invisible or tiny helper windows
+    /// (e.g. Chrome/Electron/IME tracking windows at layer 0).
     public func frontWindow(of pid: pid_t) -> WindowInfo? {
-        windows.first { $0.isNormal && $0.ownerPID == pid }
+        windows.first {
+            $0.isNormal && $0.ownerPID == pid && $0.alpha > 0.05
+                && $0.bounds.width >= 50 && $0.bounds.height >= 50
+        }
     }
 }

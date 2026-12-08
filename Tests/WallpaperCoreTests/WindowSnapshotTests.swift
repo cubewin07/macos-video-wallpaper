@@ -58,4 +58,50 @@ struct WindowSnapshotTests {
         #expect(snapshot.windows == [WindowInfo(id: 42, ownerPID: 9, ownerName: "Finder", layer: 0,
                                                 bounds: CGRect(x: 1, y: 2, width: 3, height: 4), alpha: 1)])
     }
+
+    @Test func coverageMeasuresFractionWithoutDoubleCountingOverlap() {
+        #expect(WindowSnapshot(windows: []).coverage(of: main) == 0)
+
+        let half = window(1, CGRect(x: 0, y: 0, width: 1280, height: 1440))
+        let overlap = window(2, CGRect(x: 640, y: 0, width: 640, height: 1440))
+        let offscreen = window(3, side)
+        let snapshot = WindowSnapshot(windows: [half, overlap, offscreen])
+        #expect(abs(snapshot.coverage(of: main) - 0.5) < 0.0001)
+
+        let full = WindowSnapshot(windows: [window(1, pid: 7, main)])
+        #expect(full.coverage(of: main) == 1)
+        #expect(full.coverage(of: main, ignoring: 7) == 0)
+    }
+
+    @Test func newlyUncoveredTracksClosedAndMovedWindows() {
+        let big = window(1, CGRect(x: 0, y: 0, width: 1280, height: 1440))
+        let small = window(2, CGRect(x: 1280, y: 0, width: 640, height: 720))
+        let before = WindowSnapshot(windows: [big, small])
+
+        // Closing `big` uncovers the left half of `main`.
+        let afterClose = WindowSnapshot(windows: [small])
+        let closed = afterClose.newlyUncovered(from: before, on: main)
+        #expect(abs(closed.fraction - 0.5) < 0.0001)
+        #expect(closed.bounds == CGRect(x: 0, y: 0, width: 1280, height: 1440))
+        #expect(closed.center == CGPoint(x: 640, y: 720))
+
+        // Opening a window uncovers nothing.
+        let opened = before.newlyUncovered(from: afterClose, on: main)
+        #expect(opened.fraction == 0)
+        #expect(opened.bounds.isNull)
+
+        // Moving `small` right by 320 px uncovers a 320 x 720 strip on its old left edge.
+        let movedSmall = window(2, CGRect(x: 1600, y: 0, width: 640, height: 720))
+        let moved = WindowSnapshot(windows: [big, movedSmall]).newlyUncovered(from: before, on: main)
+        #expect(moved.bounds == CGRect(x: 1280, y: 0, width: 320, height: 720))
+        #expect(moved.center == CGPoint(x: 1440, y: 360))
+    }
+
+    @Test func frontWindowSkipsInvisibleAndTinyHelperWindows() {
+        let hidden = window(1, pid: 100, CGRect(x: 0, y: 0, width: 500, height: 500), alpha: 0)
+        let tiny = window(2, pid: 100, CGRect(x: 0, y: 0, width: 1, height: 1), alpha: 1)
+        let real = window(3, pid: 100, CGRect(x: 100, y: 100, width: 600, height: 400), alpha: 1)
+        let snapshot = WindowSnapshot(windows: [hidden, tiny, real])
+        #expect(snapshot.frontWindow(of: 100) == real)
+    }
 }

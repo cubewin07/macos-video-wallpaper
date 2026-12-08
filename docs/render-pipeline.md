@@ -38,15 +38,17 @@ Every pipeline that draws its own frames kept 59.6–59.9 fps (the video's rate)
 ## For other issues
 
 - **#6, lower frame rate:** a render-side cap is not a saving. Capped at ~30 fps the Metal path still costs more than plain `AVPlayerLayer` at 60, because the decoder still decodes every frame. A lower frame rate has to come from the video itself: the studio (#9) can encode a 30 fps version for battery use. The display link's `preferredFrameRateRange` is the way to cap drawing when an effect needs it.
-- **Effects to come** (#12 window-aware, #13 parallax, #14 dev weather, #17 interactive) add uniforms or passes to `FrameRenderer`'s shader and set `Player.effects`. Changing effects only redraws; turning them on or off rebuilds the windows.
+- **Effects to come** (#13 parallax, #14 dev weather, #17 interactive) add uniforms or passes to `FrameRenderer`'s shader and set `Player.effects`. Changing effects only redraws; turning them on or off rebuilds the windows.
 - **Known limits of the effect path:** rotated videos (`preferredTransform`) and non-square pixels are drawn as stored, and colour is converted as BT.709 video range without colour management. HDR is not handled. The plain path has none of these limits.
 
 ## In the app
 
-Evening lighting (#11) is the first feature that sets effects; `VWALL_EFFECTS="saturation=0.3,warmth=0.6,blur=6"` still replaces its look for development. Checked with the test catalog (one monitor spanning `wide.mp4`, the other playing `b.mp4`, 720p clips):
+Evening lighting (#11) and window-aware wallpaper (#12) use `FrameRenderer`; `VWALL_EFFECTS="saturation=0.3,warmth=0.6,blur=6"` still replaces the global `VideoEffects` look for development. Window-aware effects add per-display `WindowEffect` parameters (`focusRect`, `focusGlow`, `style`, `revealRect`, `zoom`, `zoomAnchor`) and a 17-tap staggered dual-ring circular blur kernel inside the same single-pass fragment shader, automatically disabling on battery or serious thermal pressure (and stopping window polling while locked, sleeping, or paused). Checked with the test catalog (one monitor spanning `wide.mp4`, the other playing `b.mp4`, 720p clips) for #11:
 
 - **Effects off:** 3.1% CPU for the app process, and no renderer was created.
 - **Effects on:** 8.8–9.0% CPU. Frames drawn offscreen through each window's own `EffectLayer` rectangle and the same encode call showed the span and the single monitor cropped as before, desaturated, warm and blurred.
 - **Hidden monitor:** an effect source stops drawing while its monitor is hidden, like the plain path.
 
-**Not checked:** the effect windows by eye on the real desktop (screen capture needs Screen Recording permission), effects across a span of two monitors, and energy use over hours.
+For #12, unit tests and offscreen Metal pixel tests in `FrameRendererTests` verified backdrop outer dim/blur + focus glow, halo inside-focus dim/feathering and 17-tap blur vs. sharp outside pixels, uncovered reveal lift suppressed under focus, and anchored zoom.
+
+**Not checked:** the effect windows by eye on the real desktop (screen capture needs Screen Recording permission), effects across a span of two monitors, live multi-display window-aware transitions by eye, and energy use over hours.

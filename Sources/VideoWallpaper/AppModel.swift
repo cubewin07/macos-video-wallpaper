@@ -45,32 +45,59 @@ final class AppModel {
             if fixedEffects == nil { player.log("VWALL_EFFECTS not understood: \(text)") }
         }
         player.observeSystem()
+        player.onPlayingChange = { [weak self] in self?.applyWindowWatching() }
         applyClock()
         applySettings()
         applyDockPolicy()
         power.onChange = { [weak self] in
             self?.applyPowerPauses()
+            self?.applyWindowWatching()
             self?.onPlaybackChange?()
         }
         power.start()
         applyPowerPauses()
-        windows.onChange = { [weak self] in self?.applyCoveredDisplays() }
+        windows.onChange = { [weak self] in self?.applyWindowState() }
         applyWindowWatching()
     }
 
-    /// Reads windows only while it can matter: the setting is on and a desktop has a video.
+    var windowEffectsActive: Bool {
+        settings.windowAwareness.isOn && !power.conditions.disablesHeavyEffects && settings.hasDesktopVideo
+    }
+
+    /// Reads windows only while it can matter: full-screen pause or window-aware effects are on,
+    /// a desktop has a video, and playback is active (stops polling while locked, sleeping or paused).
     private func applyWindowWatching() {
-        let needed = settings.pausesWhenCovered && settings.hasDesktopVideo
+        let needed = (settings.pausesWhenCovered || windowEffectsActive) && settings.hasDesktopVideo && player.isPlaying
+        windows.interval = windowEffectsActive ? 0.15 : 1.0
         if needed && !windows.isRunning { windows.start() }
         if !needed && windows.isRunning { windows.stop() }
+        applyWindowState()
+    }
+
+    private func applyWindowState() {
         applyCoveredDisplays()
+        applyWindowAwareness()
     }
 
     private func applyCoveredDisplays() {
-        let covered = windows.isRunning ? windows.coveredDisplays() : []
+        let covered = (settings.pausesWhenCovered && windows.isRunning) ? windows.coveredDisplays() : []
         guard covered != player.coveredDisplays else { return }
         player.coveredDisplays = covered
         onPlaybackChange?()
+    }
+
+    private func applyWindowAwareness() {
+        player.windowAwareness = settings.windowAwareness
+        player.windowEffectsActive = windowEffectsActive
+        if windowEffectsActive {
+            player.updateWindows(snapshot: windows.snapshot, focusedWindow: windows.focusedWindow,
+                                 spaceGeneration: windows.spaceGeneration)
+        }
+    }
+
+    /// Applies slider edits live in the shader without writing settings or refreshing the gallery.
+    func previewWindowAwareness(_ value: WindowAwareness) {
+        player.windowAwareness = value
     }
 
     func applyDockPolicy() {
