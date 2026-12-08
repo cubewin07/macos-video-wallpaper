@@ -197,7 +197,7 @@ public final class FrameRenderer: @unchecked Sendable {
         if count > 4 { out.slot4 = pack(effect.impulses[4]) }
         if count > 5 { out.slot5 = pack(effect.impulses[5]) }
         let styleCode: Float = switch effect.style {
-        case .ripple, .fox, .koi: 0
+        case .ripple, .fox, .koi, .jellyfish, .butterflies, .dragon: 0
         case .bloom: 1
         case .sparks: 2
         }

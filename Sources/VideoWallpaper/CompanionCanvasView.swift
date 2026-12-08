@@ -39,7 +39,8 @@ final class CompanionCanvasView: NSView {
                                  monitorIndex: Int, displaySeed: UInt64) -> Mode {
         switch style {
         case .koi: .koi(KoiCompanion(bounds: size, monitorIndex: monitorIndex, seed: displaySeed))
-        case .fox, .ripple, .bloom, .sparks: .fox(FoxCompanion(bounds: size, monitorIndex: monitorIndex, seed: displaySeed))
+        case .fox, .jellyfish, .butterflies, .dragon, .ripple, .bloom, .sparks:
+            .fox(FoxCompanion(bounds: size, monitorIndex: monitorIndex, seed: displaySeed))
         }
     }
 

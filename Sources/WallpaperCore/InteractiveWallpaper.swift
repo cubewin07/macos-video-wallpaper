@@ -16,12 +16,18 @@ public struct InteractiveWallpaper: Codable, Equatable, Sendable {
         case fox
         /// Interactive school of 3 articulated Koi fish that race to eat dropped treats and splash when poked.
         case koi
+        /// Deep-sea bioluminescent jellyfish drifters with bell-pulse propulsion and flowing tentacles.
+        case jellyfish
+        /// Kaleidoscopic flutter of butterflies that perch on bloomed nectar flowers and scatter when tapped.
+        case butterflies
+        /// Sinuous celestial Sky Dragon that swoops after Spirit Pearls and surges with starlight mist.
+        case dragon
 
         /// True for single-pass Metal fragment shader styles; false for desktop companion styles.
         public var usesMetalShader: Bool {
             switch self {
             case .ripple, .bloom, .sparks: true
-            case .fox, .koi: false
+            case .fox, .koi, .jellyfish, .butterflies, .dragon: false
             }
         }
 
@@ -117,7 +123,7 @@ public struct InteractiveSimulation: Equatable, Sendable {
 
     public static func duration(for style: InteractiveWallpaper.Style) -> Double {
         switch style {
-        case .ripple, .fox, .koi: 1.35
+        case .ripple, .fox, .koi, .jellyfish, .butterflies, .dragon: 1.35
         case .bloom: 1.25
         case .sparks: 1.50
         }

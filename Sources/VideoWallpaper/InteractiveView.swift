@@ -93,7 +93,7 @@ struct InteractiveControls: View {
             "Click desktop to drop a firefly for the fox to chase, click the fox to pet it, or double-click to make it flip. Auto-off on battery or heat."
         case .koi:
             "Click desktop to drop treats for the koi school to chase, or click a koi to make it splash. Auto-off on battery or heat."
-        case .ripple, .bloom, .sparks:
+        case .jellyfish, .butterflies, .dragon, .ripple, .bloom, .sparks:
             "Click anywhere on bare desktop to trigger ripples, light pulses, or sparks. Auto-off on battery or heat."
         }
     }
