@@ -41,11 +41,13 @@ struct FrameRendererTests {
     }
 
     /// Renders into a small offscreen texture and returns the BGRA pixel at (x, y) as RGB.
-    private func render(_ buffer: CVPixelBuffer, effects: VideoEffects = .none,
-                        windowEffect: WindowEffect = .none, videoRect: CGRect? = nil,
+    private func render(_ buffer: CVPixelBuffer, size: (width: Int, height: Int) = (64, 32),
+                        effects: VideoEffects = .none,
+                        windowEffect: WindowEffect = .none,
+                        interactiveEffect: InteractiveEffect = .none,
+                        videoRect: CGRect? = nil,
                         at points: [(Int, Int)]) throws -> [(Int, Int, Int)] {
         let renderer = try #require(FrameRenderer())
-        let size = (width: 64, height: 32)
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: size.width,
                                                                   height: size.height, mipmapped: false)
         descriptor.usage = [.renderTarget, .shaderRead]
@@ -54,7 +56,8 @@ struct FrameRendererTests {
         let commands = try #require(renderer.queue.makeCommandBuffer())
         let rect = videoRect ?? CGRect(x: 0, y: 0, width: size.width, height: size.height)
         #expect(renderer.encode(buffer, into: target, videoRect: rect, effects: effects,
-                                windowEffect: windowEffect, commands: commands))
+                                windowEffect: windowEffect, interactiveEffect: interactiveEffect,
+                                commands: commands))
         commands.commit()
         commands.waitUntilCompleted()
         var bytes = [UInt8](repeating: 0, count: size.width * size.height * 4)
@@ -197,5 +200,91 @@ struct FrameRendererTests {
         let effect = WindowEffect(zoom: 1.5, zoomAnchor: CGPoint(x: 0, y: 16))
         let pixels = try render(frame(left: Self.red, right: Self.blue), windowEffect: effect, at: [(33, 16)])
         #expect(near(pixels[0], (255, 0, 0), within: 14), "expected zoomed red at x=33, got \(pixels[0])")
+    }
+
+    @Test func emptyInteractiveEffectPreservesNeutralOutput() throws {
+        let baseline = try render(frame(left: Self.grey, right: Self.red), at: [(10, 16), (50, 16)])
+        let withEmpty = try render(frame(left: Self.grey, right: Self.red),
+                                   interactiveEffect: .none, at: [(10, 16), (50, 16)])
+        #expect(baseline.count == withEmpty.count)
+        #expect(near(baseline[0], withEmpty[0], within: 1))
+        #expect(near(baseline[1], withEmpty[1], within: 1))
+    }
+
+    @Test func rippleRefractsAndHighlightsNearWaveFront() throws {
+        // Dark grey base (luma ~ 60 -> ~48 RGB): impact near (32, 64) brightens, far corner (250, 120) stays outside cutoff.
+        let canvas = (width: 256, height: 128)
+        let dark: (UInt8, UInt8, UInt8) = (60, 128, 128)
+        let darkBase = try render(frame(width: canvas.width, height: canvas.height, left: dark, right: dark),
+                                  size: canvas, at: [(250, 120)])[0]
+        let highlight = InteractiveEffect(
+            impulses: [InteractiveImpulse(center: CGPoint(x: 32, y: 64), age: 0.05, strength: 1.2)],
+            style: .ripple,
+            maxRadius: 48,
+            duration: 1.35,
+            scale: 1
+        )
+        let pixels = try render(frame(width: canvas.width, height: canvas.height, left: dark, right: dark),
+                                size: canvas, interactiveEffect: highlight,
+                                at: [(32, 64), (250, 120)])
+        #expect(pixels[0].2 > darkBase.2 + 25, "impact should highlight near click: \(pixels[0]) vs \(darkBase)")
+        #expect(near(pixels[1], darkBase, within: 1), "far corner should stay unaffected: \(pixels[1]) vs \(darkBase)")
+
+        // Split red/blue frame (x < 32 is red, x >= 32 is blue): ripple refraction pushes/pulls color across the split.
+        let refract = InteractiveEffect(
+            impulses: [InteractiveImpulse(center: CGPoint(x: 24, y: 16), age: 0.35, strength: 1.4)],
+            style: .ripple,
+            maxRadius: 30,
+            duration: 1.35,
+            scale: 1
+        )
+        let probeXs = Array(28...36).map { ($0, 16) }
+        let refracted = try render(frame(left: Self.red, right: Self.blue), interactiveEffect: refract, at: probeXs)
+        let unrefracted = try render(frame(left: Self.red, right: Self.blue), at: probeXs)
+        let shifted = zip(refracted, unrefracted).contains { a, b in abs(a.0 - b.0) > 40 || abs(a.2 - b.2) > 40 }
+        #expect(shifted, "ripple should refract pixels near the red/blue boundary")
+    }
+
+    @Test func bloomLiftsBrightnessOnExpandingRing() throws {
+        let dark: (UInt8, UInt8, UInt8) = (60, 128, 128)
+        let darkBase = try render(frame(left: dark, right: dark), at: [(62, 30)])[0]
+        let bloom = InteractiveEffect(
+            impulses: [InteractiveImpulse(center: CGPoint(x: 16, y: 16), age: 0.45, strength: 1.2)],
+            style: .bloom,
+            maxRadius: 16,
+            duration: 1.25,
+            scale: 1
+        )
+        let pixels = try render(frame(left: dark, right: dark), interactiveEffect: bloom, at: [(26, 16), (62, 30)])
+        #expect(pixels[0].2 > darkBase.2 + 25, "bloom ring should lift brightness: \(pixels[0]) vs \(darkBase)")
+        #expect(pixels[0].2 > pixels[1].2 + 20, "ring should be noticeably brighter than edge: \(pixels)")
+    }
+
+    @Test func sparksEmitLuminousBurstNearClick() throws {
+        let canvas = (width: 256, height: 128)
+        let dark: (UInt8, UInt8, UInt8) = (40, 128, 128)
+        let base = try render(frame(width: canvas.width, height: canvas.height, left: dark, right: dark),
+                              size: canvas, at: [(250, 120)])[0]
+        let sparks = InteractiveEffect(
+            impulses: [InteractiveImpulse(center: CGPoint(x: 40, y: 64), age: 0.40, strength: 1.3)],
+            style: .sparks,
+            maxRadius: 48,
+            duration: 1.50,
+            scale: 1
+        )
+        var points: [(Int, Int)] = []
+        for y in stride(from: 24, through: 104, by: 4) {
+            for x in stride(from: 8, through: 88, by: 4) {
+                points.append((x, y))
+            }
+        }
+        points.append((250, 120))
+        let rendered = try render(frame(width: canvas.width, height: canvas.height, left: dark, right: dark),
+                                  size: canvas, interactiveEffect: sparks, at: points)
+        let far = rendered.last!
+        let peak = rendered.dropLast().map { max($0.0, max($0.1, $0.2)) }.max() ?? 0
+        let basePeak = max(base.0, max(base.1, base.2))
+        #expect(peak > basePeak + 45, "sparks should emit bright motes near click: peak=\(peak) base=\(basePeak)")
+        #expect(near(far, base, within: 1), "far pixel should remain unaffected: \(far) vs \(base)")
     }
 }

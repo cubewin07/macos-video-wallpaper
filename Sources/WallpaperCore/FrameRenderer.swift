@@ -76,6 +76,7 @@ public final class FrameRenderer: @unchecked Sendable {
     @discardableResult
     public func encode(_ buffer: CVPixelBuffer, into target: MTLTexture, videoRect: CGRect,
                        effects: VideoEffects, windowEffect: WindowEffect = .none,
+                       interactiveEffect: InteractiveEffect = .none,
                        commands: MTLCommandBuffer) -> Bool {
         guard CVPixelBufferGetPlaneCount(buffer) == 2, videoRect.width > 0, videoRect.height > 0 else { return false }
         func plane(_ index: Int, _ format: MTLPixelFormat) -> CVMetalTexture? {
@@ -121,10 +122,12 @@ public final class FrameRenderer: @unchecked Sendable {
             zoomAnchor: SIMD2(Float(windowEffect.zoomAnchor.x), Float(windowEffect.zoomAnchor.y)),
             focusMode: windowEffect.style == .halo ? 1 : 0
         )
+        var interactiveParams = Self.makeInteractiveParams(interactiveEffect)
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentTexture(lumaTexture, index: 0)
         encoder.setFragmentTexture(chromaTexture, index: 1)
         encoder.setFragmentBytes(&params, length: MemoryLayout<ShaderParams>.stride, index: 0)
+        encoder.setFragmentBytes(&interactiveParams, length: MemoryLayout<InteractiveParams>.stride, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
         let keep = Retained([luma, chroma])
@@ -166,6 +169,43 @@ public final class FrameRenderer: @unchecked Sendable {
         var _pad: Float = 0
     }
 
+    /// Layout-matched to Metal `struct InteractiveParams` (128 bytes, 16-byte aligned).
+    private struct InteractiveParams {
+        var slot0: SIMD4<Float> = .zero
+        var slot1: SIMD4<Float> = .zero
+        var slot2: SIMD4<Float> = .zero
+        var slot3: SIMD4<Float> = .zero
+        var slot4: SIMD4<Float> = .zero
+        var slot5: SIMD4<Float> = .zero
+        /// (maxRadiusPx, durationSec, styleCode, count)
+        var config: SIMD4<Float> = .zero
+        /// (scale, 0, 0, 0)
+        var metrics: SIMD4<Float> = .zero
+    }
+
+    private static func makeInteractiveParams(_ effect: InteractiveEffect) -> InteractiveParams {
+        var out = InteractiveParams()
+        let count = min(effect.impulses.count, InteractiveEffect.maxImpulses)
+        guard count > 0 else { return out }
+        func pack(_ imp: InteractiveImpulse) -> SIMD4<Float> {
+            SIMD4(Float(imp.center.x), Float(imp.center.y), Float(imp.age), Float(imp.strength))
+        }
+        if count > 0 { out.slot0 = pack(effect.impulses[0]) }
+        if count > 1 { out.slot1 = pack(effect.impulses[1]) }
+        if count > 2 { out.slot2 = pack(effect.impulses[2]) }
+        if count > 3 { out.slot3 = pack(effect.impulses[3]) }
+        if count > 4 { out.slot4 = pack(effect.impulses[4]) }
+        if count > 5 { out.slot5 = pack(effect.impulses[5]) }
+        let styleCode: Float = switch effect.style {
+        case .ripple: 0
+        case .bloom: 1
+        case .sparks: 2
+        }
+        out.config = SIMD4(Float(effect.maxRadius), Float(effect.duration), styleCode, Float(count))
+        out.metrics = SIMD4(Float(max(effect.scale, 1)), 0, 0, 0)
+        return out
+    }
+
     // BT.709 video range, as AVFoundation decodes HD and 4K video. One full-screen triangle.
     static let shader = """
     #include <metal_stdlib>
@@ -196,10 +236,18 @@ public final class FrameRenderer: @unchecked Sendable {
         float focusMode;
         float _pad;
     };
+    struct InteractiveParams {
+        float4 slots[6];
+        float4 config;
+        float4 metrics;
+    };
     float sdBox(float2 pos, float4 rect) {
         float2 halfSize = rect.zw * 0.5;
         float2 d = abs(pos - (rect.xy + halfSize)) - halfSize;
         return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+    }
+    float sparkHash(float2 seed, float salt) {
+        return fract(sin(dot(seed, float2(12.9898, 78.233)) + salt * 41.137) * 43758.5453);
     }
     float3 rgb(texture2d<float> luma, texture2d<float> chroma, sampler s, float2 uv) {
         float y = (luma.sample(s, uv).r - 16.0 / 255) * (255.0 / 219);
@@ -207,12 +255,95 @@ public final class FrameRenderer: @unchecked Sendable {
         return float3(y + 1.5748 * c.y, y - 0.1873 * c.x - 0.4681 * c.y, y + 1.8556 * c.x);
     }
     fragment float4 fragmentMain(Out in [[stage_in]], texture2d<float> luma [[texture(0)]],
-                                 texture2d<float> chroma [[texture(1)]], constant Params &p [[buffer(0)]]) {
+                                 texture2d<float> chroma [[texture(1)]], constant Params &p [[buffer(0)]],
+                                 constant InteractiveParams &inter [[buffer(1)]]) {
         constexpr sampler s(filter::linear, address::clamp_to_edge);
         float2 samplePos = p.zoom > 1.0001
             ? p.zoomAnchor + (in.position.xy - p.zoomAnchor) / p.zoom
             : in.position.xy;
-        float2 uv = (samplePos - p.origin) / p.size;
+
+        float2 uvOffset = float2(0.0);
+        float2 chromaDispersion = float2(0.0);
+        float3 addLight = float3(0.0);
+        float brightBoost = 0.0;
+
+        int impulseCount = min(int(inter.config.w + 0.5), 6);
+        if (impulseCount > 0) {
+            float maxRadius = max(inter.config.x, 1.0);
+            float duration = max(inter.config.y, 0.01);
+            int style = int(inter.config.z + 0.5);
+            float scale = max(inter.metrics.x, 1.0);
+            float cutoff = maxRadius * 1.35 + 80.0 * scale;
+
+            for (int i = 0; i < impulseCount; i++) {
+                float4 slot = inter.slots[i];
+                float2 center = slot.xy;
+                float age = slot.z;
+                float strength = slot.w;
+                float progress = clamp(age / duration, 0.0, 1.0);
+                float2 delta = in.position.xy - center;
+                float dist = length(delta);
+                if (dist > cutoff) { continue; }
+                float2 dir = dist > 0.001 ? delta / dist : float2(0.0);
+
+                if (style == 0) {
+                    float front = maxRadius * (1.0 - pow(1.0 - progress, 2.2));
+                    float band = (28.0 + 32.0 * progress) * scale;
+                    float dFront = dist - front;
+                    float env = exp(-(dFront * dFront) / (2.0 * band * band));
+                    float fade = smoothstep(0.0, 0.05, progress) * pow(1.0 - progress, 1.6);
+                    float wave = sin(dFront * (0.17 / scale)) * env * fade * strength;
+                    uvOffset += dir * (wave * 26.0 * scale) / p.size;
+                    chromaDispersion += dir * (wave * 3.5 * scale) / p.size;
+                    float crest = max(wave, 0.0);
+                    float impact = exp(-(dist * dist) / (2.0 * pow(26.0 * scale, 2.0))) * (1.0 - smoothstep(0.0, 0.25, progress)) * strength;
+                    addLight += float3(0.24, 0.30, 0.38) * crest + float3(0.30, 0.36, 0.45) * impact;
+                } else if (style == 1) {
+                    float front = maxRadius * (1.0 - pow(1.0 - progress, 2.0));
+                    float fade = smoothstep(0.0, 0.04, progress) * pow(1.0 - progress, 1.4);
+                    float width = (22.0 + 36.0 * progress) * scale;
+                    float dFront = dist - front;
+                    float ring = exp(-(dFront * dFront) / (2.0 * width * width)) * fade * strength;
+                    float fill = (1.0 - smoothstep(0.0, max(front, 1.0), dist)) * pow(1.0 - progress, 2.2) * 0.45 * strength;
+                    uvOffset -= dir * (ring * 14.0 * scale) / p.size;
+                    addLight += float3(0.32, 0.36, 0.44) * ring + float3(0.18, 0.22, 0.30) * fill;
+                    brightBoost += 0.45 * ring + 0.25 * fill;
+                } else {
+                    float microFront = maxRadius * 0.55 * (1.0 - pow(1.0 - progress, 2.2));
+                    float microBand = (18.0 + 22.0 * progress) * scale;
+                    float dMicro = dist - microFront;
+                    float microFade = smoothstep(0.0, 0.05, progress) * pow(1.0 - progress, 1.8);
+                    float microWave = sin(dMicro * (0.20 / scale)) * exp(-(dMicro * dMicro) / (2.0 * microBand * microBand)) * microFade * strength * 0.45;
+                    uvOffset += dir * (microWave * 14.0 * scale) / p.size;
+                    addLight += float3(0.20, 0.26, 0.36) * max(microWave, 0.0);
+
+                    float baseFade = smoothstep(0.0, 0.05, progress) * pow(1.0 - progress, 1.35);
+                    for (int j = 0; j < 14; j++) {
+                        float fj = float(j);
+                        float h1 = sparkHash(center, fj * 1.7 + 0.3);
+                        float h2 = sparkHash(center, fj * 3.1 + 7.9);
+                        float h3 = sparkHash(center, fj * 5.3 + 13.1);
+                        float angle = fj * (6.2831853 / 14.0) + (h1 - 0.5) * 0.55;
+                        float radial = maxRadius * (0.35 + 0.65 * h2) * (1.0 - pow(1.0 - progress, 2.4));
+                        float2 radialDir = float2(cos(angle), sin(angle));
+                        float2 tangentDir = float2(-radialDir.y, radialDir.x);
+                        float sway = sin(progress * 9.0 + h3 * 6.2831) * (10.0 * scale);
+                        float2 pos = center + radialDir * radial + tangentDir * sway + float2(0.0, 18.0 * scale * progress * progress);
+                        float dSpark = length(in.position.xy - pos);
+                        float sizePx = (2.6 + 2.8 * h3) * scale * (1.0 - 0.35 * progress);
+                        float core = exp(-(dSpark * dSpark) / (2.0 * sizePx * sizePx));
+                        float halo = exp(-(dSpark * dSpark) / (2.0 * pow(sizePx * 3.2, 2.0))) * 0.38;
+                        float twinkle = 0.72 + 0.28 * sin(progress * 20.0 + h2 * 12.0);
+                        int palette = j % 3;
+                        float3 tint = palette == 0 ? float3(1.0, 0.85, 0.52)
+                                    : (palette == 1 ? float3(1.0, 0.70, 0.82) : float3(0.58, 0.90, 1.0));
+                        addLight += tint * ((core + halo) * baseFade * twinkle * strength * 0.95);
+                    }
+                }
+            }
+        }
+
+        float2 uv = (samplePos - p.origin) / p.size + uvOffset;
 
         bool hasFocus = p.focusStrength > 0.001 && p.focusRect.z > 0.0 && p.focusRect.w > 0.0;
         float focusDist = hasFocus ? sdBox(in.position.xy, p.focusRect) : 1e6;
@@ -265,6 +396,12 @@ public final class FrameRenderer: @unchecked Sendable {
                 color += rgb(luma, chroma, s, uv + inner[i] * step) * 0.065;
                 color += rgb(luma, chroma, s, uv + outer[i] * step) * 0.04;
             }
+        } else if (dot(chromaDispersion, chromaDispersion) > 1e-10) {
+            color = float3(
+                rgb(luma, chroma, s, uv + chromaDispersion).r,
+                rgb(luma, chroma, s, uv).g,
+                rgb(luma, chroma, s, uv - chromaDispersion).b
+            );
         } else {
             color = rgb(luma, chroma, s, uv);
         }
@@ -277,6 +414,7 @@ public final class FrameRenderer: @unchecked Sendable {
         // Subtle luminous sheen so focus glow and uncover bloom read cleanly even on dark wallpapers.
         color += float3(0.06, 0.08, 0.10) * glowMask + float3(0.05) * (p.revealLift * revealMask);
         color *= float3(1 + 0.12 * p.warmth, 1, 1 - 0.12 * p.warmth);
+        color = color * (1.0 + brightBoost) + addLight;
         return float4(saturate(color), 1);
     }
     """
