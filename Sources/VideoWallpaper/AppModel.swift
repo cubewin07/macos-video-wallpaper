@@ -8,6 +8,8 @@ final class AppModel {
     let library = Library.standard()
     let power = PowerMonitor()
     let windows = WindowGeometry()
+    let clicks = ClickMonitor()
+    let companions = CompanionStage()
     /// Shown only by features that draw above other apps.
     let overlays = OverlayWindows()
     /// Called after power conditions or covered monitors change, so open views can update.
@@ -45,23 +47,45 @@ final class AppModel {
             if fixedEffects == nil { player.log("VWALL_EFFECTS not understood: \(text)") }
         }
         player.observeSystem()
-        player.onPlayingChange = { [weak self] in self?.applyWindowWatching() }
+        player.onPlayingChange = { [weak self] in
+            self?.applyWindowWatching()
+            self?.applyInteractive()
+        }
+        player.onDisplaysChange = { [weak self] in self?.syncCompanions() }
         applyClock()
         applySettings()
         applyDockPolicy()
         power.onChange = { [weak self] in
             self?.applyPowerPauses()
             self?.applyWindowWatching()
+            self?.applyInteractive()
             self?.onPlaybackChange?()
         }
         power.start()
         applyPowerPauses()
         windows.onChange = { [weak self] in self?.applyWindowState() }
         applyWindowWatching()
+        clicks.onBareDesktopClick = { [weak self] point, displayID in
+            guard let self else { return }
+            if self.companionEffectsActive {
+                self.companions.handleClick(at: point, displayID: displayID)
+            } else {
+                self.player.triggerDesktopClick(at: point, displayID: displayID)
+            }
+        }
+        applyInteractive()
     }
 
     var windowEffectsActive: Bool {
         settings.windowAwareness.isOn && !power.conditions.disablesHeavyEffects && settings.hasDesktopVideo
+    }
+
+    var interactiveEffectsActive: Bool {
+        settings.interactive.isOn && !power.conditions.disablesHeavyEffects && settings.hasDesktopVideo
+    }
+
+    var companionEffectsActive: Bool {
+        interactiveEffectsActive && settings.interactive.style.isCompanion
     }
 
     /// Reads windows only while it can matter: full-screen pause or window-aware effects are on,
@@ -100,6 +124,30 @@ final class AppModel {
         player.windowAwareness = value
     }
 
+    private func applyInteractive() {
+        player.interactive = settings.interactive
+        player.interactiveEffectsActive = interactiveEffectsActive
+        let shouldListen = interactiveEffectsActive && player.isPlaying
+        if shouldListen && !clicks.isRunning { clicks.start() }
+        if !shouldListen && clicks.isRunning { clicks.stop() }
+        syncCompanions()
+    }
+
+    private func syncCompanions() {
+        companions.sync(
+            active: companionEffectsActive,
+            displayIDs: player.activeDisplayIDs,
+            pausedDisplays: player.pausedOrHiddenDisplays,
+            settings: settings.interactive
+        )
+    }
+
+    /// Applies interactive slider edits live without writing settings or refreshing.
+    func previewInteractive(_ value: InteractiveWallpaper) {
+        player.interactive = value
+        companions.settings = value
+    }
+
     func applyDockPolicy() {
         NSApp.setActivationPolicy(settings.showsInDock ? .regular : .accessory)
     }
@@ -117,6 +165,7 @@ final class AppModel {
         if desktopsChanged { applySettings() }
         applyPowerPauses()
         applyWindowWatching()
+        applyInteractive()
     }
 
     /// Battery and heat each pause playback until they clear; the user's own pause is separate.

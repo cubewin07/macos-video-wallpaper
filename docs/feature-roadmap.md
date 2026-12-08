@@ -41,7 +41,7 @@ Each item links to its GitHub issue.
 
 ## Phase 4: Playful & interactive
 
-- **[#17](https://github.com/cubewin07/macos-video-wallpaper/issues/17) Interactive wallpaper.** Clicks on the bare desktop cause ripples, scatter petals or wake a character. Bare-desktop clicks go to Finder, so detect them with a global mouse monitor + F5 hit-test (no window under cursor) and render the response.
+- **[#17](https://github.com/cubewin07/macos-video-wallpaper/issues/17) Interactive wallpaper (implemented).** Clicks on the bare desktop trigger expanding refraction ripples, light bloom pulses, drifting sparks, or interactive **Spirit Fox** and **Koi Pond** companions. Uses a global mouse monitor (`ClickMonitor`) + fresh `CGWindowListCopyWindowInfo` hit-test (`WindowSnapshot.isDesktopClick`), routed to either `FrameRenderer`'s single-pass Metal shader (`Ripple` / `Bloom` / `Sparks`) or `CompanionStage` (`FoxCompanion` / `KoiCompanion` on `desktopWindow + 2`), auto-disabling on battery or serious heat.
 - **Desktop pet** (tracked in [anime-stage#3](https://github.com/cubewin07/anime-stage/issues/3)). An anime-stage sprite on the F2 overlay that walks window top edges / the Dock (F5), falls when its window closes, hides in full screen and reacts to F1 events. Share sprite assets and `Brain` logic with anime-stage if possible.
 
 ## Phase 5: Content & sharing

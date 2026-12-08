@@ -13,6 +13,7 @@ final class EffectLayer: CAMetalLayer {
     /// False: `videoFrame` already has the picture's shape (`.resize`).
     var fillsFrame = true
     var windowEffect: WindowEffect = .none
+    var interactiveEffect: InteractiveEffect = .none
 
     /// Where the picture goes in the drawable, in pixels from the top left.
     func pixelRect(for picture: CGSize) -> CGRect {
@@ -49,6 +50,7 @@ final class EffectSource: NSObject {
     private var outputs: [ObjectIdentifier: (item: AVPlayerItem, output: AVPlayerItemVideoOutput)] = [:]
     private var layers: [EffectLayer] = []
     private var reactions: [String: WindowReaction] = [:]
+    private var simulations: [String: InteractiveSimulation] = [:]
     private var link: CADisplayLink?
     private var lastFrame: CVPixelBuffer?
     private var lastTick: CFTimeInterval?
@@ -73,24 +75,49 @@ final class EffectSource: NSObject {
         }
     }
     var windowEffectsActive = false
+    var interactive: InteractiveWallpaper = .standard
+    var interactiveEffectsActive = false {
+        didSet {
+            guard interactiveEffectsActive != oldValue, !interactiveEffectsActive else { return }
+            simulations = [:]
+            var changed = false
+            for layer in layers where !layer.interactiveEffect.isEmpty {
+                layer.interactiveEffect = .none
+                changed = true
+            }
+            if changed { redraw() }
+        }
+    }
     /// Disabled on spanned panoramas so per-display zoom cannot misalign bezel seams.
     var allowZoom = true
     /// Stops the refresh callbacks while the video is paused; the last frame stays on screen.
     var isPaused = false {
         didSet {
-            if isPaused { lastTick = nil }
+            if isPaused {
+                lastTick = nil
+                if !simulations.isEmpty || layers.contains(where: { !$0.interactiveEffect.isEmpty }) {
+                    simulations = [:]
+                    for layer in layers where !layer.interactiveEffect.isEmpty {
+                        layer.interactiveEffect = .none
+                    }
+                    redraw()
+                }
+            }
             link?.isPaused = isPaused
         }
     }
 
     init(player: AVQueuePlayer, renderer: FrameRenderer, effects: VideoEffects,
          windowAwareness: WindowAwareness = .standard, windowEffectsActive: Bool = false,
+         interactive: InteractiveWallpaper = .standard, interactiveEffectsActive: Bool = false,
          allowZoom: Bool = true) {
         self.player = player
         self.renderer = renderer
         self.effects = effects
         self.windowAwareness = windowAwareness
         self.windowEffectsActive = windowEffectsActive
+        self.interactive = interactive
+        self.interactiveEffectsActive = interactiveEffectsActive
         self.allowZoom = allowZoom
         super.init()
     }
@@ -166,6 +193,25 @@ final class EffectSource: NSObject {
         if changed { redraw() }
     }
 
+    func triggerClick(
+        at quartzPoint: CGPoint,
+        targetDisplayID: String,
+        displays: [String: (bounds: CGRect, scale: CGFloat)],
+        spanAll: Bool
+    ) {
+        guard interactiveEffectsActive && !isPaused else { return }
+        let margin = CGFloat(min(600, max(140, interactive.size)))
+        for layer in layers where !layer.displayID.isEmpty {
+            if !spanAll && layer.displayID != targetDisplayID { continue }
+            guard let info = displays[layer.displayID] else { continue }
+            if spanAll && !info.bounds.insetBy(dx: -margin, dy: -margin).contains(quartzPoint) { continue }
+            let localPx = WindowAwareness.localPixelPoint(quartzPoint, on: info.bounds, scale: info.scale)
+            var sim = simulations[layer.displayID] ?? InteractiveSimulation()
+            sim.trigger(at: localPx)
+            simulations[layer.displayID] = sim
+        }
+    }
+
     func stop() {
         link?.invalidate()
         link = nil
@@ -175,6 +221,7 @@ final class EffectSource: NSObject {
         layers.forEach { $0.removeFromSuperlayer() }
         layers = []
         reactions = [:]
+        simulations = [:]
         lastFrame = nil
     }
 
@@ -190,6 +237,21 @@ final class EffectSource: NSObject {
                 reactions[layer.displayID] = reaction
                 if next != layer.windowEffect {
                     layer.windowEffect = next
+                    effectChanged = true
+                }
+            }
+        }
+        if interactiveEffectsActive {
+            for layer in layers where !layer.displayID.isEmpty {
+                if var sim = simulations[layer.displayID] {
+                    let next = sim.step(dt: dt, settings: interactive, scale: layer.contentsScale)
+                    simulations[layer.displayID] = sim.hasActiveImpulses ? sim : nil
+                    if next != layer.interactiveEffect {
+                        layer.interactiveEffect = next
+                        effectChanged = true
+                    }
+                } else if !layer.interactiveEffect.isEmpty {
+                    layer.interactiveEffect = .none
                     effectChanged = true
                 }
             }
@@ -225,7 +287,8 @@ final class EffectSource: NSObject {
         for layer in layers where layer.drawableSize.width > 0 {
             guard let drawable = layer.nextDrawable() else { continue }
             if renderer.encode(frame, into: drawable.texture, videoRect: layer.pixelRect(for: picture),
-                               effects: effects, windowEffect: layer.windowEffect, commands: commands) {
+                               effects: effects, windowEffect: layer.windowEffect,
+                               interactiveEffect: layer.interactiveEffect, commands: commands) {
                 drawables.append(drawable)
             }
         }

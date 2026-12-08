@@ -38,7 +38,7 @@ Every pipeline that draws its own frames kept 59.6–59.9 fps (the video's rate)
 ## For other issues
 
 - **#6, lower frame rate:** a render-side cap is not a saving. Capped at ~30 fps the Metal path still costs more than plain `AVPlayerLayer` at 60, because the decoder still decodes every frame. A lower frame rate has to come from the video itself: the studio (#9) can encode a 30 fps version for battery use. The display link's `preferredFrameRateRange` is the way to cap drawing when an effect needs it.
-- **Effects to come** (#13 parallax, #14 dev weather, #17 interactive) add uniforms or passes to `FrameRenderer`'s shader and set `Player.effects`. Changing effects only redraws; turning them on or off rebuilds the windows.
+- **Effects to come** (#13 parallax, #14 dev weather) add uniforms or passes to `FrameRenderer`'s shader and set `Player.effects`. Changing effects only redraws; turning them on or off rebuilds the windows.
 - **Known limits of the effect path:** rotated videos (`preferredTransform`) and non-square pixels are drawn as stored, and colour is converted as BT.709 video range without colour management. HDR is not handled. The plain path has none of these limits.
 
 ## In the app
@@ -50,5 +50,7 @@ Evening lighting (#11) and window-aware wallpaper (#12) use `FrameRenderer`; `VW
 - **Hidden monitor:** an effect source stops drawing while its monitor is hidden, like the plain path.
 
 For #12, unit tests and offscreen Metal pixel tests in `FrameRendererTests` verified backdrop outer dim/blur + focus glow, halo inside-focus dim/feathering and 17-tap blur vs. sharp outside pixels, uncovered reveal lift suppressed under focus, and anchored zoom.
+
+Interactive desktop clicks (#17) share this same single-pass `FrameRenderer` shader via a second constant buffer (`InteractiveParams`, `buffer(1)`, up to 6 simultaneous impulses per display) for **Ripple**, **Bloom**, and **Sparks**, or host a transparent Retina `CompanionStage` window (`desktopWindow + 2`, keeping plain `AVPlayerLayer` underneath when no other Metal effect is active) for **Spirit Fox** and **Koi Pond**, auto-disabling on battery power or serious thermal pressure (and stopping the global mouse monitor when paused or sleeping). Unit tests and Metal GPU pixel tests in `FrameRendererTests`, `InteractiveWallpaperTests`, and `CompanionStateTests` verify simulation state transitions, coordinate conversion, click hit-testing, and GPU output.
 
 **Not checked:** the effect windows by eye on the real desktop (screen capture needs Screen Recording permission), effects across a span of two monitors, live multi-display window-aware transitions by eye, and energy use over hours.

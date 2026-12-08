@@ -104,4 +104,24 @@ struct WindowSnapshotTests {
         let snapshot = WindowSnapshot(windows: [hidden, tiny, real])
         #expect(snapshot.frontWindow(of: 100) == real)
     }
+
+    @Test func desktopClickIgnoresHelpersAndDesktopLayersButRejectsChromeAndWindows() {
+        let normal = window(1, layer: 0, CGRect(x: 100, y: 100, width: 500, height: 400))
+        let menuBar = window(2, layer: 24, CGRect(x: 0, y: 0, width: 2560, height: 30))
+        let dock = window(3, layer: 20, CGRect(x: 700, y: 1360, width: 1160, height: 80))
+        let popover = window(4, layer: 101, CGRect(x: 1900, y: 40, width: 320, height: 480))
+        let invisibleHelper = window(5, layer: 0, CGRect(x: 0, y: 30, width: 2560, height: 1410), alpha: 0)
+        let tinyHelper = window(6, layer: 0, CGRect(x: 1500, y: 500, width: 10, height: 10), alpha: 1)
+        let desktopWidget = window(7, layer: -2147483601, CGRect(x: 1200, y: 50, width: 200, height: 200))
+
+        let snapshot = WindowSnapshot(windows: [popover, menuBar, dock, normal, invisibleHelper, tinyHelper, desktopWidget])
+
+        #expect(!snapshot.isDesktopClick(CGPoint(x: 200, y: 200)))
+        #expect(!snapshot.isDesktopClick(CGPoint(x: 50, y: 15)))
+        #expect(!snapshot.isDesktopClick(CGPoint(x: 1000, y: 1400)))
+        #expect(!snapshot.isDesktopClick(CGPoint(x: 2000, y: 200)))
+        #expect(snapshot.isDesktopClick(CGPoint(x: 1505, y: 505)))
+        #expect(snapshot.isDesktopClick(CGPoint(x: 1250, y: 100)))
+        #expect(snapshot.isDesktopClick(CGPoint(x: 900, y: 600)))
+    }
 }

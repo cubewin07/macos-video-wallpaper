@@ -203,6 +203,15 @@ public struct WindowSnapshot: Equatable, Sendable {
         !windows.contains { $0.isNormal && $0.bounds.contains(point) }
     }
 
+    /// True when a click at `point` lands on bare desktop rather than any visible app window,
+    /// floating panel, Dock, menu bar, or popover. Skips invisible or tiny helper windows.
+    public func isDesktopClick(_ point: CGPoint) -> Bool {
+        !windows.contains {
+            $0.layer >= 0 && $0.alpha > 0.05 && $0.bounds.width >= 20 && $0.bounds.height >= 20
+                && $0.bounds.contains(point)
+        }
+    }
+
     /// The frontmost visible normal window of an app, skipping invisible or tiny helper windows
     /// (e.g. Chrome/Electron/IME tracking windows at layer 0).
     public func frontWindow(of pid: pid_t) -> WindowInfo? {
