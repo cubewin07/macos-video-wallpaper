@@ -2,12 +2,15 @@ import AppKit
 import CoreGraphics
 import WallpaperCore
 
-/// Transparent Retina desktop view drawing an interactive Spirit Fox or Koi Pond (#17).
+/// Transparent Retina desktop view drawing interactive desktop companions (#17).
 @MainActor
 final class CompanionCanvasView: NSView {
     enum Mode {
         case fox(FoxCompanion)
         case koi(KoiCompanion)
+        case jellyfish(JellyfishCompanion)
+        case butterflies(ButterflyCompanion)
+        case dragon(DragonCompanion)
     }
 
     let monitorIndex: Int
@@ -38,8 +41,15 @@ final class CompanionCanvasView: NSView {
     private static func makeMode(for style: InteractiveWallpaper.Style, size: CGSize,
                                  monitorIndex: Int, displaySeed: UInt64) -> Mode {
         switch style {
-        case .koi: .koi(KoiCompanion(bounds: size, monitorIndex: monitorIndex, seed: displaySeed))
-        case .fox, .jellyfish, .butterflies, .dragon, .ripple, .bloom, .sparks:
+        case .koi:
+            .koi(KoiCompanion(bounds: size, monitorIndex: monitorIndex, seed: displaySeed))
+        case .jellyfish:
+            .jellyfish(JellyfishCompanion(bounds: size, monitorIndex: monitorIndex, seed: displaySeed))
+        case .butterflies:
+            .butterflies(ButterflyCompanion(bounds: size, monitorIndex: monitorIndex, seed: displaySeed))
+        case .dragon:
+            .dragon(DragonCompanion(bounds: size, monitorIndex: monitorIndex, seed: displaySeed))
+        case .fox, .ripple, .bloom, .sparks:
             .fox(FoxCompanion(bounds: size, monitorIndex: monitorIndex, seed: displaySeed))
         }
     }
@@ -52,6 +62,15 @@ final class CompanionCanvasView: NSView {
         case .koi(var koi):
             koi.resize(to: size)
             mode = .koi(koi)
+        case .jellyfish(var jellyfish):
+            jellyfish.resize(to: size)
+            mode = .jellyfish(jellyfish)
+        case .butterflies(var butterflies):
+            butterflies.resize(to: size)
+            mode = .butterflies(butterflies)
+        case .dragon(var dragon):
+            dragon.resize(to: size)
+            mode = .dragon(dragon)
         }
     }
 
@@ -63,6 +82,15 @@ final class CompanionCanvasView: NSView {
         case .koi(var koi):
             koi.handleClick(at: localPoint, settings: settings)
             mode = .koi(koi)
+        case .jellyfish(var jellyfish):
+            jellyfish.handleClick(at: localPoint, settings: settings)
+            mode = .jellyfish(jellyfish)
+        case .butterflies(var butterflies):
+            butterflies.handleClick(at: localPoint, settings: settings)
+            mode = .butterflies(butterflies)
+        case .dragon(var dragon):
+            dragon.handleClick(at: localPoint, settings: settings)
+            mode = .dragon(dragon)
         }
         needsDisplay = true
     }
@@ -75,6 +103,15 @@ final class CompanionCanvasView: NSView {
         case .koi(var koi):
             koi.step(dt: dt, settings: settings)
             mode = .koi(koi)
+        case .jellyfish(var jellyfish):
+            jellyfish.step(dt: dt, settings: settings)
+            mode = .jellyfish(jellyfish)
+        case .butterflies(var butterflies):
+            butterflies.step(dt: dt, settings: settings)
+            mode = .butterflies(butterflies)
+        case .dragon(var dragon):
+            dragon.step(dt: dt, settings: settings)
+            mode = .dragon(dragon)
         }
         needsDisplay = true
     }
@@ -82,7 +119,7 @@ final class CompanionCanvasView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.clear(bounds)
-        let scale = FoxCompanion.scaleFactor(for: settings.size)
+        let scale = CompanionMath.scaleFactor(for: settings.size)
 
         switch mode {
         case .fox(let fox):
@@ -95,6 +132,21 @@ final class CompanionCanvasView: NSView {
             drawPellets(koi.pellets, scale: scale, in: ctx)
             drawKoiSchool(koi.fish, scale: scale, in: ctx)
             drawParticles(koi.particles, in: ctx)
+        case .jellyfish(let jellyfish):
+            drawRipples(jellyfish.ripples, in: ctx)
+            drawPlankton(jellyfish.plankton, scale: scale, in: ctx)
+            drawJellyfishSchool(jellyfish.jellies, scale: scale, in: ctx)
+            drawParticles(jellyfish.particles, in: ctx)
+        case .butterflies(let butterflies):
+            drawRipples(butterflies.ripples, in: ctx)
+            drawBlossoms(butterflies.blossoms, scale: scale, in: ctx)
+            drawButterflies(butterflies.butterflies, scale: scale, in: ctx)
+            drawParticles(butterflies.particles, in: ctx)
+        case .dragon(let dragon):
+            drawRipples(dragon.ripples, in: ctx)
+            drawPearls(dragon.pearls, element: dragon.element, scale: scale, in: ctx)
+            drawDragon(dragon, scale: scale, in: ctx)
+            drawParticles(dragon.particles, in: ctx)
         }
     }
 
@@ -1232,7 +1284,7 @@ final class CompanionCanvasView: NSView {
         ctx.fillPath()
     }
 
-    private func drawStar(at center: CGPoint, size: Double, color: NSColor, in ctx: CGContext) {
+    func drawStar(at center: CGPoint, size: Double, color: NSColor, in ctx: CGContext) {
         let outer = size * 0.55
         let inner = outer * 0.32
         let path = CGMutablePath()
@@ -1258,7 +1310,7 @@ final class CompanionCanvasView: NSView {
         str.draw(at: CGPoint(x: center.x - sz.width * 0.5, y: center.y - sz.height * 0.5))
     }
 
-    private func smoothstep(_ edge0: Double, _ edge1: Double, _ x: Double) -> Double {
+    func smoothstep(_ edge0: Double, _ edge1: Double, _ x: Double) -> Double {
         let t = min(1, max(0, (x - edge0) / (edge1 - edge0)))
         return t * t * (3 - 2 * t)
     }
