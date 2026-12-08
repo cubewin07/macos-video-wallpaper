@@ -68,7 +68,7 @@ final class AppModel {
     /// a desktop has a video, and playback is active (stops polling while locked, sleeping or paused).
     private func applyWindowWatching() {
         let needed = (settings.pausesWhenCovered || windowEffectsActive) && settings.hasDesktopVideo && player.isPlaying
-        windows.interval = windowEffectsActive ? 0.25 : 1.0
+        windows.interval = windowEffectsActive ? 0.15 : 1.0
         if needed && !windows.isRunning { windows.start() }
         if !needed && windows.isRunning { windows.stop() }
         applyWindowState()
