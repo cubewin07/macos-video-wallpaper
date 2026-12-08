@@ -117,4 +117,31 @@ struct CompanionStateTests {
             }
         }
     }
+
+    @Test func foxTailSpineTrailsSmoothlyAndChainsMultipleLures() {
+        let settings = InteractiveWallpaper(isOn: true, style: .fox, strength: 1.0, size: 320)
+        var fox = FoxCompanion(bounds: CGSize(width: 1400, height: 900))
+        #expect(fox.tailSpine.count == FoxCompanion.tailJointCount)
+
+        let lureA = CGPoint(x: 980, y: 360)
+        let lureB = CGPoint(x: 340, y: 520)
+        fox.handleClick(at: lureA, settings: settings)
+        fox.handleClick(at: lureB, settings: settings)
+        #expect(fox.lures.count == 2)
+
+        var sawTrail = false
+        for _ in 0..<180 {
+            fox.step(dt: 0.03, settings: settings)
+            if !fox.trail.isEmpty { sawTrail = true }
+            for idx in 1..<fox.tailSpine.count {
+                let d = hypot(fox.tailSpine[idx].x - fox.tailSpine[idx - 1].x,
+                              fox.tailSpine[idx].y - fox.tailSpine[idx - 1].y)
+                #expect(abs(d - 9.5) < 0.05)
+                #expect(d.isFinite)
+            }
+        }
+        #expect(sawTrail)
+        #expect(fox.lures.isEmpty)
+        #expect(hypot(fox.position.x - lureB.x, fox.position.y - lureB.y) < 35)
+    }
 }

@@ -58,6 +58,8 @@ public struct CompanionParticle: Equatable, Sendable {
 
 /// Click-interactive Kitsune / Spirit Fox simulation in display-local top-left coordinates (#17).
 public struct FoxCompanion: Equatable, Sendable {
+    public static let tailJointCount = 8
+
     public enum Activity: String, Equatable, Sendable {
         case idle
         case alert
@@ -66,6 +68,7 @@ public struct FoxCompanion: Equatable, Sendable {
         case celebrating
         case petted
         case flipping
+        case zoomies
         case wandering
         case sleeping
         case waking
@@ -81,9 +84,24 @@ public struct FoxCompanion: Equatable, Sendable {
         }
     }
 
+    public struct TrailPoint: Equatable, Sendable {
+        public var position: CGPoint
+        public var age: Double
+        public var duration: Double
+
+        public init(position: CGPoint, age: Double = 0, duration: Double = 0.42) {
+            self.position = position
+            self.age = age
+            self.duration = duration
+        }
+    }
+
     public private(set) var bounds: CGSize
     public var position: CGPoint
+    public var velocity: CGPoint
     public var facing: Double
+    public var facingSmooth: Double
+    public var bodyPitch: Double
     public private(set) var activity: Activity
     public private(set) var activityTime: Double
     public private(set) var idleSinceClick: Double
@@ -98,22 +116,30 @@ public struct FoxCompanion: Equatable, Sendable {
     public var isBlinking: Bool
     public var lookTarget: CGPoint?
     public private(set) var lures: [Lure]
+    public private(set) var tailSpine: [CGPoint]
+    public private(set) var trail: [TrailPoint]
     public private(set) var ripples: [CompanionRipple]
     public private(set) var particles: [CompanionParticle]
 
     private var wanderTarget: CGPoint?
     private var pounceStart: CGPoint = .zero
     private var pounceTarget: CGPoint = .zero
+    private var zoomCenter: CGPoint = .zero
     private var recentPetTimer: Double = 0
     private var wanderCounter: Int = 0
     private var dustAccumulator: Double = 0
+    private var trailAccumulator: Double = 0
     private var sleepZAccumulator: Double = 0
 
     public init(bounds: CGSize) {
         let safe = CGSize(width: max(bounds.width, 320), height: max(bounds.height, 240))
+        let start = CGPoint(x: safe.width * 0.5, y: safe.height * 0.68)
         self.bounds = safe
-        self.position = CGPoint(x: safe.width * 0.5, y: safe.height * 0.68)
+        self.position = start
+        self.velocity = .zero
         self.facing = 1
+        self.facingSmooth = 1
+        self.bodyPitch = 0
         self.activity = .idle
         self.activityTime = 0
         self.idleSinceClick = 0
@@ -128,8 +154,19 @@ public struct FoxCompanion: Equatable, Sendable {
         self.isBlinking = false
         self.lookTarget = nil
         self.lures = []
+        self.tailSpine = Self.defaultTailSpine(from: start, facing: 1, scale: 1)
+        self.trail = []
         self.ripples = []
         self.particles = []
+    }
+
+    private static func defaultTailSpine(from pos: CGPoint, facing: Double, scale: Double) -> [CGPoint] {
+        let hip = CGPoint(x: pos.x - 20 * facing * scale, y: pos.y + 6 * scale)
+        let seg = 9.5 * scale
+        return (0..<tailJointCount).map { idx in
+            CGPoint(x: hip.x - facing * seg * Double(idx) * 0.92,
+                    y: hip.y - seg * Double(idx) * 0.34)
+        }
     }
 
     /// Maps `InteractiveWallpaper.size` (`140...600`, default `320`) smoothly onto `0.65...1.45` (`1.0` at `320`).
@@ -145,7 +182,16 @@ public struct FoxCompanion: Equatable, Sendable {
     public mutating func resize(to newBounds: CGSize) {
         let safe = CGSize(width: max(newBounds.width, 320), height: max(newBounds.height, 240))
         bounds = safe
+        let old = position
         position = clampToSafeArea(position)
+        let dx = position.x - old.x
+        let dy = position.y - old.y
+        if abs(dx) > 0.001 || abs(dy) > 0.001 {
+            for i in tailSpine.indices {
+                tailSpine[i].x += dx
+                tailSpine[i].y += dy
+            }
+        }
         if let target = wanderTarget { wanderTarget = clampToSafeArea(target) }
     }
 
@@ -164,6 +210,12 @@ public struct FoxCompanion: Equatable, Sendable {
                 spawnParticle(at: CGPoint(x: position.x, y: position.y - 52 * scale),
                               vx: 0, vy: -32, duration: 0.85, size: 15 * scale, kind: .alert)
                 spawnBurst(at: hitCenter, count: 4, kind: .sparkle, speed: 65 * scale, size: 10 * scale)
+            } else if activity == .flipping {
+                zoomCenter = clampToSafeArea(position)
+                enter(.zoomies)
+                ripples.append(CompanionRipple(center: point, duration: 0.90, maxRadius: 120 * scale, tint: .cyan))
+                spawnBurst(at: hitCenter, count: 6, kind: .sparkle, speed: 120 * scale, size: 12 * scale)
+                spawnBurst(at: hitCenter, count: 4, kind: .star, speed: 95 * scale, size: 12 * scale)
             } else if activity == .petted || recentPetTimer > 0 {
                 enter(.flipping)
                 recentPetTimer = 0
@@ -187,9 +239,9 @@ public struct FoxCompanion: Equatable, Sendable {
             return
         }
 
-        // Bare desktop click away from the fox -> drop a firefly lure!
+        // Bare desktop click away from the fox -> drop a firefly lure (queue up to 5)!
         lures.append(Lure(position: point, age: 0))
-        if lures.count > 3 { lures.removeFirst(lures.count - 3) }
+        if lures.count > 5 { lures.removeFirst(lures.count - 5) }
         ripples.append(CompanionRipple(center: point, duration: 0.90, maxRadius: 88 * scale, tint: .gold))
 
         if abs(point.x - position.x) > 4 {
@@ -204,10 +256,9 @@ public struct FoxCompanion: Equatable, Sendable {
                               vx: 0, vy: -30, duration: 0.75, size: 15 * scale, kind: .alert)
             }
         case .running:
-            // Pivot immediately toward newly queued lure with dust puffs.
             spawnBurst(at: CGPoint(x: position.x, y: position.y + 18 * scale),
                        count: 3, kind: .dust, speed: 45 * scale, size: 10 * scale)
-        case .pouncing, .flipping:
+        case .pouncing, .flipping, .zoomies:
             break
         case .idle, .alert, .celebrating, .petted, .wandering:
             enter(.alert)
@@ -229,11 +280,17 @@ public struct FoxCompanion: Equatable, Sendable {
         breathePhase += dt * (activity == .sleeping ? 1.8 : 2.8)
         let tailRate: Double = switch activity {
         case .petted, .celebrating: 10.5
-        case .running, .pouncing, .flipping: 8.5
+        case .running, .pouncing, .flipping, .zoomies: 9.0
         case .sleeping: 1.2
         default: 3.4
         }
         tailPhase += dt * tailRate
+
+        // Smooth facing transition so turns look fluid
+        facingSmooth += (facing - facingSmooth) * min(1, dt * 16)
+        if abs(facingSmooth) < 0.08 {
+            facingSmooth = facing >= 0 ? 0.08 : -0.08
+        }
 
         // Periodic subtle eye blink when awake
         blinkTimer += dt
@@ -250,14 +307,18 @@ public struct FoxCompanion: Equatable, Sendable {
         for i in lures.indices { lures[i].age += dt }
         advanceEffects(dt: dt)
 
-        // Ease squash/stretch back toward neutral unless explicitly driven below
+        // Ease squash/stretch and pitch back toward neutral unless driven below
         squashX += (1.0 - squashX) * min(1, dt * 10)
         squashY += (1.0 - squashY) * min(1, dt * 10)
 
+        var targetPitch = 0.0
+
         switch activity {
         case .waking:
+            velocity = .zero
             let progress = min(1, activityTime / 0.70)
-            jumpHeight = sin(progress * .pi) * 26 * scale
+            jumpHeight = sin(progress * .pi) * 28 * scale
+            targetPitch = -0.15 * sin(progress * .pi * 2)
             flipAngle = 0
             if progress >= 1 {
                 jumpHeight = 0
@@ -269,10 +330,12 @@ public struct FoxCompanion: Equatable, Sendable {
             }
 
         case .alert:
-            let duration = lures.count > 1 ? 0.12 : 0.20
+            velocity = .zero
+            let duration = lures.count > 1 ? 0.10 : 0.20
             squashX = 1.12
             squashY = 0.88
             jumpHeight = 0
+            targetPitch = 0.10
             flipAngle = 0
             if activityTime >= duration {
                 squashX = 1.0
@@ -292,7 +355,7 @@ public struct FoxCompanion: Equatable, Sendable {
             let dx = target.x - position.x
             let dy = target.y - position.y
             let dist = hypot(dx, dy)
-            if abs(dx) > 2 { facing = dx >= 0 ? 1 : -1 }
+            if abs(dx) > 3 { facing = dx >= 0 ? 1 : -1 }
 
             let pounceReach = 72 * scale
             if dist <= pounceReach {
@@ -302,14 +365,29 @@ public struct FoxCompanion: Equatable, Sendable {
                 break
             }
 
-            let speed = 390 * energy
-            let stepDist = min(dist - pounceReach * 0.5, speed * dt)
-            position.x += dx / dist * stepDist
-            position.y += dy / dist * stepDist
-            stridePhase += dt * 15.0 * energy
-            jumpHeight = abs(sin(stridePhase)) * 11 * scale
-            squashX = 1.06
-            squashY = 0.94
+            let speed = 420 * energy
+            let desiredVx = (dx / dist) * speed
+            let desiredVy = (dy / dist) * speed
+            let steerBlend = min(1, dt * 10.5)
+            velocity.x += (desiredVx - velocity.x) * steerBlend
+            velocity.y += (desiredVy - velocity.y) * steerBlend
+
+            // Prevent overshooting past pounce radius on fast ticks
+            let stepMag = hypot(velocity.x, velocity.y) * dt
+            if stepMag > dist - pounceReach * 0.45 && dist > pounceReach {
+                let scaleStep = (dist - pounceReach * 0.45) / max(0.001, stepMag)
+                position.x += velocity.x * dt * scaleStep
+                position.y += velocity.y * dt * scaleStep
+            } else {
+                position.x += velocity.x * dt
+                position.y += velocity.y * dt
+            }
+
+            stridePhase += dt * 16.0 * energy
+            jumpHeight = abs(sin(stridePhase)) * 15 * scale
+            targetPitch = min(0.28, max(-0.28, cos(stridePhase) * 0.18 + (velocity.y / speed) * 0.16 * facing))
+            squashX = 1.07
+            squashY = 0.93
 
             dustAccumulator += dt
             if dustAccumulator >= 0.085 {
@@ -321,12 +399,14 @@ public struct FoxCompanion: Equatable, Sendable {
             }
 
         case .pouncing:
+            velocity = .zero
             let progress = min(1, activityTime / 0.36)
             position = CGPoint(
                 x: pounceStart.x + (pounceTarget.x - pounceStart.x) * progress,
                 y: pounceStart.y + (pounceTarget.y - pounceStart.y) * progress
             )
-            jumpHeight = sin(progress * .pi) * 52 * scale
+            jumpHeight = sin(progress * .pi) * 54 * scale
+            targetPitch = (progress < 0.5 ? -0.32 : 0.30) * (1.0 - abs(progress - 0.5) * 0.8)
             flipAngle = 0
             if progress >= 1 {
                 jumpHeight = 0
@@ -334,20 +414,22 @@ public struct FoxCompanion: Equatable, Sendable {
                 squashY = 0.82
                 if !lures.isEmpty {
                     let caught = lures.removeFirst()
-                    ripples.append(CompanionRipple(center: caught.position, duration: 0.75, maxRadius: 80 * scale, tint: .gold))
-                    spawnBurst(at: caught.position, count: 8, kind: .sparkle, speed: 95 * scale, size: 11 * scale)
-                    spawnBurst(at: caught.position, count: 3, kind: .star, speed: 65 * scale, size: 11 * scale)
+                    ripples.append(CompanionRipple(center: caught.position, duration: 0.75, maxRadius: 85 * scale, tint: .gold))
+                    spawnBurst(at: caught.position, count: 8, kind: .sparkle, speed: 100 * scale, size: 11 * scale)
+                    spawnBurst(at: caught.position, count: 4, kind: .star, speed: 70 * scale, size: 11 * scale)
                 }
                 if !lures.isEmpty {
-                    enter(.alert)
+                    enter(.running)
                 } else {
                     enter(.celebrating)
                 }
             }
 
         case .celebrating:
+            velocity = .zero
             let progress = min(1, activityTime / 1.15)
             jumpHeight = abs(sin(progress * .pi * 3.0)) * 20 * scale
+            targetPitch = -0.10 * sin(progress * .pi * 6.0)
             flipAngle = 0
             if progress >= 1 {
                 jumpHeight = 0
@@ -355,6 +437,7 @@ public struct FoxCompanion: Equatable, Sendable {
             }
 
         case .petted:
+            velocity = .zero
             let progress = min(1, activityTime / 1.25)
             squashX = 1.08 + 0.05 * sin(progress * .pi * 6.0)
             squashY = 0.92 - 0.05 * sin(progress * .pi * 6.0)
@@ -365,6 +448,7 @@ public struct FoxCompanion: Equatable, Sendable {
             }
 
         case .flipping:
+            velocity = .zero
             let progress = min(1, activityTime / 0.80)
             jumpHeight = sin(progress * .pi) * 95 * scale
             flipAngle = progress * 2.0 * .pi * facing
@@ -376,6 +460,30 @@ public struct FoxCompanion: Equatable, Sendable {
                 ripples.append(CompanionRipple(center: position, duration: 0.70, maxRadius: 72 * scale, tint: .gold))
                 spawnBurst(at: position, count: 6, kind: .sparkle, speed: 75 * scale, size: 10 * scale)
                 enter(.idle)
+            }
+
+        case .zoomies:
+            let progress = min(1, activityTime / 1.35)
+            let theta = progress * 2.0 * .pi
+            let rx = min(bounds.width * 0.20, 175 * scale)
+            let ry = min(bounds.height * 0.14, 78 * scale)
+            let targetPos = clampToSafeArea(CGPoint(
+                x: zoomCenter.x + sin(theta) * rx * facing,
+                y: zoomCenter.y + sin(theta * 2.0) * ry * 0.65
+            ))
+            let dx = targetPos.x - position.x
+            let dy = targetPos.y - position.y
+            velocity = CGPoint(x: dx / dt, y: dy / dt)
+            if abs(dx) > 0.5 { facing = dx >= 0 ? 1 : -1 }
+            position = targetPos
+            stridePhase += dt * 20.0 * energy
+            jumpHeight = abs(sin(stridePhase)) * 18 * scale
+            targetPitch = min(0.28, max(-0.28, (dy / max(1, abs(dx) + abs(dy))) * 0.35 * facing))
+            if progress >= 1 {
+                velocity = .zero
+                jumpHeight = 0
+                spawnBurst(at: position, count: 8, kind: .star, speed: 90 * scale, size: 11 * scale)
+                enter(.celebrating)
             }
 
         case .wandering:
@@ -392,18 +500,23 @@ public struct FoxCompanion: Equatable, Sendable {
             let dist = hypot(dx, dy)
             if abs(dx) > 2 { facing = dx >= 0 ? 1 : -1 }
             if dist <= 6 {
+                velocity = .zero
                 jumpHeight = 0
                 enter(.idle)
                 break
             }
-            let stepDist = min(dist, 125 * energy * dt)
+            let speed = 135 * energy
+            let stepDist = min(dist, speed * dt)
+            velocity = CGPoint(x: dx / dist * speed, y: dy / dist * speed)
             position.x += dx / dist * stepDist
             position.y += dy / dist * stepDist
             stridePhase += dt * 7.5
-            jumpHeight = abs(sin(stridePhase)) * 5 * scale
+            jumpHeight = abs(sin(stridePhase)) * 6 * scale
+            targetPitch = 0.06 * cos(stridePhase)
             idleSinceClick += dt
 
         case .idle:
+            velocity = .zero
             jumpHeight = 0
             flipAngle = 0
             idleSinceClick += dt
@@ -423,6 +536,7 @@ public struct FoxCompanion: Equatable, Sendable {
             }
 
         case .sleeping:
+            velocity = .zero
             jumpHeight = 0
             flipAngle = 0
             sleepZAccumulator += dt
@@ -438,6 +552,22 @@ public struct FoxCompanion: Equatable, Sendable {
             }
         }
 
+        bodyPitch += (targetPitch - bodyPitch) * min(1, dt * 12)
+        updateTailSpine(dt: dt, scale: scale)
+
+        // Emit spirit trail ribbon from the tail tip during high-energy motion
+        switch activity {
+        case .running, .pouncing, .flipping, .zoomies:
+            trailAccumulator += dt
+            if trailAccumulator >= 0.025, let tip = tailSpine.last {
+                trailAccumulator = 0
+                trail.append(TrailPoint(position: tip))
+                if trail.count > 28 { trail.removeFirst(trail.count - 28) }
+            }
+        default:
+            trailAccumulator = 0
+        }
+
         pruneLists()
     }
 
@@ -449,9 +579,80 @@ public struct FoxCompanion: Equatable, Sendable {
         if next != .running { dustAccumulator = 0 }
     }
 
+    private mutating func updateTailSpine(dt: Double, scale: Double) {
+        if tailSpine.count != Self.tailJointCount {
+            tailSpine = Self.defaultTailSpine(from: position, facing: facingSmooth, scale: scale)
+        }
+        let segLen = 9.5 * scale
+
+        if activity == .sleeping {
+            // Curl the segmented tail gracefully around the loafing fox toward the front nose
+            let hip = CGPoint(x: position.x - 24 * facing * scale, y: position.y + 8 * scale)
+            tailSpine[0] = hip
+            for j in 1..<Self.tailJointCount {
+                let t = Double(j) / Double(Self.tailJointCount - 1)
+                let arcAngle = .pi * 0.92 - t * 2.35
+                let sway = sin(tailPhase + t * 2.0) * 1.8 * scale
+                let desired = CGPoint(
+                    x: position.x + cos(arcAngle) * (32 + t * 8) * scale * (-facing),
+                    y: position.y + (16 + sin(arcAngle) * 14) * scale + sway
+                )
+                let cur = tailSpine[j]
+                tailSpine[j] = CGPoint(
+                    x: cur.x + (desired.x - cur.x) * min(1, dt * 7),
+                    y: cur.y + (desired.y - cur.y) * min(1, dt * 7)
+                )
+            }
+            return
+        }
+
+        let isMobile = activity == .running || activity == .pouncing || activity == .flipping || activity == .zoomies || activity == .wandering
+        let hipOffset = CGPoint(x: -21 * facingSmooth * scale, y: (isMobile ? 3.0 : 6.0) * scale)
+        tailSpine[0] = CGPoint(x: position.x + hipOffset.x, y: position.y - jumpHeight + hipOffset.y)
+
+        let dirX = -facingSmooth
+        let liftY = isMobile ? -0.18 : -0.45
+
+        for j in 1..<Self.tailJointCount {
+            let prev = tailSpine[j - 1]
+            var cur = tailSpine[j]
+            let frac = Double(j) / Double(Self.tailJointCount - 1)
+
+            if !isMobile {
+                // Seated/celebrating: gently float plume upward-and-back with silk sinusoidal wag
+                let wag = sin(tailPhase - frac * 2.4) * (activity == .petted || activity == .celebrating ? 10.5 : 5.5) * scale
+                let desired = CGPoint(
+                    x: prev.x + dirX * segLen * 0.92,
+                    y: prev.y + liftY * segLen + wag * dt * 10
+                )
+                cur.x += (desired.x - cur.x) * min(1, dt * 11)
+                cur.y += (desired.y - cur.y) * min(1, dt * 11)
+            } else {
+                // Moving: follow-the-leader drag behind hip with subtle buoyant wave
+                let whip = sin(tailPhase - frac * 2.8) * (3.8 * frac * scale)
+                cur.y += (liftY * 18 * scale + whip * 8) * dt
+            }
+
+            var dx = cur.x - prev.x
+            var dy = cur.y - prev.y
+            let d = hypot(dx, dy)
+            if d < 0.0001 {
+                dx = dirX
+                dy = liftY
+            } else {
+                dx /= d
+                dy /= d
+            }
+            tailSpine[j] = CGPoint(x: prev.x + dx * segLen, y: prev.y + dy * segLen)
+        }
+    }
+
     private mutating func advanceEffects(dt: Double) {
         for i in ripples.indices { ripples[i].age += dt }
         ripples.removeAll { $0.age >= $0.duration }
+
+        for i in trail.indices { trail[i].age += dt }
+        trail.removeAll { $0.age >= $0.duration }
 
         for i in particles.indices {
             particles[i].age += dt
