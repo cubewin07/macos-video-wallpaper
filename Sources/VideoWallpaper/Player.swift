@@ -78,10 +78,19 @@ final class Player {
             span?.effect?.effects = effects
         }
     }
-    var windowAwareness = WindowAwareness.standard
+    var windowAwareness = WindowAwareness.standard {
+        didSet {
+            guard windowAwareness != oldValue else { return }
+            outputs.values.forEach { $0.effect?.windowAwareness = windowAwareness }
+            span?.effect?.windowAwareness = windowAwareness
+        }
+    }
     var windowEffectsActive = false {
         didSet {
             guard windowEffectsActive != oldValue else { return }
+            if !windowEffectsActive {
+                lastWindowState = (WindowSnapshot(windows: []), nil)
+            }
             let wasMetal = !effects.isNeutral || oldValue
             if wasMetal != usesMetal { return swapLayers() }
             if !windowEffectsActive {
@@ -99,10 +108,11 @@ final class Player {
     }()
 
     /// An effect source for a new player, or nil while no Metal effect is active.
-    private func makeEffect(_ player: AVQueuePlayer) -> EffectSource? {
+    private func makeEffect(_ player: AVQueuePlayer, allowZoom: Bool = true) -> EffectSource? {
         guard usesMetal, let renderer else { return nil }
         return EffectSource(player: player, renderer: renderer, effects: effects,
-                            windowAwareness: windowAwareness, windowEffectsActive: windowEffectsActive)
+                            windowAwareness: windowAwareness, windowEffectsActive: windowEffectsActive,
+                            allowZoom: allowZoom)
     }
 
     /// Switches every window between the plain layer and the effect layer. The players are kept,
@@ -115,7 +125,7 @@ final class Player {
             guard let view = output.window.contentView else { continue }
             output.effect?.stop()
             output.layer.removeFromSuperlayer()
-            output.effect = makeEffect(output.player)
+            output.effect = makeEffect(output.player, allowZoom: true)
             output.layer = output.effect?.makeLayer(in: view, displayID: id) ?? {
                 let layer = AVPlayerLayer(player: output.player)
                 view.layer?.addSublayer(layer)
@@ -126,7 +136,7 @@ final class Player {
         }
         if var span {
             span.effect?.stop()
-            span.effect = makeEffect(span.player)
+            span.effect = makeEffect(span.player, allowZoom: false)
             for (id, window) in span.windows {
                 guard let view = window.contentView else { continue }
                 view.layer?.sublayers?.forEach { $0.removeFromSuperlayer() }
@@ -300,7 +310,7 @@ final class Player {
         if span?.url != url || span?.playback != playback {
             closeSpan()
             let (player, looper) = makePlayer(playback)
-            span = Span(url: url, player: player, looper: looper, effect: makeEffect(player), playback: playback)
+            span = Span(url: url, player: player, looper: looper, effect: makeEffect(player, allowZoom: false), playback: playback)
             loadSize(playback) { [weak self] size in
                 guard let self, self.span?.playback == playback else { return }
                 self.span?.videoSize = size

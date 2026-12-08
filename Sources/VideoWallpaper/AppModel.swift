@@ -93,6 +93,11 @@ final class AppModel {
         }
     }
 
+    /// Applies slider edits live in the shader without writing settings or refreshing the gallery.
+    func previewWindowAwareness(_ value: WindowAwareness) {
+        player.windowAwareness = value
+    }
+
     func applyDockPolicy() {
         NSApp.setActivationPolicy(settings.showsInDock ? .regular : .accessory)
     }

@@ -54,8 +54,27 @@ final class EffectSource: NSObject {
     private var lastTick: CFTimeInterval?
 
     var effects: VideoEffects { didSet { if effects != oldValue { redraw() } } }
-    var windowAwareness: WindowAwareness = .standard
+    var windowAwareness: WindowAwareness = .standard {
+        didSet {
+            guard windowAwareness != oldValue, windowEffectsActive else { return }
+            if isPaused {
+                var changed = false
+                for layer in layers where !layer.displayID.isEmpty {
+                    guard var reaction = reactions[layer.displayID] else { continue }
+                    let next = reaction.snap(settings: windowAwareness, allowZoom: allowZoom)
+                    reactions[layer.displayID] = reaction
+                    if next != layer.windowEffect {
+                        layer.windowEffect = next
+                        changed = true
+                    }
+                }
+                if changed { redraw() }
+            }
+        }
+    }
     var windowEffectsActive = false
+    /// Disabled on spanned panoramas so per-display zoom cannot misalign bezel seams.
+    var allowZoom = true
     /// Stops the refresh callbacks while the video is paused; the last frame stays on screen.
     var isPaused = false {
         didSet {
@@ -65,12 +84,14 @@ final class EffectSource: NSObject {
     }
 
     init(player: AVQueuePlayer, renderer: FrameRenderer, effects: VideoEffects,
-         windowAwareness: WindowAwareness = .standard, windowEffectsActive: Bool = false) {
+         windowAwareness: WindowAwareness = .standard, windowEffectsActive: Bool = false,
+         allowZoom: Bool = true) {
         self.player = player
         self.renderer = renderer
         self.effects = effects
         self.windowAwareness = windowAwareness
         self.windowEffectsActive = windowEffectsActive
+        self.allowZoom = allowZoom
         super.init()
     }
 
@@ -132,7 +153,7 @@ final class EffectSource: NSObject {
             reaction.update(snapshot: snapshot, focusedWindow: focusedWindow,
                             displayBounds: info.bounds, scale: info.scale, settings: settings)
             if isPaused {
-                let next = reaction.step(dt: 0, settings: settings)
+                let next = reaction.snap(settings: settings, allowZoom: allowZoom)
                 if next != layer.windowEffect {
                     layer.windowEffect = next
                     changed = true
@@ -163,7 +184,7 @@ final class EffectSource: NSObject {
         if windowEffectsActive {
             for layer in layers where !layer.displayID.isEmpty {
                 guard var reaction = reactions[layer.displayID] else { continue }
-                let next = reaction.step(dt: dt, settings: windowAwareness)
+                let next = reaction.step(dt: dt, settings: windowAwareness, allowZoom: allowZoom)
                 reactions[layer.displayID] = reaction
                 if next != layer.windowEffect {
                     layer.windowEffect = next

@@ -717,12 +717,24 @@ final class GalleryStore {
         save { change(&$0.windowAwareness) }
     }
 
+    /// Updates sliders live without hammering disk or re-reading system plists on every drag tick.
+    func previewWindowAwareness(_ change: (inout WindowAwareness) -> Void) {
+        var next = windowAwareness
+        change(&next)
+        windowAwareness = next
+        model.previewWindowAwareness(next)
+    }
+
+    func commitWindowAwareness() {
+        let current = windowAwareness
+        save { $0.windowAwareness = current }
+    }
+
     var windowAwarenessStatus: String {
+        if !model.settings.hasDesktopVideo { return "Waiting for a desktop video" }
         if powerConditions.onBattery { return "Off on battery power" }
-        if powerConditions.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue {
-            return "Off while your Mac is hot"
-        }
-        return "Active behind the focused window"
+        if powerConditions.disablesHeavyEffects { return "Off while your Mac is hot" }
+        return windowAwareness.style == .backdrop ? "Cinema backdrop active" : "Window halo active"
     }
 
     func setShowsInDock(_ shows: Bool) {
