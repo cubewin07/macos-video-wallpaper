@@ -105,13 +105,14 @@ struct FrameRendererTests {
         #expect(VideoEffects(parsing: "")?.isNeutral == true)
     }
 
-    @Test func focusDimDarkensInsideAndFeathersOutside() throws {
+    @Test func haloDimDarkensInsideAndFeathersOutside() throws {
         let effect = WindowEffect(
             focusRect: CGRect(x: 0, y: 0, width: 20, height: 32),
             focusStrength: 1,
             focusBlur: 0,
             focusDim: 0.5,
-            focusFeather: 16
+            focusFeather: 16,
+            style: .halo
         )
         let pixels = try render(frame(left: Self.white, right: Self.white), windowEffect: effect,
                                 at: [(10, 16), (28, 16), (56, 16)])
@@ -123,19 +124,54 @@ struct FrameRendererTests {
         #expect(near(pixels[2], (255, 255, 255), within: 4), "outside came out \(pixels[2])")
     }
 
-    @Test func focusBlurBlendsEdgeInsideAndLeavesOutsideSharp() throws {
+    @Test func backdropDimDarkensOutsideAndGlowsNearFocus() throws {
+        let effect = WindowEffect(
+            focusRect: CGRect(x: 0, y: 0, width: 20, height: 32),
+            focusStrength: 1,
+            focusBlur: 0,
+            focusDim: 0.6,
+            focusFeather: 16,
+            focusGlow: 0.4,
+            style: .backdrop
+        )
+        let pixels = try render(frame(left: Self.grey, right: Self.grey), windowEffect: effect,
+                                at: [(10, 16), (28, 16), (56, 16)])
+        // Inside / near focus gets luminous glow; far outside is dimmed by 0.6.
+        #expect(pixels[0].0 > pixels[1].0 && pixels[1].0 > pixels[2].0, "backdrop gradient came out \(pixels)")
+        #expect(pixels[2].0 < 65, "outer backdrop should be dimmed: \(pixels[2])")
+    }
+
+    @Test func haloBlurBlendsEdgeInsideAndLeavesOutsideSharp() throws {
         let effect = WindowEffect(
             focusRect: CGRect(x: 0, y: 0, width: 40, height: 16),
             focusStrength: 1,
             focusBlur: 8,
             focusDim: 0,
-            focusFeather: 2
+            focusFeather: 2,
+            style: .halo
         )
         // Edge between red (x < 32) and blue (x >= 32): blurred at (32, 8), sharp at (33, 28).
         let pixels = try render(frame(left: Self.red, right: Self.blue), windowEffect: effect,
                                 at: [(32, 8), (33, 28)])
         #expect(pixels[0].0 > 40 && pixels[0].2 > 40, "blurred edge should mix red and blue: \(pixels[0])")
         #expect(near(pixels[1], (0, 0, 255), within: 14), "outside focus should stay blue: \(pixels[1])")
+    }
+
+    @Test func backdropBlurBlendsEdgeOutsideAndLeavesInsideSharp() throws {
+        let effect = WindowEffect(
+            focusRect: CGRect(x: 0, y: 0, width: 40, height: 16),
+            focusStrength: 1,
+            focusBlur: 8,
+            focusDim: 0,
+            focusFeather: 2,
+            focusGlow: 0,
+            style: .backdrop
+        )
+        // Edge between red (x < 32) and blue (x >= 32): sharp inside at (33, 8), blurred outside at (32, 28).
+        let pixels = try render(frame(left: Self.red, right: Self.blue), windowEffect: effect,
+                                at: [(33, 8), (32, 28)])
+        #expect(near(pixels[0], (0, 0, 255), within: 14), "inside focus should stay blue: \(pixels[0])")
+        #expect(pixels[1].0 > 40 && pixels[1].2 > 40, "outer backdrop edge should mix red and blue: \(pixels[1])")
     }
 
     @Test func revealLiftBrightensUncoveredAreaAndYieldsToFocus() throws {
@@ -145,6 +181,7 @@ struct FrameRendererTests {
             focusBlur: 0,
             focusDim: 0,
             focusFeather: 4,
+            style: .halo,
             revealRect: CGRect(x: 0, y: 0, width: 64, height: 32),
             revealStrength: 1,
             revealLift: 0.3

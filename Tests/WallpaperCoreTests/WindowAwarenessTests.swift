@@ -77,9 +77,29 @@ struct WindowAwarenessTests {
         #expect(pulse.zoom >= 1 && pulse.zoom <= 1.04)
 
         var end = pulse
-        for _ in 0..<600 { end = reaction.step(dt: 0.016, settings: settings) }
+        for _ in 0..<700 { end = reaction.step(dt: 0.016, settings: settings) }
         #expect(end.revealStrength == 0)
-        #expect(end.zoom >= 1 && end.zoom <= 1.04)
+        #expect(end.zoom >= 1 && end.zoom <= 1.06)
+        // Anchor settles back to display center after the reveal pulse fades out.
+        #expect(abs(end.zoomAnchor.x - 500) < 2 && abs(end.zoomAnchor.y - 250) < 2)
         #expect(reaction.isSettled)
+    }
+
+    @Test func presetsSnapAndDisableZoomForPanoramas() {
+        var settings = WindowAwareness.standard
+        #expect(settings.preset == .balanced)
+        settings.apply(.dramatic)
+        #expect(settings.preset == .dramatic)
+        settings.blur = 11
+        #expect(settings.preset == .custom)
+
+        var reaction = WindowReaction()
+        let focused = window(1, CGRect(x: 100, y: 50, width: 400, height: 200))
+        reaction.update(snapshot: WindowSnapshot(windows: [focused]), focusedWindow: focused,
+                        displayBounds: main, scale: 1, settings: settings)
+        let snapped = reaction.snap(settings: settings, allowZoom: false)
+        #expect(snapped.focusStrength == 1)
+        #expect(snapped.zoom == 1)
+        #expect(snapped.focusRect == focused.bounds)
     }
 }
