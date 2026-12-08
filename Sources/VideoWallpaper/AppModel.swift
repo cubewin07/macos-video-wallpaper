@@ -9,6 +9,7 @@ final class AppModel {
     let power = PowerMonitor()
     let windows = WindowGeometry()
     let clicks = ClickMonitor()
+    let companions = CompanionStage()
     /// Shown only by features that draw above other apps.
     let overlays = OverlayWindows()
     /// Called after power conditions or covered monitors change, so open views can update.
@@ -50,6 +51,7 @@ final class AppModel {
             self?.applyWindowWatching()
             self?.applyInteractive()
         }
+        player.onDisplaysChange = { [weak self] in self?.syncCompanions() }
         applyClock()
         applySettings()
         applyDockPolicy()
@@ -64,7 +66,12 @@ final class AppModel {
         windows.onChange = { [weak self] in self?.applyWindowState() }
         applyWindowWatching()
         clicks.onBareDesktopClick = { [weak self] point, displayID in
-            self?.player.triggerDesktopClick(at: point, displayID: displayID)
+            guard let self else { return }
+            if self.companionEffectsActive {
+                self.companions.handleClick(at: point, displayID: displayID)
+            } else {
+                self.player.triggerDesktopClick(at: point, displayID: displayID)
+            }
         }
         applyInteractive()
     }
@@ -75,6 +82,10 @@ final class AppModel {
 
     var interactiveEffectsActive: Bool {
         settings.interactive.isOn && !power.conditions.disablesHeavyEffects && settings.hasDesktopVideo
+    }
+
+    var companionEffectsActive: Bool {
+        interactiveEffectsActive && settings.interactive.style.isCompanion
     }
 
     /// Reads windows only while it can matter: full-screen pause or window-aware effects are on,
@@ -119,11 +130,22 @@ final class AppModel {
         let shouldListen = interactiveEffectsActive && player.isPlaying
         if shouldListen && !clicks.isRunning { clicks.start() }
         if !shouldListen && clicks.isRunning { clicks.stop() }
+        syncCompanions()
     }
 
-    /// Applies interactive slider edits live in the shader without writing settings or refreshing.
+    private func syncCompanions() {
+        companions.sync(
+            active: companionEffectsActive,
+            displayIDs: player.activeDisplayIDs,
+            pausedDisplays: player.pausedOrHiddenDisplays,
+            settings: settings.interactive
+        )
+    }
+
+    /// Applies interactive slider edits live without writing settings or refreshing.
     func previewInteractive(_ value: InteractiveWallpaper) {
         player.interactive = value
+        companions.settings = value
     }
 
     func applyDockPolicy() {

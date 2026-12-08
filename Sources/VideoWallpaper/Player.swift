@@ -68,13 +68,15 @@ final class Player {
     )
     /// Called when `isPlaying` flips (lock, sleep, battery/heat pause, or user pause).
     var onPlayingChange: (() -> Void)?
+    /// Called when connected/configured desktop displays or their pause state changes.
+    var onDisplaysChange: (() -> Void)?
 
     /// Looks drawn on every desktop video. Neutral keeps the plain layers, which cost nothing extra;
     /// turning Metal on or off swaps the layers in place, changing effects only redraws.
     var effects = VideoEffects.none {
         didSet {
             guard effects != oldValue else { return }
-            let wasMetal = !oldValue.isNeutral || windowEffectsActive || interactiveEffectsActive
+            let wasMetal = !oldValue.isNeutral || windowEffectsActive || (interactiveEffectsActive && interactive.style.usesMetalShader)
             if wasMetal != usesMetal { return swapLayers() }
             outputs.values.forEach { $0.effect?.effects = effects }
             span?.effect?.effects = effects
@@ -93,7 +95,7 @@ final class Player {
             if !windowEffectsActive {
                 lastWindowState = (WindowSnapshot(windows: []), nil, lastWindowState.spaceGeneration + 1)
             }
-            let wasMetal = !effects.isNeutral || oldValue || interactiveEffectsActive
+            let wasMetal = !effects.isNeutral || oldValue || (interactiveEffectsActive && interactive.style.usesMetalShader)
             if wasMetal != usesMetal { return swapLayers() }
             if !windowEffectsActive {
                 pushWindows(snapshot: lastWindowState.snapshot, focusedWindow: lastWindowState.focusedWindow,
@@ -104,6 +106,8 @@ final class Player {
     var interactive = InteractiveWallpaper.standard {
         didSet {
             guard interactive != oldValue else { return }
+            let wasMetal = !effects.isNeutral || windowEffectsActive || (interactiveEffectsActive && oldValue.style.usesMetalShader)
+            if wasMetal != usesMetal { return swapLayers() }
             outputs.values.forEach { $0.effect?.interactive = interactive }
             span?.effect?.interactive = interactive
         }
@@ -111,13 +115,15 @@ final class Player {
     var interactiveEffectsActive = false {
         didSet {
             guard interactiveEffectsActive != oldValue else { return }
-            let wasMetal = !effects.isNeutral || windowEffectsActive || oldValue
+            let wasMetal = !effects.isNeutral || windowEffectsActive || (oldValue && interactive.style.usesMetalShader)
             if wasMetal != usesMetal { return swapLayers() }
             outputs.values.forEach { $0.effect?.interactiveEffectsActive = interactiveEffectsActive }
             span?.effect?.interactiveEffectsActive = interactiveEffectsActive
         }
     }
-    private var usesMetal: Bool { !effects.isNeutral || windowEffectsActive || interactiveEffectsActive }
+    private var usesMetal: Bool {
+        !effects.isNeutral || windowEffectsActive || (interactiveEffectsActive && interactive.style.usesMetalShader)
+    }
 
     /// Made once, when effects are first used.
     private lazy var renderer: FrameRenderer? = {
@@ -243,6 +249,21 @@ final class Player {
         return isPlaying && !span.windows.keys.allSatisfy { coveredDisplays.contains($0) }
     }
 
+    var activeDisplayIDs: Set<String> {
+        Set(outputs.keys).union(span.map { Array($0.windows.keys) } ?? [])
+    }
+
+    var pausedOrHiddenDisplays: Set<String> {
+        var result: Set<String> = []
+        for id in outputs.keys where !shouldPlay(id) { result.insert(id) }
+        if let span {
+            for id in span.windows.keys where !spanShouldPlay || coveredDisplays.contains(id) {
+                result.insert(id)
+            }
+        }
+        return result
+    }
+
     private func updatePlayback() {
         for (id, output) in outputs {
             shouldPlay(id) ? output.player.play() : output.player.pause()
@@ -252,6 +273,7 @@ final class Player {
             spanShouldPlay ? span.player.play() : span.player.pause()
             span.effect?.isPaused = !spanShouldPlay
         }
+        onDisplaysChange?()
     }
 
     /// Matches the windows to the connected monitors. Unchanged videos keep playing.
@@ -301,6 +323,7 @@ final class Player {
             pushWindows(snapshot: lastWindowState.snapshot, focusedWindow: lastWindowState.focusedWindow,
                         spaceGeneration: lastWindowState.spaceGeneration)
         }
+        onDisplaysChange?()
         log("showing \(outputs.count) window(s)")
     }
 

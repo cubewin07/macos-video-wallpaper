@@ -1,60 +1,128 @@
 import SwiftUI
 import WallpaperCore
 
-/// Inline style and intensity controls for interactive bare-desktop clicks (#17).
+/// Inline style and tuning controls for interactive bare-desktop effects & companions (#17).
 struct InteractiveControls: View {
     @Bindable var store: GalleryStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text("Style").font(.caption).frame(width: 64, alignment: .leading)
-                Picker("", selection: Binding(
-                    get: { store.interactive.style },
-                    set: { style in store.setInteractive { $0.style = style } }
-                )) {
-                    Text("Ripple").tag(InteractiveWallpaper.Style.ripple)
-                    Text("Bloom").tag(InteractiveWallpaper.Style.bloom)
-                    Text("Sparks").tag(InteractiveWallpaper.Style.sparks)
+                Text("Effects").font(.caption).frame(width: 64, alignment: .leading)
+                HStack(spacing: 4) {
+                    styleButton("Ripple", style: .ripple)
+                    styleButton("Bloom", style: .bloom)
+                    styleButton("Sparks", style: .sparks)
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .controlSize(.small)
             }
 
             HStack(spacing: 8) {
-                Text("Strength").font(.caption).frame(width: 64, alignment: .leading)
-                Slider(value: liveBinding(\.strength), in: 0.2...1.5) { editing in
-                    if !editing { store.commitInteractive() }
+                Text("Companion").font(.caption).frame(width: 64, alignment: .leading)
+                HStack(spacing: 4) {
+                    styleButton("Spirit Fox", icon: "pawprint.fill", style: .fox)
+                    styleButton("Koi Pond", icon: "fish.fill", style: .koi)
                 }
-                .controlSize(.mini)
-                Text("\(Int((store.interactive.strength * 100).rounded()))%")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .frame(width: 44, alignment: .trailing)
             }
 
-            HStack(spacing: 8) {
-                Text("Radius").font(.caption).frame(width: 64, alignment: .leading)
-                Slider(value: liveBinding(\.size), in: 140...600) { editing in
-                    if !editing { store.commitInteractive() }
+            if store.interactive.style.isCompanion {
+                HStack(spacing: 8) {
+                    Text("Energy").font(.caption).frame(width: 64, alignment: .leading)
+                    Slider(value: liveBinding(\.strength), in: 0.4...1.5) { editing in
+                        if !editing { store.commitInteractive() }
+                    }
+                    .controlSize(.mini)
+                    Text("\(Int((store.interactive.strength * 100).rounded()))%")
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, alignment: .trailing)
                 }
-                .controlSize(.mini)
-                Text("\(Int(store.interactive.size.rounded())) pt")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .frame(width: 44, alignment: .trailing)
+
+                HStack(spacing: 8) {
+                    Text("Scale").font(.caption).frame(width: 64, alignment: .leading)
+                    Slider(value: liveBinding(\.size), in: 140...600) { editing in
+                        if !editing { store.commitInteractive() }
+                    }
+                    .controlSize(.mini)
+                    Text(String(format: "%.2fx", FoxCompanion.scaleFactor(for: store.interactive.size)))
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, alignment: .trailing)
+                }
+            } else {
+                HStack(spacing: 8) {
+                    Text("Strength").font(.caption).frame(width: 64, alignment: .leading)
+                    Slider(value: liveBinding(\.strength), in: 0.2...1.5) { editing in
+                        if !editing { store.commitInteractive() }
+                    }
+                    .controlSize(.mini)
+                    Text("\(Int((store.interactive.strength * 100).rounded()))%")
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, alignment: .trailing)
+                }
+
+                HStack(spacing: 8) {
+                    Text("Radius").font(.caption).frame(width: 64, alignment: .leading)
+                    Slider(value: liveBinding(\.size), in: 140...600) { editing in
+                        if !editing { store.commitInteractive() }
+                    }
+                    .controlSize(.mini)
+                    Text("\(Int(store.interactive.size.rounded())) pt")
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, alignment: .trailing)
+                }
             }
 
-            Text("Click anywhere on bare desktop to trigger ripples, light pulses, or sparks. Auto-off on battery or heat.")
+            Text(caption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.leading, 4)
         .padding(.top, 2)
+    }
+
+    private var caption: String {
+        switch store.interactive.style {
+        case .fox:
+            "Click desktop to drop a firefly for the fox to chase, click the fox to pet it, or double-click to make it flip. Auto-off on battery or heat."
+        case .koi:
+            "Click desktop to drop treats for the koi school to chase, or click a koi to make it splash. Auto-off on battery or heat."
+        case .ripple, .bloom, .sparks:
+            "Click anywhere on bare desktop to trigger ripples, light pulses, or sparks. Auto-off on battery or heat."
+        }
+    }
+
+    private func styleButton(_ title: String, icon: String? = nil, style: InteractiveWallpaper.Style) -> some View {
+        let selected = store.interactive.style == style
+        return Button {
+            store.setInteractive { $0.style = style }
+        } label: {
+            HStack(spacing: 3) {
+                if let icon { Image(systemName: icon) }
+                Text(title)
+            }
+            .font(.caption)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 4)
+            .padding(.horizontal, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(selected ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.10))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 1)
+            )
+            .foregroundStyle(selected ? Color.accentColor : Color.primary)
+        }
+        .buttonStyle(.plain)
     }
 
     private func liveBinding(_ key: WritableKeyPath<InteractiveWallpaper, Double>) -> Binding<Double> {
