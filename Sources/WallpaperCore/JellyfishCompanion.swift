@@ -32,13 +32,15 @@ public struct JellyfishCompanion: Equatable, Sendable {
     }
 
     public struct Jelly: Equatable, Sendable {
-        public static let tentacleCount = 4
-        public static let tentacleJoints = 7
+        public static let tentacleCount = 6
+        public static let tentacleJoints = 8
 
         public var species: Species
         public var position: CGPoint
         public var velocity: CGPoint
         public var heading: Double
+        public var angularVelocity: Double
+        public var bellContraction: Double
         public var bellRadius: Double
         public var pulsePhase: Double
         public var pulseSpeed: Double
@@ -47,6 +49,7 @@ public struct JellyfishCompanion: Equatable, Sendable {
         public var wanderPhase: Double
         public var driftFreq: Double
         public var tentacles: [[CGPoint]]
+        fileprivate var recoilHeading: Double?
 
         public init(
             species: Species,
@@ -62,6 +65,8 @@ public struct JellyfishCompanion: Equatable, Sendable {
             self.position = position
             self.velocity = CGPoint(x: cos(heading) * 18, y: sin(heading) * 18)
             self.heading = heading
+            self.angularVelocity = 0
+            self.bellContraction = 0
             self.bellRadius = bellRadius
             self.pulsePhase = pulsePhase
             self.pulseSpeed = pulseSpeed
@@ -70,6 +75,7 @@ public struct JellyfishCompanion: Equatable, Sendable {
             self.wanderPhase = wanderPhase
             self.driftFreq = driftFreq
             self.tentacles = Self.defaultTentacles(from: position, heading: heading, bellRadius: bellRadius, scale: 1)
+            self.recoilHeading = nil
         }
 
         public static func tentacleSegmentLength(bellRadius: Double, scale: Double) -> Double {
@@ -82,11 +88,11 @@ public struct JellyfishCompanion: Equatable, Sendable {
             let backY = -sin(heading)
             let perpX = -sin(heading)
             let perpY = cos(heading)
-            let offsets: [Double] = [-0.55, -0.18, 0.18, 0.55]
+            let offsets: [Double] = [-0.68, -0.34, -0.14, 0.14, 0.34, 0.68]
             return offsets.map { frac in
                 let root = CGPoint(
-                    x: pos.x + backX * (bellRadius * 0.25 * scale) + perpX * (bellRadius * frac * scale),
-                    y: pos.y + backY * (bellRadius * 0.25 * scale) + perpY * (bellRadius * frac * scale)
+                    x: pos.x + backX * (bellRadius * 0.22 * scale) + perpX * (bellRadius * frac * scale),
+                    y: pos.y + backY * (bellRadius * 0.22 * scale) + perpY * (bellRadius * frac * scale)
                 )
                 return (0..<tentacleJoints).map { j in
                     CGPoint(x: root.x + backX * seg * Double(j),
@@ -187,10 +193,15 @@ public struct JellyfishCompanion: Equatable, Sendable {
         for i in jellies.indices {
             let dist = hypot(point.x - jellies[i].position.x, point.y - jellies[i].position.y)
             if dist <= jellies[i].bellRadius * 1.35 * scale {
-                jellies[i].recoilTimer = 0.85
+                jellies[i].recoilTimer = 1.0
                 jellies[i].glowBoost = 1.0
                 let away = atan2(jellies[i].position.y - point.y, jellies[i].position.x - point.x)
-                jellies[i].heading = CompanionMath.blendAngle(jellies[i].heading, away, weight: 0.75)
+                jellies[i].recoilHeading = away
+                let rawCycle = jellies[i].pulsePhase / (2.0 * .pi)
+                let u = rawCycle - floor(rawCycle)
+                if u > 0.45 {
+                    jellies[i].pulsePhase = floor(rawCycle + 1.0) * 2.0 * .pi + 0.12
+                }
                 recoiledAny = true
             }
         }
@@ -238,8 +249,8 @@ public struct JellyfishCompanion: Equatable, Sendable {
 
         let snapshot = jellies
         let center = CGPoint(x: bounds.width * 0.5, y: bounds.height * 0.5)
-        let marginX = min(85.0, bounds.width * 0.16)
-        let marginY = min(90.0, bounds.height * 0.17)
+        let marginX = max(90.0, bounds.width * 0.22)
+        let marginY = max(90.0, bounds.height * 0.22)
         let minDim = min(bounds.width, bounds.height)
 
         for i in jellies.indices {
@@ -247,21 +258,45 @@ public struct JellyfishCompanion: Equatable, Sendable {
             jellies[i].glowBoost = max(0, jellies[i].glowBoost - dt * 0.85)
             if jellies[i].recoilTimer > 0 {
                 jellies[i].recoilTimer = max(0, jellies[i].recoilTimer - dt)
+                if jellies[i].recoilTimer == 0 {
+                    jellies[i].recoilHeading = nil
+                }
             }
 
-            let pulseRate = jellies[i].pulseSpeed * energy * (jellies[i].recoilTimer > 0 ? 1.85 : 1.0)
+            let pulseRate = jellies[i].pulseSpeed * energy * (jellies[i].recoilTimer > 0 ? 1.65 : 1.0)
             jellies[i].pulsePhase += dt * pulseRate
 
+            // Asymmetric medusa contraction-and-glide waveform
+            let rawCycle = jellies[i].pulsePhase / (2.0 * .pi)
+            let u = rawCycle - floor(rawCycle)
+            let contraction: Double
+            if u < 0.28 {
+                contraction = sin((u / 0.28) * (.pi * 0.5))
+            } else if u < 0.76 {
+                contraction = 0.5 * (1.0 + cos(((u - 0.28) / 0.48) * .pi))
+            } else {
+                contraction = 0.0
+            }
+            jellies[i].bellContraction = contraction
+            let jetPulse = u < 0.34 ? pow(sin((u / 0.34) * .pi), 1.6) : 0.0
+
             var desiredHeading = jellies[i].heading
-            if jellies[i].recoilTimer <= 0 && !plankton.isEmpty {
+            if let recoilHeading = jellies[i].recoilHeading, jellies[i].recoilTimer > 0 {
+                desiredHeading = recoilHeading
+            } else if !plankton.isEmpty {
                 let targetIdx = nearestPlanktonIndex(for: jellies[i].position, bias: i)
                 let target = plankton[targetIdx].position
                 desiredHeading = atan2(target.y - jellies[i].position.y, target.x - jellies[i].position.x)
-            } else if jellies[i].recoilTimer <= 0 {
+            } else {
                 switch currentPattern {
                 case .risingCurrent:
-                    let target = -.pi * 0.5 + sin(jellies[i].wanderPhase * jellies[i].driftFreq) * 0.85
-                    desiredHeading = CompanionMath.blendAngle(jellies[i].heading, target, weight: 0.45)
+                    let pos = jellies[i].position
+                    let sway = sin(jellies[i].wanderPhase * jellies[i].driftFreq + Double(i) * 1.1)
+                    if pos.y > bounds.height * 0.42 {
+                        desiredHeading = -.pi * 0.5 + sway * 0.72 + orbitDirection * 0.22
+                    } else {
+                        desiredHeading = (orbitDirection > 0 ? -0.15 : .pi + 0.15) + sway * 0.55
+                    }
                 case .gyre:
                     let dx = jellies[i].position.x - center.x
                     let dy = jellies[i].position.y - center.y
@@ -269,19 +304,21 @@ public struct JellyfishCompanion: Equatable, Sendable {
                     let dist = max(1.0, hypot(dx, dy))
                     let tangent = radial + orbitDirection * (.pi * 0.5)
                     let targetR = minDim * (0.28 + 0.06 * Double(i % 2))
-                    let pull = min(0.5, max(-0.3, (dist - targetR) / max(1, minDim * 0.4)))
+                    let pull = min(0.55, max(-0.35, (dist - targetR) / max(1, minDim * 0.40)))
                     desiredHeading = CompanionMath.blendAngle(tangent, radial + .pi, weight: pull)
                 case .pendulumDrift:
-                    let sway = sin(jellies[i].wanderPhase * jellies[i].driftFreq) * 1.15
-                        + cos(jellies[i].wanderPhase * 0.25 + Double(i)) * 0.45
-                    desiredHeading = jellies[i].heading + sway * dt * 1.1
+                    let targetX = center.x + sin(jellies[i].wanderPhase * jellies[i].driftFreq + Double(i)) * (bounds.width * 0.32)
+                    let targetY = center.y + cos(jellies[i].wanderPhase * 0.35 + Double(i) * 1.3) * (bounds.height * 0.24)
+                    desiredHeading = atan2(targetY - jellies[i].position.y, targetX - jellies[i].position.x)
                 case .floatingBloom:
                     let dx = jellies[i].position.x - center.x
                     let dy = jellies[i].position.y - center.y
                     let outAngle = atan2(dy, dx)
-                    let wave = sin(jellies[i].wanderPhase * 0.42 + Double(i) * 0.9)
-                    let bloomAngle = wave >= 0 ? outAngle + orbitDirection * 0.65 : outAngle + .pi - orbitDirection * 0.65
-                    desiredHeading = CompanionMath.blendAngle(jellies[i].heading, bloomAngle, weight: 0.35)
+                    let wave = sin(jellies[i].wanderPhase * 0.36 + Double(i) * 1.1)
+                    let bloomAngle = wave >= 0
+                        ? outAngle + orbitDirection * 0.85
+                        : outAngle + .pi - orbitDirection * 0.85
+                    desiredHeading = bloomAngle
                 }
             }
 
@@ -290,37 +327,57 @@ public struct JellyfishCompanion: Equatable, Sendable {
                 let dx = jellies[i].position.x - other.position.x
                 let dy = jellies[i].position.y - other.position.y
                 let d = hypot(dx, dy)
-                let avoid = (jellies[i].bellRadius + other.bellRadius) * 1.45 * scale
+                let avoid = (jellies[i].bellRadius + other.bellRadius) * 1.55 * scale
                 if d > 1 && d < avoid {
                     let away = atan2(dy, dx)
                     desiredHeading = CompanionMath.blendAngle(desiredHeading, away, weight: (avoid - d) / avoid * 0.55)
                 }
             }
 
-            // Smooth boundary steering back into view
+            // Continuous quadratic boundary steering field (no sharp edge cliff)
             let pos = jellies[i].position
-            if pos.x < marginX || pos.x > bounds.width - marginX
-                || pos.y < marginY || pos.y > bounds.height - marginY {
+            let leftF = max(0, (marginX - pos.x) / marginX)
+            let rightF = max(0, (pos.x - (bounds.width - marginX)) / marginX)
+            let topF = max(0, (marginY - pos.y) / marginY)
+            let bottomF = max(0, (pos.y - (bounds.height - marginY)) / marginY)
+            let edgeFactor = min(1.0, hypot(max(leftF, rightF), max(topF, bottomF)))
+            if edgeFactor > 0.001 {
                 let inward = atan2(center.y - pos.y, center.x - pos.x)
-                desiredHeading = CompanionMath.blendAngle(desiredHeading, inward, weight: 0.72)
+                desiredHeading = CompanionMath.blendAngle(desiredHeading, inward, weight: edgeFactor * edgeFactor * 0.88)
             }
 
-            let turnRate = (jellies[i].recoilTimer > 0 ? 3.6 : (!plankton.isEmpty ? 2.4 : 1.3)) * energy
-            jellies[i].heading = CompanionMath.stepAngle(from: jellies[i].heading, to: desiredHeading, maxDelta: turnRate * dt)
+            // Damped angular inertia turning organically during bell pulses
+            let angleErr = atan2(sin(desiredHeading - jellies[i].heading), cos(desiredHeading - jellies[i].heading))
+            let turnAuthority = jellies[i].recoilTimer > 0 ? 1.0 : (0.35 + 0.65 * contraction)
+            let torqueGain = (jellies[i].recoilTimer > 0 ? 7.5 : (!plankton.isEmpty ? 6.2 : 4.2)) * energy
+            jellies[i].angularVelocity += angleErr * torqueGain * turnAuthority * dt
+            jellies[i].angularVelocity *= exp(-4.2 * dt)
+            let maxOmega = ((jellies[i].recoilTimer > 0 || !plankton.isEmpty) ? 1.55 : 0.85) * energy
+            jellies[i].angularVelocity = min(maxOmega, max(-maxOmega, jellies[i].angularVelocity))
+            jellies[i].heading += jellies[i].angularVelocity * dt
 
-            // Bell-pulse propulsion: thrust during contraction, coast with water drag
-            let contraction = max(0.0, sin(jellies[i].pulsePhase))
-            let thrust = (jellies[i].recoilTimer > 0 ? 155.0 : (!plankton.isEmpty ? 95.0 : 62.0)) * energy
-            let boost = 14.0 * energy + contraction * contraction * thrust
-            let targetVx = cos(jellies[i].heading) * boost
-            let targetVy = sin(jellies[i].heading) * boost
-            let drag = min(1, dt * 3.2)
-            jellies[i].velocity.x += (targetVx - jellies[i].velocity.x) * drag
-            jellies[i].velocity.y += (targetVy - jellies[i].velocity.y) * drag
+            // Jet propulsion during squeeze + viscous forward glide & lateral water-drag damping
+            let thrust = (jellies[i].recoilTimer > 0 ? 185.0 : (!plankton.isEmpty ? 120.0 : 85.0)) * energy
+            let fwdX = cos(jellies[i].heading)
+            let fwdY = sin(jellies[i].heading)
+            let perpX = -fwdY
+            let perpY = fwdX
+
+            jellies[i].velocity.x += fwdX * (jetPulse * thrust * 2.4 + 10.0 * energy) * dt
+            jellies[i].velocity.y += fwdY * (jetPulse * thrust * 2.4 + 10.0 * energy) * dt
+
+            let vFwd = jellies[i].velocity.x * fwdX + jellies[i].velocity.y * fwdY
+            let vLat = jellies[i].velocity.x * perpX + jellies[i].velocity.y * perpY
+            let dampedFwd = vFwd * exp(-1.65 * dt)
+            let dampedLat = vLat * exp(-4.8 * dt)
+            jellies[i].velocity = CGPoint(
+                x: fwdX * dampedFwd + perpX * dampedLat,
+                y: fwdY * dampedFwd + perpY * dampedLat
+            )
 
             jellies[i].position.x += jellies[i].velocity.x * dt
             jellies[i].position.y += jellies[i].velocity.y * dt
-            jellies[i].position = clampToSafeArea(jellies[i].position)
+            jellies[i].position = clampToOuterBounds(jellies[i].position)
 
             // Absorb nearby plankton
             let absorbRadius = jellies[i].bellRadius * 1.15 * scale
@@ -362,11 +419,14 @@ public struct JellyfishCompanion: Equatable, Sendable {
         let jelly = jellies[index]
         let r = jelly.bellRadius * scale
         let segLen = Jelly.tentacleSegmentLength(bellRadius: jelly.bellRadius, scale: scale)
-        let backX = -cos(jelly.heading)
-        let backY = -sin(jelly.heading)
-        let perpX = -sin(jelly.heading)
-        let perpY = cos(jelly.heading)
-        let offsets: [Double] = [-0.55, -0.18, 0.18, 0.55]
+        let fwdX = cos(jelly.heading)
+        let fwdY = sin(jelly.heading)
+        let backX = -fwdX
+        let backY = -fwdY
+        let perpX = -fwdY
+        let perpY = fwdX
+        let offsets: [Double] = [-0.68, -0.34, -0.14, 0.14, 0.34, 0.68]
+        let rimFactor = 1.0 - 0.16 * jelly.bellContraction
 
         if jellies[index].tentacles.count != Jelly.tentacleCount {
             jellies[index].tentacles = Jelly.defaultTentacles(
@@ -382,8 +442,8 @@ public struct JellyfishCompanion: Equatable, Sendable {
             }
             let frac = offsets[t]
             let root = CGPoint(
-                x: jelly.position.x + backX * (r * 0.25) + perpX * (r * frac),
-                y: jelly.position.y + backY * (r * 0.25) + perpY * (r * frac)
+                x: jelly.position.x + backX * (r * 0.22) + perpX * (r * frac * rimFactor),
+                y: jelly.position.y + backY * (r * 0.22) + perpY * (r * frac * rimFactor)
             )
             jellies[index].tentacles[t][0] = root
 
@@ -401,13 +461,27 @@ public struct JellyfishCompanion: Equatable, Sendable {
                     dy /= d
                 }
 
+                // Prevent joint 1 from clipping into the front of the bell dome
+                if joint == 1 {
+                    let fwdDot = dx * fwdX + dy * fwdY
+                    if fwdDot > -0.25 {
+                        dx += backX * (fwdDot + 0.45)
+                        dy += backY * (fwdDot + 0.45)
+                        let ld = max(0.0001, hypot(dx, dy))
+                        dx /= ld
+                        dy /= ld
+                    }
+                }
+
+                let localPerpX = -dy
+                let localPerpY = dx
                 let jointFrac = Double(joint) / Double(Jelly.tentacleJoints - 1)
-                let wave = sin(jelly.pulsePhase - jointFrac * 3.1 + Double(t) * 0.8) * (4.0 * jointFrac * scale)
-                let driftX = backX * 14 * scale + perpX * wave * 4
-                let driftY = backY * 14 * scale + perpY * wave * 4
+                let wave = sin(jelly.pulsePhase - jointFrac * 3.2 + Double(t) * 0.85) * (10.0 * jointFrac * scale)
+                let driftX = localPerpX * wave * dt
+                let driftY = localPerpY * wave * dt + (4.0 * scale * dt)
                 let candidate = CGPoint(
-                    x: prev.x + dx * segLen + driftX * dt,
-                    y: prev.y + dy * segLen + driftY * dt
+                    x: prev.x + dx * segLen + driftX,
+                    y: prev.y + dy * segLen + driftY
                 )
                 let nx = candidate.x - prev.x
                 let ny = candidate.y - prev.y
@@ -450,6 +524,14 @@ public struct JellyfishCompanion: Equatable, Sendable {
         return CGPoint(
             x: min(maxX, max(minX, point.x)),
             y: min(maxY, max(minY, point.y))
+        )
+    }
+
+    private func clampToOuterBounds(_ point: CGPoint) -> CGPoint {
+        let pad = 35.0
+        return CGPoint(
+            x: min(max(pad, point.x), bounds.width - pad),
+            y: min(max(pad, point.y), bounds.height - pad)
         )
     }
 

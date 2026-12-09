@@ -62,6 +62,40 @@ struct NewCompanionsTests {
         #expect(avgDist > 60)
     }
 
+    @Test func jellyfishTurnsSmoothlyWithoutSnapsOrEdgeFlipping() {
+        let settings = InteractiveWallpaper(isOn: true, style: .jellyfish, strength: 1.0, size: 320)
+        var sim = JellyfishCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 0, seed: 123)
+        var prevHeadings = sim.jellies.map(\.heading)
+        var prevDeltas = [Double](repeating: 0, count: sim.jellies.count)
+        var rapidReversals = 0
+
+        for tick in 0..<180 {
+            if tick == 20 {
+                // Click directly in front of jelly 0 to trigger a recoil turn
+                let target = CGPoint(
+                    x: sim.jellies[0].position.x + cos(sim.jellies[0].heading) * 12,
+                    y: sim.jellies[0].position.y + sin(sim.jellies[0].heading) * 12
+                )
+                sim.handleClick(at: target, settings: settings)
+            }
+            sim.step(dt: 0.03, settings: settings)
+            for idx in sim.jellies.indices {
+                let delta = atan2(
+                    sin(sim.jellies[idx].heading - prevHeadings[idx]),
+                    cos(sim.jellies[idx].heading - prevHeadings[idx])
+                )
+                #expect(abs(delta) <= 0.12)
+                #expect(sim.jellies[idx].bellContraction >= 0 && sim.jellies[idx].bellContraction <= 1.0001)
+                if tick > 25 && delta * prevDeltas[idx] < -0.0002 {
+                    rapidReversals += 1
+                }
+                prevHeadings[idx] = sim.jellies[idx].heading
+                prevDeltas[idx] = delta
+            }
+        }
+        #expect(rapidReversals < 6)
+    }
+
     @Test func butterfliesBloomPerchScatterAndBounds() {
         let settings = InteractiveWallpaper(isOn: true, style: .butterflies, strength: 1.0, size: 320)
         var sim = ButterflyCompanion(bounds: CGSize(width: 1400, height: 900), monitorIndex: 0, seed: 77)

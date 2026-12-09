@@ -106,8 +106,8 @@ extension CompanionCanvasView {
     private func drawJellyfish(_ jelly: JellyfishCompanion.Jelly, scale: Double, in ctx: CGContext) {
         let palette = JellyPalette.palette(for: jelly.species)
         let r = jelly.bellRadius * scale
-        let pulse = sin(jelly.pulsePhase)
-        let haloIntensity = 0.20 + 0.08 * max(0, pulse) + 0.22 * jelly.glowBoost
+        let contraction = jelly.bellContraction
+        let haloIntensity = 0.18 + 0.12 * contraction + 0.22 * jelly.glowBoost
 
         // Ambient bioluminescent halo
         let space = CGColorSpaceCreateDeviceRGB()
@@ -123,7 +123,7 @@ extension CompanionCanvasView {
                                    endCenter: jelly.position, endRadius: r * 2.15, options: [])
         }
 
-        // Trailing articulated tentacles
+        // Trailing fluid-drag tentacles (indices 0,1,4,5 outer filaments; indices 2,3 ruffled oral arms)
         ctx.saveGState()
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
@@ -139,50 +139,40 @@ extension CompanionCanvasView {
             if let last = tentacle.last {
                 path.addLine(to: last)
             }
-            let isInner = tIndex == 1 || tIndex == 2
-            ctx.setStrokeColor(palette.tentacleColor.withAlphaComponent(isInner ? 0.65 : 0.48).cgColor)
-            ctx.setLineWidth(CGFloat((isInner ? 2.4 : 1.7) * scale))
-            ctx.addPath(path)
-            ctx.strokePath()
+
+            let isOralArm = (tIndex == 2 || tIndex == 3)
+            if isOralArm {
+                // Lush translucent ruffled oral arm + bright inner silk ribbon highlight
+                ctx.setStrokeColor(palette.coreGlow.withAlphaComponent(0.36).cgColor)
+                ctx.setLineWidth(CGFloat(4.6 * scale))
+                ctx.addPath(path)
+                ctx.strokePath()
+
+                ctx.setStrokeColor(palette.tentacleColor.withAlphaComponent(0.68).cgColor)
+                ctx.setLineWidth(CGFloat(2.2 * scale))
+                ctx.addPath(path)
+                ctx.strokePath()
+            } else {
+                ctx.setStrokeColor(palette.tentacleColor.withAlphaComponent(0.52).cgColor)
+                ctx.setLineWidth(CGFloat(1.7 * scale))
+                ctx.addPath(path)
+                ctx.strokePath()
+
+                if let tip = tentacle.last {
+                    ctx.setFillColor(palette.coreGlow.withAlphaComponent(0.58 + 0.30 * jelly.glowBoost).cgColor)
+                    ctx.fillEllipse(in: CGRect(x: tip.x - 1.8 * scale, y: tip.y - 1.8 * scale,
+                                               width: 3.6 * scale, height: 3.6 * scale))
+                }
+            }
         }
         ctx.restoreGState()
-
-        // Two central ruffled oral arms
-        let backX = -cos(jelly.heading)
-        let backY = -sin(jelly.heading)
-        let perpX = -sin(jelly.heading)
-        let perpY = cos(jelly.heading)
-        for sign in [-1.0, 1.0] {
-            let armLen = r * 1.45
-            let sway = sin(jelly.pulsePhase * 1.2 + sign * 0.9) * r * 0.25
-            let root = CGPoint(
-                x: jelly.position.x + perpX * r * 0.16 * sign + backX * r * 0.15,
-                y: jelly.position.y + perpY * r * 0.16 * sign + backY * r * 0.15
-            )
-            let mid = CGPoint(
-                x: root.x + backX * armLen * 0.55 + perpX * (sway + sign * r * 0.12),
-                y: root.y + backY * armLen * 0.55 + perpY * (sway + sign * r * 0.12)
-            )
-            let tip = CGPoint(
-                x: root.x + backX * armLen + perpX * (-sway * 0.6 + sign * r * 0.08),
-                y: root.y + backY * armLen + perpY * (-sway * 0.6 + sign * r * 0.08)
-            )
-            let arm = CGMutablePath()
-            arm.move(to: root)
-            arm.addQuadCurve(to: tip, control: mid)
-            ctx.setStrokeColor(palette.coreGlow.withAlphaComponent(0.45).cgColor)
-            ctx.setLineWidth(CGFloat(3.4 * scale))
-            ctx.setLineCap(.round)
-            ctx.addPath(arm)
-            ctx.strokePath()
-        }
 
         // Sculpted domed bell oriented along heading
         ctx.saveGState()
         ctx.translateBy(x: jelly.position.x, y: jelly.position.y)
         ctx.rotate(by: jelly.heading + .pi * 0.5)
-        let radialScale = 1.0 - 0.14 * pulse
-        let axialScale = 1.0 + 0.12 * pulse
+        let radialScale = 1.0 - 0.18 * contraction
+        let axialScale = 1.0 + 0.15 * contraction
         ctx.scaleBy(x: CGFloat(radialScale), y: CGFloat(axialScale))
 
         let bell = CGMutablePath()
