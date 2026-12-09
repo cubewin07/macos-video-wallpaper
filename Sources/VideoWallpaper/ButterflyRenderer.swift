@@ -6,6 +6,9 @@ extension CompanionCanvasView {
     private struct ButterflyPalette {
         let primary: NSColor
         let secondary: NSColor
+        let ventralPrimary: NSColor
+        let ventralSecondary: NSColor
+        let ventralAccent: NSColor
         let border: NSColor
         let vein: NSColor
         let spot: NSColor
@@ -19,6 +22,9 @@ extension CompanionCanvasView {
                 return ButterflyPalette(
                     primary: NSColor(red: 0.08, green: 0.50, blue: 0.96, alpha: 1),
                     secondary: NSColor(red: 0.42, green: 0.90, blue: 1.0, alpha: 1),
+                    ventralPrimary: NSColor(red: 0.28, green: 0.19, blue: 0.13, alpha: 1),
+                    ventralSecondary: NSColor(red: 0.46, green: 0.34, blue: 0.24, alpha: 1),
+                    ventralAccent: NSColor(red: 0.92, green: 0.80, blue: 0.54, alpha: 1),
                     border: NSColor(red: 0.05, green: 0.09, blue: 0.22, alpha: 0.94),
                     vein: NSColor(red: 0.06, green: 0.14, blue: 0.34, alpha: 0.44),
                     spot: NSColor(red: 0.88, green: 0.97, blue: 1.0, alpha: 0.95),
@@ -30,6 +36,9 @@ extension CompanionCanvasView {
                 return ButterflyPalette(
                     primary: NSColor(red: 0.96, green: 0.40, blue: 0.07, alpha: 1),
                     secondary: NSColor(red: 1.0, green: 0.72, blue: 0.18, alpha: 1),
+                    ventralPrimary: NSColor(red: 0.92, green: 0.66, blue: 0.28, alpha: 1),
+                    ventralSecondary: NSColor(red: 0.98, green: 0.84, blue: 0.54, alpha: 1),
+                    ventralAccent: NSColor(red: 1.0, green: 0.95, blue: 0.82, alpha: 1),
                     border: NSColor(red: 0.09, green: 0.07, blue: 0.06, alpha: 0.96),
                     vein: NSColor(red: 0.09, green: 0.07, blue: 0.06, alpha: 0.88),
                     spot: NSColor(red: 1.0, green: 0.97, blue: 0.90, alpha: 0.96),
@@ -41,6 +50,9 @@ extension CompanionCanvasView {
                 return ButterflyPalette(
                     primary: NSColor(red: 0.54, green: 0.92, blue: 0.67, alpha: 1),
                     secondary: NSColor(red: 0.88, green: 0.99, blue: 0.85, alpha: 1),
+                    ventralPrimary: NSColor(red: 0.76, green: 0.90, blue: 0.74, alpha: 1),
+                    ventralSecondary: NSColor(red: 0.92, green: 0.96, blue: 0.88, alpha: 1),
+                    ventralAccent: NSColor(red: 0.98, green: 0.86, blue: 0.48, alpha: 1),
                     border: NSColor(red: 0.54, green: 0.22, blue: 0.38, alpha: 0.86),
                     vein: NSColor(red: 0.40, green: 0.74, blue: 0.50, alpha: 0.45),
                     spot: NSColor(red: 1.0, green: 0.84, blue: 0.36, alpha: 0.95),
@@ -52,6 +64,9 @@ extension CompanionCanvasView {
                 return ButterflyPalette(
                     primary: NSColor(red: 0.99, green: 0.64, blue: 0.80, alpha: 1),
                     secondary: NSColor(red: 1.0, green: 0.94, blue: 0.96, alpha: 1),
+                    ventralPrimary: NSColor(red: 0.92, green: 0.78, blue: 0.82, alpha: 1),
+                    ventralSecondary: NSColor(red: 0.98, green: 0.92, blue: 0.90, alpha: 1),
+                    ventralAccent: NSColor(red: 0.98, green: 0.54, blue: 0.66, alpha: 1),
                     border: NSColor(red: 0.30, green: 0.11, blue: 0.22, alpha: 0.92),
                     vein: NSColor(red: 0.36, green: 0.15, blue: 0.26, alpha: 0.46),
                     spot: NSColor(red: 1.0, green: 0.40, blue: 0.58, alpha: 0.94),
@@ -63,6 +78,9 @@ extension CompanionCanvasView {
                 return ButterflyPalette(
                     primary: NSColor(red: 0.86, green: 0.95, blue: 1.0, alpha: 1),
                     secondary: NSColor(red: 1.0, green: 0.90, blue: 0.95, alpha: 1),
+                    ventralPrimary: NSColor(red: 0.84, green: 0.82, blue: 0.78, alpha: 1),
+                    ventralSecondary: NSColor(red: 0.92, green: 0.89, blue: 0.84, alpha: 1),
+                    ventralAccent: NSColor(red: 0.60, green: 0.34, blue: 0.26, alpha: 1),
                     border: NSColor(red: 0.44, green: 0.22, blue: 0.18, alpha: 0.90),
                     vein: NSColor(red: 0.44, green: 0.22, blue: 0.18, alpha: 0.72),
                     spot: NSColor(red: 1.0, green: 0.97, blue: 0.92, alpha: 0.90),
@@ -74,6 +92,9 @@ extension CompanionCanvasView {
                 return ButterflyPalette(
                     primary: NSColor(red: 0.92, green: 0.46, blue: 0.12, alpha: 1),
                     secondary: NSColor(red: 1.0, green: 0.80, blue: 0.26, alpha: 1),
+                    ventralPrimary: NSColor(red: 0.44, green: 0.25, blue: 0.14, alpha: 1),
+                    ventralSecondary: NSColor(red: 0.74, green: 0.52, blue: 0.32, alpha: 1),
+                    ventralAccent: NSColor(red: 0.96, green: 0.84, blue: 0.56, alpha: 1),
                     border: NSColor(red: 0.22, green: 0.10, blue: 0.05, alpha: 0.92),
                     vein: NSColor(red: 0.24, green: 0.11, blue: 0.06, alpha: 0.68),
                     spot: NSColor(red: 1.0, green: 0.95, blue: 0.76, alpha: 0.94),
@@ -85,37 +106,73 @@ extension CompanionCanvasView {
         }
     }
 
+    private func blendColor(_ a: NSColor, _ b: NSColor, t: Double) -> NSColor {
+        let f = min(1.0, max(0.0, t))
+        guard let ca = a.usingColorSpace(.sRGB), let cb = b.usingColorSpace(.sRGB) else {
+            return f < 0.5 ? a : b
+        }
+        return NSColor(
+            srgbRed: ca.redComponent + (cb.redComponent - ca.redComponent) * f,
+            green: ca.greenComponent + (cb.greenComponent - ca.greenComponent) * f,
+            blue: ca.blueComponent + (cb.blueComponent - ca.blueComponent) * f,
+            alpha: ca.alphaComponent + (cb.alphaComponent - ca.alphaComponent) * f
+        )
+    }
+
     func drawBlossoms(_ blossoms: [ButterflyCompanion.Blossom], scale: Double, in ctx: CGContext) {
         let space = CGColorSpaceCreateDeviceRGB()
-        let petalPalettes: [(inner: NSColor, outer: NSColor)] = [
-            (NSColor(red: 0.98, green: 0.46, blue: 0.68, alpha: 1), NSColor(red: 1.0, green: 0.86, blue: 0.92, alpha: 1)),
-            (NSColor(red: 0.98, green: 0.70, blue: 0.24, alpha: 1), NSColor(red: 1.0, green: 0.94, blue: 0.72, alpha: 1)),
-            (NSColor(red: 0.68, green: 0.54, blue: 0.98, alpha: 1), NSColor(red: 0.92, green: 0.88, blue: 1.0, alpha: 1)),
-            (NSColor(red: 0.98, green: 0.56, blue: 0.44, alpha: 1), NSColor(red: 1.0, green: 0.88, blue: 0.82, alpha: 1)),
+        let petalPalettes: [(inner: NSColor, outer: NSColor, backInner: NSColor, backOuter: NSColor)] = [
+            (
+                NSColor(red: 0.97, green: 0.44, blue: 0.66, alpha: 1),
+                NSColor(red: 1.0, green: 0.88, blue: 0.93, alpha: 1),
+                NSColor(red: 0.84, green: 0.34, blue: 0.56, alpha: 1),
+                NSColor(red: 0.98, green: 0.74, blue: 0.84, alpha: 1)
+            ),
+            (
+                NSColor(red: 0.96, green: 0.66, blue: 0.20, alpha: 1),
+                NSColor(red: 1.0, green: 0.95, blue: 0.74, alpha: 1),
+                NSColor(red: 0.84, green: 0.52, blue: 0.16, alpha: 1),
+                NSColor(red: 0.98, green: 0.84, blue: 0.56, alpha: 1)
+            ),
+            (
+                NSColor(red: 0.64, green: 0.50, blue: 0.96, alpha: 1),
+                NSColor(red: 0.93, green: 0.89, blue: 1.0, alpha: 1),
+                NSColor(red: 0.52, green: 0.38, blue: 0.82, alpha: 1),
+                NSColor(red: 0.84, green: 0.78, blue: 0.98, alpha: 1)
+            ),
+            (
+                NSColor(red: 0.96, green: 0.52, blue: 0.40, alpha: 1),
+                NSColor(red: 1.0, green: 0.89, blue: 0.82, alpha: 1),
+                NSColor(red: 0.82, green: 0.40, blue: 0.30, alpha: 1),
+                NSColor(red: 0.98, green: 0.76, blue: 0.68, alpha: 1)
+            ),
         ]
         for blossom in blossoms {
             let bloomIn = smoothstep(0.0, 0.35, blossom.age)
             let fadeOut = blossom.age > 14.0 ? max(0, 1.0 - (blossom.age - 14.0) / 2.0) : 1.0
-            let s = scale * bloomIn * 1.85
+            let s = scale * bloomIn * 2.0
             guard s > 0.02, fadeOut > 0.01 else { continue }
 
-            let recoilScale = max(0.86, min(1.06, 1.0 - 0.08 * blossom.recoil))
-            let dipY = blossom.recoil * 2.6 * scale
+            let recoilScale = max(0.88, min(1.05, 1.0 - 0.07 * blossom.recoil))
+            let dipX = cos(blossom.bendAngle) * blossom.recoil * 1.4 * scale
+            let dipY = blossom.recoil * 2.4 * scale + sin(blossom.bendAngle) * blossom.recoil * 1.4 * scale
             let shadowScale = 1.0 - 0.04 * blossom.recoil
+            let breezeSway = sin(blossom.age * 1.15 + Double(blossom.id) * 1.7) * 0.032
 
             let pal = petalPalettes[abs(blossom.tintIndex) % petalPalettes.count]
             ctx.saveGState()
             ctx.translateBy(x: blossom.position.x, y: blossom.position.y)
 
-            ctx.setFillColor(NSColor.black.withAlphaComponent((0.18 + max(0, blossom.recoil) * 0.05) * fadeOut).cgColor)
-            ctx.fillEllipse(in: CGRect(x: -15 * s * shadowScale, y: -12 * s * shadowScale,
-                                       width: 30 * s * shadowScale, height: 30 * s * shadowScale))
+            // Grounded soft flower shadow
+            ctx.setFillColor(NSColor.black.withAlphaComponent((0.20 + max(0, blossom.recoil) * 0.04) * fadeOut).cgColor)
+            ctx.fillEllipse(in: CGRect(x: -17 * s * shadowScale, y: -14 * s * shadowScale,
+                                       width: 34 * s * shadowScale, height: 34 * s * shadowScale))
 
-            ctx.translateBy(x: 0, y: dipY)
-            ctx.rotate(by: blossom.rotation + blossom.swayAngle)
+            ctx.translateBy(x: dipX, y: dipY)
+            ctx.rotate(by: blossom.rotation + blossom.swayAngle + breezeSway)
             ctx.scaleBy(x: CGFloat(recoilScale), y: CGFloat(recoilScale))
 
-            let haloAlpha = blossom.isOccupied ? 0.34 : 0.24
+            let haloAlpha = blossom.isOccupied ? 0.34 : 0.22
             if let halo = CGGradient(
                 colorsSpace: space,
                 colors: [
@@ -124,71 +181,116 @@ extension CompanionCanvasView {
                 ] as CFArray,
                 locations: [0, 1]
             ) {
-                ctx.drawRadialGradient(halo, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: (blossom.isOccupied ? 26 : 24) * s, options: [])
+                ctx.drawRadialGradient(halo, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: (blossom.isOccupied ? 27 : 24) * s, options: [])
             }
 
             let count = max(5, blossom.petalCount)
+
+            // Mossy-green sepal tips peeking between outer petals
+            let sepalColor = NSColor(red: 0.24, green: 0.48, blue: 0.26, alpha: 0.85 * fadeOut).cgColor
             for idx in 0..<count {
-                let ang = Double(idx) / Double(count) * 2.0 * .pi
+                let ang = (Double(idx) + 0.5) / Double(count) * 2.0 * .pi
                 ctx.saveGState()
                 ctx.rotate(by: ang)
-
-                let petal = CGMutablePath()
-                petal.move(to: .zero)
-                petal.addCurve(
-                    to: CGPoint(x: 2.0 * s, y: -17.5 * s),
-                    control1: CGPoint(x: 9.5 * s, y: -5.0 * s),
-                    control2: CGPoint(x: 7.5 * s, y: -16.5 * s)
-                )
-                petal.addLine(to: CGPoint(x: 0, y: -15.2 * s))
-                petal.addLine(to: CGPoint(x: -2.0 * s, y: -17.5 * s))
-                petal.addCurve(
-                    to: .zero,
-                    control1: CGPoint(x: -7.5 * s, y: -16.5 * s),
-                    control2: CGPoint(x: -9.5 * s, y: -5.0 * s)
-                )
-                petal.closeSubpath()
-
-                ctx.saveGState()
-                ctx.addPath(petal)
-                ctx.clip()
-                if let pGrad = CGGradient(
-                    colorsSpace: space,
-                    colors: [
-                        pal.inner.withAlphaComponent(0.92 * fadeOut).cgColor,
-                        pal.outer.withAlphaComponent(0.86 * fadeOut).cgColor,
-                    ] as CFArray,
-                    locations: [0, 1]
-                ) {
-                    ctx.drawLinearGradient(pGrad, start: .zero, end: CGPoint(x: 0, y: -18 * s), options: [])
-                }
-                ctx.restoreGState()
-
-                ctx.setStrokeColor(pal.inner.withAlphaComponent(0.28 * fadeOut).cgColor)
-                ctx.setLineWidth(CGFloat(0.7 * s))
-                ctx.addPath(petal)
-                ctx.strokePath()
+                let sepal = CGMutablePath()
+                sepal.move(to: .zero)
+                sepal.addQuadCurve(to: CGPoint(x: 0, y: -15.8 * s), control: CGPoint(x: 3.4 * s, y: -10.5 * s))
+                sepal.addQuadCurve(to: .zero, control: CGPoint(x: -3.4 * s, y: -10.5 * s))
+                ctx.setFillColor(sepalColor)
+                ctx.addPath(sepal)
+                ctx.fillPath()
                 ctx.restoreGState()
             }
 
-            ctx.setStrokeColor(NSColor(red: 1.0, green: 0.88, blue: 0.42, alpha: 0.85 * fadeOut).cgColor)
-            ctx.setLineWidth(CGFloat(0.9 * s))
-            for st in 0..<8 {
-                let a = Double(st) * (.pi / 4.0) + 0.2
-                let tip = CGPoint(x: cos(a) * 7.2 * s, y: sin(a) * 7.2 * s)
+            // Two-tier layered petals: back tier first, then front cupped tier
+            for tier in 0..<2 {
+                let isBack = tier == 0
+                let tierScale = isBack ? 0.88 : 1.0
+                let tierInner = isBack ? pal.backInner : pal.inner
+                let tierOuter = isBack ? pal.backOuter : pal.outer
+                let phaseOffset = isBack ? (.pi / Double(count)) : 0.0
+
+                for idx in 0..<count {
+                    let ang = Double(idx) / Double(count) * 2.0 * .pi + phaseOffset
+                    ctx.saveGState()
+                    ctx.rotate(by: ang)
+
+                    let ps = s * tierScale
+                    let petal = CGMutablePath()
+                    petal.move(to: .zero)
+                    petal.addCurve(
+                        to: CGPoint(x: 2.3 * ps, y: -18.5 * ps),
+                        control1: CGPoint(x: 10.2 * ps, y: -5.4 * ps),
+                        control2: CGPoint(x: 8.0 * ps, y: -17.2 * ps)
+                    )
+                    petal.addQuadCurve(to: CGPoint(x: -2.3 * ps, y: -18.5 * ps), control: CGPoint(x: 0, y: -16.0 * ps))
+                    petal.addCurve(
+                        to: .zero,
+                        control1: CGPoint(x: -8.0 * ps, y: -17.2 * ps),
+                        control2: CGPoint(x: -10.2 * ps, y: -5.4 * ps)
+                    )
+                    petal.closeSubpath()
+
+                    ctx.saveGState()
+                    ctx.addPath(petal)
+                    ctx.clip()
+                    if let pGrad = CGGradient(
+                        colorsSpace: space,
+                        colors: [
+                            tierInner.withAlphaComponent((isBack ? 0.88 : 0.95) * fadeOut).cgColor,
+                            tierOuter.withAlphaComponent((isBack ? 0.82 : 0.88) * fadeOut).cgColor,
+                        ] as CFArray,
+                        locations: [0, 1]
+                    ) {
+                        ctx.drawLinearGradient(pGrad, start: .zero, end: CGPoint(x: 0, y: -18.8 * ps), options: [])
+                    }
+
+                    // Delicate radiating inner petal veins on front petals
+                    if !isBack {
+                        ctx.setStrokeColor(tierInner.withAlphaComponent(0.24 * fadeOut).cgColor)
+                        ctx.setLineWidth(CGFloat(0.65 * s))
+                        ctx.setLineCap(.round)
+                        for veinX in [-3.2, 0.0, 3.2] {
+                            ctx.move(to: CGPoint(x: veinX * 0.25 * ps, y: -2.0 * ps))
+                            ctx.addQuadCurve(
+                                to: CGPoint(x: veinX * 1.15 * ps, y: -14.8 * ps),
+                                control: CGPoint(x: veinX * 0.85 * ps, y: -8.5 * ps)
+                            )
+                        }
+                        ctx.strokePath()
+                    }
+                    ctx.restoreGState()
+
+                    ctx.setStrokeColor((isBack ? tierInner : NSColor.white).withAlphaComponent((isBack ? 0.22 : 0.34) * fadeOut).cgColor)
+                    ctx.setLineWidth(CGFloat(0.65 * s))
+                    ctx.addPath(petal)
+                    ctx.strokePath()
+                    ctx.restoreGState()
+                }
+            }
+
+            // Detailed golden stamen crown & nectar cup
+            ctx.setStrokeColor(NSColor(red: 1.0, green: 0.88, blue: 0.42, alpha: 0.88 * fadeOut).cgColor)
+            ctx.setLineWidth(CGFloat(0.85 * s))
+            for st in 0..<12 {
+                let a = Double(st) * (2.0 * .pi / 12.0) + 0.15
+                let len = (st % 2 == 0 ? 7.6 : 6.0) * s
+                let tip = CGPoint(x: cos(a) * len, y: sin(a) * len)
                 ctx.move(to: .zero)
-                ctx.addLine(to: tip)
+                ctx.addQuadCurve(to: tip, control: CGPoint(x: cos(a + 0.18) * len * 0.55, y: sin(a + 0.18) * len * 0.55))
                 ctx.strokePath()
-                ctx.setFillColor(NSColor(red: 1.0, green: 0.94, blue: 0.56, alpha: 0.92 * fadeOut).cgColor)
-                ctx.fillEllipse(in: CGRect(x: tip.x - 1.2 * s, y: tip.y - 1.2 * s, width: 2.4 * s, height: 2.4 * s))
+                ctx.setFillColor(NSColor(red: 1.0, green: 0.90, blue: 0.40, alpha: 0.95 * fadeOut).cgColor)
+                ctx.fillEllipse(in: CGRect(x: tip.x - 1.15 * s, y: tip.y - 1.15 * s, width: 2.3 * s, height: 2.3 * s))
             }
 
             if blossom.isOccupied {
-                ctx.setFillColor(NSColor(red: 1.0, green: 0.92, blue: 0.52, alpha: 0.36 * fadeOut).cgColor)
-                ctx.fillEllipse(in: CGRect(x: -5.4 * s, y: -5.4 * s, width: 10.8 * s, height: 10.8 * s))
+                ctx.setFillColor(NSColor(red: 1.0, green: 0.92, blue: 0.52, alpha: 0.38 * fadeOut).cgColor)
+                ctx.fillEllipse(in: CGRect(x: -5.6 * s, y: -5.6 * s, width: 11.2 * s, height: 11.2 * s))
             }
-            ctx.setFillColor(NSColor(red: 0.98, green: 0.78, blue: 0.24, alpha: 0.96 * fadeOut).cgColor)
-            ctx.fillEllipse(in: CGRect(x: -3.5 * s, y: -3.5 * s, width: 7.0 * s, height: 7.0 * s))
+            ctx.setFillColor(NSColor(red: 0.94, green: 0.70, blue: 0.18, alpha: 0.96 * fadeOut).cgColor)
+            ctx.fillEllipse(in: CGRect(x: -3.6 * s, y: -3.6 * s, width: 7.2 * s, height: 7.2 * s))
+            ctx.setFillColor(NSColor(red: 0.72, green: 0.46, blue: 0.10, alpha: 0.75 * fadeOut).cgColor)
+            ctx.fillEllipse(in: CGRect(x: -1.8 * s, y: -1.8 * s, width: 3.6 * s, height: 3.6 * s))
             ctx.restoreGState()
         }
     }
@@ -410,28 +512,39 @@ extension CompanionCanvasView {
         return p
     }
 
-    private func wingTransform(side: Double, openness: Double, bankAngle: Double) -> (transform: CGAffineTransform, flapAngle: Double) {
+    private func wingTransform(
+        side: Double,
+        openness: Double,
+        bankAngle: Double,
+        perchTilt: Double = 0.0
+    ) -> (transform: CGAffineTransform, flapAngle: Double) {
         let clamped = min(1.0, max(0.14, openness))
-        let flapAngle = acos(clamped)
         let bankFactor = (side < 0) ? (1.0 + bankAngle * 0.24) : (1.0 - bankAngle * 0.24)
-        let sx = side * clamped * max(0.18, bankFactor)
-        let shearY = 0.28 * sin(flapAngle) - 0.07
-        return (CGAffineTransform(a: sx, b: shearY, c: 0, d: 1.0, tx: 0, ty: 0), flapAngle)
+        let foldAmount = max(0.0, (0.50 - clamped) / 0.36)
+        let tiltAngle = perchTilt * foldAmount * 0.58
+        let elevAngle = side * asin(clamped) + tiltAngle
+        let rawSx = sin(elevAngle) * max(0.18, bankFactor)
+        let safeSx = (rawSx >= 0) ? max(0.09, rawSx) : min(-0.09, rawSx)
+        let cosVertical = abs(cos(elevAngle))
+        let flapAngle = acos(min(1.0, abs(rawSx)))
+        let shearY = 0.28 * cosVertical - 0.07
+        return (CGAffineTransform(a: safeSx, b: shearY, c: 0, d: 1.0, tx: 0, ty: 0), flapAngle)
     }
 
     private func drawButterfly(_ butterfly: ButterflyCompanion.Butterfly, scale: Double, in ctx: CGContext) {
         let palette = ButterflyPalette.palette(for: butterfly.species)
-        let span = butterfly.wingSpan * scale
         let alt = min(1.0, max(0.0, butterfly.altitude))
+        let depthScale = 0.84 + 0.22 * alt
+        let span = butterfly.wingSpan * scale * depthScale
         let shape = butterfly.species.wingShape
         let (forewing, hindwing) = makeWingPaths(shape: shape, span: span)
 
-        // Feathery 2-layer wing-silhouette altitude shadow
-        let shadowOffset = (3.0 + 13.0 * alt) * scale
+        // Contact shadow when perched transitioning cleanly into soft altitude shadow in flight
+        let shadowOffset = (1.6 + 15.0 * alt) * scale
         let baseShadowScale = 1.0 - 0.14 * alt
-        let baseShadowAlpha = 0.22 - 0.08 * alt
+        let baseShadowAlpha = 0.25 - 0.13 * alt
         let shadowLayers: [(scaleMult: Double, alphaMult: Double)] = [
-            (1.13, 0.38),
+            (1.13, 0.36),
             (0.98, 0.72),
         ]
         for layer in shadowLayers {
@@ -440,8 +553,10 @@ extension CompanionCanvasView {
             ctx.rotate(by: butterfly.angle + .pi * 0.5)
             ctx.setFillColor(NSColor.black.withAlphaComponent(baseShadowAlpha * layer.alphaMult).cgColor)
             for side in [-1.0, 1.0] {
-                let (hindTx, _) = wingTransform(side: side, openness: butterfly.hindWingOpenness, bankAngle: butterfly.bankAngle)
-                let (foreTx, _) = wingTransform(side: side, openness: butterfly.wingOpenness, bankAngle: butterfly.bankAngle)
+                let (hindTx, _) = wingTransform(side: side, openness: butterfly.hindWingOpenness,
+                                                bankAngle: butterfly.bankAngle, perchTilt: butterfly.perchTilt)
+                let (foreTx, _) = wingTransform(side: side, openness: butterfly.wingOpenness,
+                                                bankAngle: butterfly.bankAngle, perchTilt: butterfly.perchTilt)
 
                 ctx.saveGState()
                 ctx.scaleBy(x: CGFloat(baseShadowScale * layer.scaleMult), y: CGFloat(baseShadowScale * layer.scaleMult))
@@ -465,9 +580,33 @@ extension CompanionCanvasView {
         ctx.translateBy(x: butterfly.position.x, y: butterfly.position.y + butterfly.verticalBob)
         ctx.rotate(by: butterfly.angle + .pi * 0.5)
 
-        let space = CGColorSpaceCreateDeviceRGB()
+        let bodyScale = span / 46.0
 
-        for side in [-1.0, 1.0] {
+        // Delicate gripping tarsal legs visible underneath when perched on a petal
+        if alt < 0.10 {
+            ctx.setStrokeColor(palette.body.withAlphaComponent(0.62).cgColor)
+            ctx.setLineWidth(CGFloat(0.44 * bodyScale))
+            ctx.setLineCap(.round)
+            for side in [-1.0, 1.0] {
+                for leg in 0..<2 {
+                    let rootY = (-0.12 + Double(leg) * 0.08) * span
+                    ctx.move(to: CGPoint(x: side * 1.2 * bodyScale, y: rootY))
+                    ctx.addQuadCurve(
+                        to: CGPoint(x: side * 3.8 * bodyScale, y: rootY - 2.6 * bodyScale),
+                        control: CGPoint(x: side * 3.0 * bodyScale, y: rootY - 3.2 * bodyScale)
+                    )
+                }
+            }
+            ctx.strokePath()
+        }
+
+        let space = CGColorSpaceCreateDeviceRGB()
+        // Draw far wing first and near wing second when leaning in 3/4 perch profile
+        let sideOrder: [Double] = butterfly.perchTilt > 0.05 ? [-1.0, 1.0]
+            : (butterfly.perchTilt < -0.05 ? [1.0, -1.0] : [-1.0, 1.0])
+
+        for (orderIdx, side) in sideOrder.enumerated() {
+            let farDim = (abs(butterfly.perchTilt) > 0.05 && orderIdx == 0) ? 0.85 : 1.0
             let wings: [(isForewing: Bool, path: CGMutablePath, openness: Double)] = [
                 (false, hindwing, butterfly.hindWingOpenness),
                 (true, forewing, butterfly.wingOpenness),
@@ -475,8 +614,27 @@ extension CompanionCanvasView {
             for entry in wings {
                 let isForewing = entry.isForewing
                 let wing = entry.path
-                let (wingTx, flapAngle) = wingTransform(side: side, openness: entry.openness, bankAngle: butterfly.bankAngle)
-                let lightShade = 0.68 + 0.32 * cos(flapAngle)
+
+                // Subtle trailing motion softness only during brisk active wingbeats
+                if butterfly.perchTimer == 0 && butterfly.wingSpeed > 0.45 {
+                    let ghostOpen = min(1.0, max(0.14, entry.openness + (side * 0.04)))
+                    let (ghostTx, _) = wingTransform(side: side, openness: ghostOpen, bankAngle: butterfly.bankAngle)
+                    ctx.saveGState()
+                    ctx.concatenate(ghostTx)
+                    ctx.setFillColor(palette.primary.withAlphaComponent(0.075 * butterfly.wingSpeed).cgColor)
+                    ctx.addPath(wing)
+                    ctx.fillPath()
+                    ctx.restoreGState()
+                }
+
+                let (wingTx, flapAngle) = wingTransform(
+                    side: side,
+                    openness: entry.openness,
+                    bankAngle: butterfly.bankAngle,
+                    perchTilt: butterfly.perchTilt
+                )
+                let lightShade = (0.68 + 0.32 * cos(flapAngle)) * farDim
+                let ventralBlend = smoothstep(0.48, 0.24, entry.openness)
 
                 ctx.saveGState()
                 ctx.concatenate(wingTx)
@@ -485,15 +643,19 @@ extension CompanionCanvasView {
                 ctx.addPath(wing)
                 ctx.clip()
 
-                // Base gradient with 3D cosine lighting & morpho iridescence / glasswing transparency
-                let innerCol = palette.secondary.withAlphaComponent(palette.membraneAlpha * lightShade)
-                let outerCol: NSColor
+                // Base gradient blending dorsal iridescence with warm ventral underside when folded
+                let dorsalInner = palette.secondary
+                let dorsalOuter: NSColor
                 if butterfly.species == .morpho {
                     let irid = 0.50 + 0.50 * cos(flapAngle)
-                    outerCol = NSColor(red: 0.06 * irid, green: 0.44 + 0.34 * irid, blue: 0.99, alpha: palette.membraneAlpha)
+                    dorsalOuter = NSColor(red: 0.06 * irid, green: 0.44 + 0.34 * irid, blue: 0.99, alpha: 1)
                 } else {
-                    outerCol = palette.primary.withAlphaComponent(palette.membraneAlpha * (0.78 + 0.22 * cos(flapAngle)))
+                    dorsalOuter = palette.primary
                 }
+                let innerCol = blendColor(dorsalInner, palette.ventralSecondary, t: ventralBlend)
+                    .withAlphaComponent(palette.membraneAlpha * lightShade)
+                let outerCol = blendColor(dorsalOuter, palette.ventralPrimary, t: ventralBlend)
+                    .withAlphaComponent(palette.membraneAlpha * (0.78 + 0.22 * cos(flapAngle)) * farDim)
                 if let grad = CGGradient(
                     colorsSpace: space,
                     colors: [innerCol.cgColor, outerCol.cgColor] as CFArray,
@@ -507,6 +669,25 @@ extension CompanionCanvasView {
                         endRadius: span * 0.78,
                         options: [.drawsAfterEndLocation]
                     )
+                }
+
+                // Morpho ventral ocelli eyespots revealed softly as wings fold upright
+                if butterfly.species == .morpho && ventralBlend > 0.20 {
+                    let ocelli: [CGPoint] = isForewing
+                        ? [CGPoint(x: span * 0.48, y: -span * 0.28), CGPoint(x: span * 0.54, y: -span * 0.14)]
+                        : [CGPoint(x: span * 0.38, y: span * 0.18), CGPoint(x: span * 0.36, y: span * 0.32), CGPoint(x: span * 0.24, y: span * 0.39)]
+                    let eAlpha = ventralBlend * farDim
+                    for pt in ocelli {
+                        let r = 2.9 * bodyScale
+                        ctx.setFillColor(palette.ventralAccent.withAlphaComponent(0.90 * eAlpha).cgColor)
+                        ctx.fillEllipse(in: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2))
+                        ctx.setFillColor(NSColor(red: 0.76, green: 0.48, blue: 0.16, alpha: 0.92 * eAlpha).cgColor)
+                        ctx.fillEllipse(in: CGRect(x: pt.x - r * 0.72, y: pt.y - r * 0.72, width: r * 1.44, height: r * 1.44))
+                        ctx.setFillColor(NSColor(red: 0.10, green: 0.08, blue: 0.07, alpha: 0.94 * eAlpha).cgColor)
+                        ctx.fillEllipse(in: CGRect(x: pt.x - r * 0.42, y: pt.y - r * 0.42, width: r * 0.84, height: r * 0.84))
+                        ctx.setFillColor(NSColor.white.withAlphaComponent(0.75 * eAlpha).cgColor)
+                        ctx.fillEllipse(in: CGRect(x: pt.x - r * 0.18, y: pt.y - r * 0.22, width: r * 0.28, height: r * 0.24))
+                    }
                 }
 
                 // Glasswing crystalline diagonal highlight & sub-apical cream slash
@@ -523,7 +704,7 @@ extension CompanionCanvasView {
                 }
 
                 // Anatomical discal cell & radiating branching venation
-                ctx.setStrokeColor(palette.vein.cgColor)
+                ctx.setStrokeColor(palette.vein.withAlphaComponent((butterfly.species == .morpho && ventralBlend > 0.3 ? 0.56 : 1.0) * palette.vein.alphaComponent).cgColor)
                 ctx.setLineWidth(CGFloat((butterfly.species == .monarch ? 1.35 : 0.85) * scale))
                 ctx.setLineCap(.round)
                 if isForewing {
@@ -565,14 +746,15 @@ extension CompanionCanvasView {
                 let outerMargin = makeOuterMarginPath(shape: shape, isForewing: isForewing, span: span)
                 if butterfly.species == .luna {
                     // Delicate pale creamy-gold trim along Luna trailing edges; maroon bar ONLY on forewing costal edge
-                    ctx.setStrokeColor(NSColor(red: 1.0, green: 0.96, blue: 0.82, alpha: 0.70).cgColor)
+                    ctx.setStrokeColor(NSColor(red: 1.0, green: 0.96, blue: 0.82, alpha: 0.70 * farDim).cgColor)
                     ctx.setLineWidth(CGFloat(0.055 * span))
                     ctx.setLineCap(.round)
                     ctx.addPath(outerMargin)
                     ctx.strokePath()
                 } else {
                     let marginWidth = (shape == .delicate ? 0.09 : 0.16) * span
-                    ctx.setStrokeColor(palette.border.cgColor)
+                    let marginCol = blendColor(palette.border, palette.ventralSecondary, t: ventralBlend * 0.45)
+                    ctx.setStrokeColor(marginCol.withAlphaComponent(palette.border.alphaComponent * farDim).cgColor)
                     ctx.setLineWidth(CGFloat(marginWidth))
                     ctx.setLineCap(.round)
                     ctx.setLineJoin(.round)
@@ -586,7 +768,7 @@ extension CompanionCanvasView {
                 ctx.restoreGState()
 
                 // Delicate hairline outline ONLY on outer edge for crisp Retina definition
-                ctx.setStrokeColor(palette.border.withAlphaComponent(butterfly.species == .luna ? 0.32 : 0.72).cgColor)
+                ctx.setStrokeColor(palette.border.withAlphaComponent((butterfly.species == .luna ? 0.32 : 0.72) * farDim).cgColor)
                 ctx.setLineWidth(CGFloat(0.85 * scale))
                 ctx.addPath(outerMargin)
                 ctx.strokePath()
@@ -596,7 +778,6 @@ extension CompanionCanvasView {
         }
 
         // 3-Segment Anatomical Body (Head, Velvety Thorax, Segmented Abdomen) + Antennae
-        let bodyScale = span / 46.0
         ctx.setFillColor(palette.body.cgColor)
         ctx.fillEllipse(in: CGRect(x: -1.7 * bodyScale, y: -span * 0.01, width: 3.4 * bodyScale, height: span * 0.35))
         ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.18).cgColor)
@@ -617,15 +798,15 @@ extension CompanionCanvasView {
         // Head + glistening compound eyes
         ctx.setFillColor(palette.body.cgColor)
         ctx.fillEllipse(in: CGRect(x: -1.9 * bodyScale, y: -span * 0.24, width: 3.8 * bodyScale, height: 3.8 * bodyScale))
-        if butterfly.perchTimer > 0 && butterfly.perchActivity == .sipping && butterfly.sippingPulse > 0.15 {
-            let reach = (2.2 + 3.0 * butterfly.sippingPulse) * bodyScale
-            ctx.setStrokeColor(palette.body.withAlphaComponent(0.78).cgColor)
+        if butterfly.perchTimer > 0 && butterfly.perchActivity == .sipping && butterfly.sippingPulse > 0.12 {
+            let reach = (3.0 + 3.5 * butterfly.sippingPulse) * bodyScale
+            ctx.setStrokeColor(palette.body.withAlphaComponent(0.84).cgColor)
             ctx.setLineWidth(CGFloat(0.55 * bodyScale))
             ctx.setLineCap(.round)
             ctx.move(to: CGPoint(x: 0, y: -span * 0.24))
             ctx.addQuadCurve(
                 to: CGPoint(x: 0, y: -span * 0.24 - reach),
-                control: CGPoint(x: 0.9 * bodyScale, y: -span * 0.24 - reach * 0.55)
+                control: CGPoint(x: 1.0 * bodyScale, y: -span * 0.24 - reach * 0.55)
             )
             ctx.strokePath()
         }

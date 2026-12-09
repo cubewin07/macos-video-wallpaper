@@ -210,6 +210,9 @@ struct NewCompanionsTests {
         var maxWingOpennessPerched = 0.0
         var minAnglePerched = Double.greatestFiniteMagnitude
         var maxAnglePerched = -Double.greatestFiniteMagnitude
+        var minDistPerched = Double.greatestFiniteMagnitude
+        var maxDistPerched = 0.0
+        var maxTiltWhileSipping = 0.0
         var maxPostTakeoffAlt = 0.0
         var postTakeoffDist = 0.0
 
@@ -238,6 +241,12 @@ struct NewCompanionsTests {
                     maxWingOpennessPerched = max(maxWingOpennessPerched, b.wingOpenness)
                     minAnglePerched = min(minAnglePerched, b.angle)
                     maxAnglePerched = max(maxAnglePerched, b.angle)
+                    let radialDist = hypot(b.position.x - flowerPos.x, b.position.y - flowerPos.y)
+                    minDistPerched = min(minDistPerched, radialDist)
+                    maxDistPerched = max(maxDistPerched, radialDist)
+                    if b.perchActivity == .sipping {
+                        maxTiltWhileSipping = max(maxTiltWhileSipping, abs(b.perchTilt))
+                    }
 
                     // Siblings never perch on this occupied flower and remain airborne
                     for j in sim.butterflies.indices where j != pIdx {
@@ -266,6 +275,8 @@ struct NewCompanionsTests {
         #expect(observedActivities.contains(.basking) || observedActivities.contains(.stepping))
         #expect(minWingOpennessPerched < 0.45)
         #expect(maxWingOpennessPerched > 0.75)
+        #expect(minDistPerched >= 12 * scale && maxDistPerched <= 32 * scale)
+        #expect(maxTiltWhileSipping > 0.15)
         #expect(maxAnglePerched - minAnglePerched > 0.05)
         #expect(maxPostTakeoffAlt > 0.25)
         #expect(postTakeoffDist > 25 * scale)
