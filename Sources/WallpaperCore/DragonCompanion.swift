@@ -3,7 +3,7 @@ import Foundation
 
 /// Sinuous celestial Eastern Dragon simulation with Spirit Pearls & starlight mist (#17).
 public struct DragonCompanion: Equatable, Sendable {
-    public static let segmentCount = 16
+    public static let segmentCount = 20
 
     public enum Element: String, CaseIterable, Equatable, Sendable {
         case jade    // Emerald-teal Spirit Dragon
@@ -85,7 +85,7 @@ public struct DragonCompanion: Equatable, Sendable {
         )
         let initialAngle = rng.nextDouble(in: -.pi...(.pi))
         let baseSpd = rng.nextDouble(in: 145...180)
-        let spacing = rng.nextDouble(in: 14.5...16.5)
+        let spacing = rng.nextDouble(in: 12.0...13.8)
 
         self.position = start
         self.angle = initialAngle
@@ -311,7 +311,7 @@ public struct DragonCompanion: Equatable, Sendable {
         position.y += sin(angle) * speed * dt
         position = clampToOuterBounds(position)
 
-        // Constrain 16-joint sinuous dragon spine with per-joint max bend limit (zero kinks)
+        // Constrain 20-joint sinuous dragon spine with per-joint max bend limit (zero kinks)
         let segLen = segmentSpacing * scale
         if spine.count != Self.segmentCount {
             spine = (0..<Self.segmentCount).map { idx in
@@ -320,7 +320,7 @@ public struct DragonCompanion: Equatable, Sendable {
             }
         }
         spine[0] = position
-        let maxJointBend = 0.34
+        let maxJointBend = 0.28
         for j in 1..<Self.segmentCount {
             let prev = spine[j - 1]
             let cur = spine[j]
