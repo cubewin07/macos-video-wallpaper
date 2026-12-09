@@ -115,14 +115,26 @@ struct NewCompanionsTests {
         #expect(sim.blossoms.count == 1)
 
         var sawPerch = false
+        var prevPositions = sim.butterflies.map(\.position)
+        var maxStep = 0.0
         for _ in 0..<250 {
             sim.step(dt: 0.03, settings: settings)
+            for idx in sim.butterflies.indices {
+                let b = sim.butterflies[idx]
+                let stepDist = hypot(b.position.x - prevPositions[idx].x, b.position.y - prevPositions[idx].y)
+                maxStep = max(maxStep, stepDist)
+                prevPositions[idx] = b.position
+                #expect(b.altitude >= 0 && b.altitude <= 1.0001)
+                #expect(b.wingOpenness >= 0.10 && b.wingOpenness <= 1.0001)
+                #expect(b.bankAngle.isFinite && abs(b.bankAngle) <= 1.0001)
+            }
             if sim.butterflies.contains(where: { $0.perchTimer > 0 }) {
                 sawPerch = true
                 break
             }
         }
         #expect(sawPerch)
+        #expect(maxStep < 30)
 
         // Click directly on a butterfly -> playful scatter burst
         let bPos = sim.butterflies[1].position

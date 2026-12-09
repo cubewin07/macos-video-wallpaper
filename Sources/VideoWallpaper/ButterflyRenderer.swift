@@ -126,16 +126,18 @@ extension CompanionCanvasView {
     private func drawButterfly(_ butterfly: ButterflyCompanion.Butterfly, scale: Double, in ctx: CGContext) {
         let palette = ButterflyPalette.palette(for: butterfly.species)
         let span = butterfly.wingSpan * scale
-        let flap = 0.22 + 0.78 * abs(cos(butterfly.wingPhase))
-        let isPerched = butterfly.perchTimer > 0
+        let openness = butterfly.wingOpenness
+        let alt = min(1.0, max(0.0, butterfly.altitude))
 
-        // Soft parallax shadow
-        let shadowOffset = isPerched ? 4.0 * scale : 12.0 * scale
+        // Soft parallax shadow driven by butterfly altitude
+        let shadowOffset = (3.0 + 13.0 * alt) * scale
+        let shadowScale = 1.0 - 0.15 * alt
+        let shadowAlpha = 0.24 - 0.08 * alt
         ctx.saveGState()
         ctx.translateBy(x: butterfly.position.x + shadowOffset * 0.6, y: butterfly.position.y + shadowOffset)
         ctx.rotate(by: butterfly.angle + .pi * 0.5)
-        ctx.scaleBy(x: CGFloat(flap), y: 1.0)
-        ctx.setFillColor(NSColor.black.withAlphaComponent(isPerched ? 0.24 : 0.18).cgColor)
+        ctx.scaleBy(x: CGFloat(openness * shadowScale), y: CGFloat(shadowScale))
+        ctx.setFillColor(NSColor.black.withAlphaComponent(shadowAlpha).cgColor)
         ctx.fillEllipse(in: CGRect(x: -span * 0.65, y: -span * 0.45, width: span * 1.3, height: span * 0.9))
         ctx.restoreGState()
 
@@ -146,10 +148,14 @@ extension CompanionCanvasView {
         let space = CGColorSpaceCreateDeviceRGB()
         let shape = butterfly.species.wingShape
 
-        // Left & right symmetric wings with 3D foreshortening
+        // Left & right symmetric wings with 3D stroke & banking foreshortening
         for side in [-1.0, 1.0] {
+            let bankFactor = (side < 0)
+                ? (1.0 + butterfly.bankAngle * 0.24)
+                : (1.0 - butterfly.bankAngle * 0.24)
+            let wingScaleX = side * openness * max(0.18, bankFactor)
             ctx.saveGState()
-            ctx.scaleBy(x: CGFloat(side * flap), y: 1.0)
+            ctx.scaleBy(x: CGFloat(wingScaleX), y: 1.0)
 
             let forewing = CGMutablePath()
             forewing.move(to: CGPoint(x: 0, y: -span * 0.14))
