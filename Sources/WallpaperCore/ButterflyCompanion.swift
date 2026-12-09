@@ -489,6 +489,12 @@ public struct ButterflyCompanion: Equatable, Sendable {
             butterflies[i].velocity.x += (desiredVx - butterflies[i].velocity.x) * min(1, dt * 8)
             butterflies[i].velocity.y += (desiredVy - butterflies[i].velocity.y) * min(1, dt * 8)
 
+            let speedMag = hypot(butterflies[i].velocity.x, butterflies[i].velocity.y)
+            if speedMag > 20 {
+                let velAngle = atan2(butterflies[i].velocity.y, butterflies[i].velocity.x)
+                butterflies[i].angle = CompanionMath.blendAngle(butterflies[i].angle, velAngle, weight: min(1, dt * 3.5))
+            }
+
             butterflies[i].position.x += butterflies[i].velocity.x * dt
             butterflies[i].position.y += butterflies[i].velocity.y * dt
             butterflies[i].position = clampToSafeArea(butterflies[i].position)
