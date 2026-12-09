@@ -599,15 +599,18 @@ final class CompanionCanvasView: NSView {
     private func drawAwakeFox(_ fox: FoxCompanion, palette: FoxPalette, scale: Double, in ctx: CGContext) {
         let breath = sin(fox.breathePhase) * 1.2
         let isMobile = fox.activity == .running || fox.activity == .pouncing || fox.activity == .zoomies || fox.activity == .wandering
-        let legSwing = isMobile ? sin(fox.stridePhase) * 14.0 : 0.0
-        let bodyBob = isMobile ? sin(fox.stridePhase * 2) * 1.4 : breath * 0.65
+        let speedMag = hypot(fox.velocity.x, fox.velocity.y)
+        let motionFactor = fox.activity == .pouncing ? 1.0 : min(1.0, speedMag / 140.0)
+        let bodyBob = isMobile ? sin(fox.stridePhase * 2) * 1.4 * motionFactor : breath * 0.65
 
-        let hindPose = fox.activity == .pouncing ? 0.55 : (isMobile ? -legSwing * 0.045 : -0.15)
-        let frontPose = fox.activity == .pouncing ? -0.58 : (isMobile ? legSwing * 0.045 : 0.06)
+        let hindFarPose = fox.activity == .pouncing ? 0.55 : (isMobile ? sin(fox.stridePhase + 2.65) * 0.62 * motionFactor : -0.15)
+        let frontFarPose = fox.activity == .pouncing ? -0.58 : (isMobile ? sin(fox.stridePhase) * 0.62 * motionFactor : 0.06)
+        let hindNearPose = fox.activity == .pouncing ? 0.42 : (isMobile ? sin(fox.stridePhase + 3.20) * 0.62 * motionFactor : 0.12)
+        let frontNearPose = fox.activity == .pouncing ? -0.45 : (isMobile ? sin(fox.stridePhase + 0.55) * 0.62 * motionFactor : -0.05)
 
         // 1. Far legs
-        drawTaperedFoxLeg(at: CGPoint(x: -18, y: 9 + bodyBob), thighAngle: hindPose, isHind: true, darker: true, palette: palette, in: ctx)
-        drawTaperedFoxLeg(at: CGPoint(x: 11, y: 9 + bodyBob), thighAngle: frontPose, isHind: false, darker: true, palette: palette, in: ctx)
+        drawTaperedFoxLeg(at: CGPoint(x: -18, y: 9 + bodyBob), thighAngle: hindFarPose, isHind: true, darker: true, palette: palette, in: ctx)
+        drawTaperedFoxLeg(at: CGPoint(x: 11, y: 9 + bodyBob), thighAngle: frontFarPose, isHind: false, darker: true, palette: palette, in: ctx)
 
         // 2. Continuous sculpted Fox torso + gradient fur
         let waistDip = isMobile ? -1.5 : 2.0
@@ -658,8 +661,8 @@ final class CompanionCanvasView: NSView {
         ctx.fillPath()
 
         // 3. Near tapered legs
-        drawTaperedFoxLeg(at: CGPoint(x: -14, y: 11 + bodyBob), thighAngle: -hindPose * 0.8, isHind: true, darker: false, palette: palette, in: ctx)
-        drawTaperedFoxLeg(at: CGPoint(x: 15, y: 11 + bodyBob), thighAngle: -frontPose * 0.8, isHind: false, darker: false, palette: palette, in: ctx)
+        drawTaperedFoxLeg(at: CGPoint(x: -14, y: 11 + bodyBob), thighAngle: hindNearPose, isHind: true, darker: false, palette: palette, in: ctx)
+        drawTaperedFoxLeg(at: CGPoint(x: 15, y: 11 + bodyBob), thighAngle: frontNearPose, isHind: false, darker: false, palette: palette, in: ctx)
 
         // 4. Spirit collar with silk ribbon tails & gleaming bell
         let ribbonFlow = sin(fox.tailPhase) * 3.0

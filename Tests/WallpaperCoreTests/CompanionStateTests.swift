@@ -183,6 +183,16 @@ struct CompanionStateTests {
         fox.handleClick(at: fox.position, settings: settings)
         #expect(fox.activity == .zoomies)
 
+        var prevZoomPos = fox.position
+        var maxZoomStep = 0.0
+        for _ in 0..<25 {
+            fox.step(dt: 0.03, settings: settings)
+            let d = hypot(fox.position.x - prevZoomPos.x, fox.position.y - prevZoomPos.y)
+            maxZoomStep = max(maxZoomStep, d)
+            prevZoomPos = fox.position
+        }
+        #expect(maxZoomStep < 45)
+
         let distantLure = CGPoint(x: 200, y: 200)
         fox.handleClick(at: distantLure, settings: settings)
         #expect(fox.lures.count == 1)

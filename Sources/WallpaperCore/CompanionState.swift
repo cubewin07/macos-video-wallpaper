@@ -141,6 +141,8 @@ public struct FoxCompanion: Equatable, Sendable {
     private var pounceStart: CGPoint = .zero
     private var pounceTarget: CGPoint = .zero
     private var zoomCenter: CGPoint = .zero
+    private var zoomDirection: Double = 1
+    private var flipDirection: Double = 1
     private var recentPetTimer: Double = 0
     private var wanderCounter: Int = 0
     private var wanderInterval: Double = 7.5
@@ -445,10 +447,10 @@ public struct FoxCompanion: Equatable, Sendable {
             }
 
             stridePhase += dt * 16.0 * energy
-            jumpHeight = abs(sin(stridePhase)) * 15 * scale
+            jumpHeight = pow(sin(stridePhase), 2) * 16 * scale
             targetPitch = min(0.28, max(-0.28, cos(stridePhase) * 0.18 + (velocity.y / speed) * 0.22))
-            squashX = 1.07
-            squashY = 0.93
+            squashX = 1.0 + 0.09 * sin(stridePhase * 2.0)
+            squashY = 1.0 - 0.08 * sin(stridePhase * 2.0)
 
             dustAccumulator += dt
             if dustAccumulator >= 0.085 {
@@ -462,12 +464,15 @@ public struct FoxCompanion: Equatable, Sendable {
         case .pouncing:
             velocity = .zero
             let progress = min(1, activityTime / 0.36)
+            let eased = 1.0 - (1.0 - progress) * (1.0 - progress)
             position = CGPoint(
-                x: pounceStart.x + (pounceTarget.x - pounceStart.x) * progress,
-                y: pounceStart.y + (pounceTarget.y - pounceStart.y) * progress
+                x: pounceStart.x + (pounceTarget.x - pounceStart.x) * eased,
+                y: pounceStart.y + (pounceTarget.y - pounceStart.y) * eased
             )
-            jumpHeight = sin(progress * .pi) * 54 * scale
-            targetPitch = (progress < 0.5 ? -0.32 : 0.30) * (1.0 - abs(progress - 0.5) * 0.8)
+            jumpHeight = sin(progress * .pi) * 56 * scale
+            targetPitch = -0.34 * cos(progress * .pi)
+            squashX = 0.90 + 0.22 * progress
+            squashY = 1.12 - 0.24 * progress
             flipAngle = 0
             if progress >= 1 {
                 jumpHeight = 0
@@ -511,8 +516,9 @@ public struct FoxCompanion: Equatable, Sendable {
         case .flipping:
             velocity = .zero
             let progress = min(1, activityTime / 0.80)
+            let eased = progress * progress * (3.0 - 2.0 * progress)
             jumpHeight = sin(progress * .pi) * 95 * scale
-            flipAngle = progress * 2.0 * .pi * facing
+            flipAngle = eased * 2.0 * .pi * flipDirection
             if progress >= 1 {
                 jumpHeight = 0
                 flipAngle = 0
@@ -525,11 +531,12 @@ public struct FoxCompanion: Equatable, Sendable {
 
         case .zoomies:
             let progress = min(1, activityTime / 1.35)
-            let theta = progress * 2.0 * .pi
+            let easedProgress = progress - 0.05 * sin(progress * 2.0 * .pi)
+            let theta = easedProgress * 2.0 * .pi
             let rx = min(bounds.width * 0.20, 175 * scale)
             let ry = min(bounds.height * 0.14, 78 * scale)
             let targetPos = clampToSafeArea(CGPoint(
-                x: zoomCenter.x + sin(theta) * rx * facing,
+                x: zoomCenter.x + sin(theta) * rx * zoomDirection,
                 y: zoomCenter.y + sin(theta * 2.0) * ry * 0.65
             ))
             let dx = targetPos.x - position.x
@@ -538,7 +545,7 @@ public struct FoxCompanion: Equatable, Sendable {
             if abs(dx) > 0.5 { facing = dx >= 0 ? 1 : -1 }
             position = targetPos
             stridePhase += dt * 20.0 * energy
-            jumpHeight = abs(sin(stridePhase)) * 18 * scale
+            jumpHeight = pow(sin(stridePhase), 2) * 18 * scale
             targetPitch = min(0.28, max(-0.28, (dy / max(1, abs(dx) + abs(dy))) * 0.35))
             if progress >= 1 {
                 velocity = .zero
@@ -570,14 +577,23 @@ public struct FoxCompanion: Equatable, Sendable {
                 enter(.idle)
                 break
             }
-            let speed = 135 * energy
-            let stepDist = min(dist, speed * dt)
-            velocity = CGPoint(x: dx / dist * speed, y: dy / dist * speed)
-            position.x += dx / dist * stepDist
-            position.y += dy / dist * stepDist
-            stridePhase += dt * 7.5
-            jumpHeight = abs(sin(stridePhase)) * 6 * scale
-            targetPitch = 0.06 * cos(stridePhase)
+            let speedFactor = min(1.0, max(0.22, dist / (70.0 * scale)))
+            let desiredSpeed = 135 * energy * speedFactor
+            let desiredVx = (dx / dist) * desiredSpeed
+            let desiredVy = (dy / dist) * desiredSpeed
+            let steerBlend = min(1, dt * 8.0)
+            velocity.x += (desiredVx - velocity.x) * steerBlend
+            velocity.y += (desiredVy - velocity.y) * steerBlend
+            let stepMag = hypot(velocity.x, velocity.y) * dt
+            if stepMag > dist {
+                position = target
+            } else {
+                position.x += velocity.x * dt
+                position.y += velocity.y * dt
+            }
+            stridePhase += dt * (4.5 + 3.5 * speedFactor)
+            jumpHeight = pow(sin(stridePhase), 2) * 6 * scale * speedFactor
+            targetPitch = 0.06 * cos(stridePhase) * speedFactor
             idleSinceClick += dt
 
         case .idle:
@@ -639,6 +655,8 @@ public struct FoxCompanion: Equatable, Sendable {
     private mutating func enter(_ next: Activity) {
         activity = next
         activityTime = 0
+        if next == .zoomies { zoomDirection = facing }
+        if next == .flipping { flipDirection = facing }
         if next != .pouncing && next != .flipping { flipAngle = 0 }
         if next != .sleeping { sleepZAccumulator = 0 }
         if next != .running { dustAccumulator = 0 }
@@ -702,9 +720,12 @@ public struct FoxCompanion: Equatable, Sendable {
                 cur.x += (desired.x - cur.x) * min(1, dt * 11)
                 cur.y += (desired.y - cur.y) * min(1, dt * 11)
             } else {
-                // Moving: follow-the-leader drag behind hip with subtle buoyant wave
+                // Moving: follow-the-leader drag behind hip with subtle buoyant wave and inertia damping
                 let whip = sin(tailPhase - frac * 2.8) * (3.8 * frac * scale)
-                cur.y += (liftY * 18 * scale + whip * 8) * dt
+                let trailTargetX = prev.x + dirX * segLen * 0.90
+                let trailTargetY = prev.y + liftY * segLen * 0.45 + whip
+                cur.x += (trailTargetX - cur.x) * min(1, dt * 4.2)
+                cur.y += (trailTargetY - cur.y) * min(1, dt * 4.2)
             }
 
             var dx = cur.x - prev.x
