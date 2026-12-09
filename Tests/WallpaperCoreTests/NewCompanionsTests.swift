@@ -183,6 +183,116 @@ struct NewCompanionsTests {
         #expect(avgDist > 60)
     }
 
+    @Test func singleBlossomClaimsOnlyOneButterflyAndPerchLifecycleIsSmooth() {
+        let settings = InteractiveWallpaper(isOn: true, style: .butterflies, strength: 1.0, size: 320)
+        var sim = ButterflyCompanion(bounds: CGSize(width: 1400, height: 900), monitorIndex: 0, seed: 77)
+        let scale = CompanionMath.scaleFactor(for: settings.size)
+
+        // 1) Drop a single blossom away from all 4 butterflies
+        let candidates: [CGPoint] = [
+            CGPoint(x: 700, y: 450),
+            CGPoint(x: 340, y: 320),
+            CGPoint(x: 1050, y: 580),
+        ]
+        let flowerPos = candidates.first { pt in
+            sim.butterflies.allSatisfy { hypot(pt.x - $0.position.x, pt.y - $0.position.y) > 70 }
+        } ?? CGPoint(x: 700, y: 450)
+        sim.handleClick(at: flowerPos, settings: settings)
+        #expect(sim.blossoms.count == 1)
+        let blossomID = sim.blossoms[0].id
+
+        var firstPercherIdx: Int?
+        var completedFirstPerch = false
+        var ticksSinceTakeoff = 0
+        var maxRecoilObserved = 0.0
+        var observedActivities: Set<ButterflyCompanion.Butterfly.PerchActivity> = []
+        var minWingOpennessPerched = Double.greatestFiniteMagnitude
+        var maxWingOpennessPerched = 0.0
+        var minAnglePerched = Double.greatestFiniteMagnitude
+        var maxAnglePerched = -Double.greatestFiniteMagnitude
+        var maxPostTakeoffAlt = 0.0
+        var postTakeoffDist = 0.0
+
+        for _ in 0..<480 {
+            sim.step(dt: 0.03, settings: settings)
+
+            // Strict 1-flower-1-butterfly invariant on every tick
+            let claimers = sim.butterflies.filter { $0.claimedBlossomID == blossomID }
+            let perchers = sim.butterflies.filter { $0.perchBlossomID == blossomID }
+            #expect(claimers.count <= 1)
+            #expect(perchers.count <= 1)
+
+            if let blossom = sim.blossoms.first(where: { $0.id == blossomID }) {
+                maxRecoilObserved = max(maxRecoilObserved, abs(blossom.recoil))
+            }
+
+            if firstPercherIdx == nil, let idx = sim.butterflies.firstIndex(where: { $0.perchBlossomID == blossomID }) {
+                firstPercherIdx = idx
+            }
+
+            if let pIdx = firstPercherIdx, !completedFirstPerch {
+                let b = sim.butterflies[pIdx]
+                if b.perchTimer > 0 && b.perchBlossomID == blossomID {
+                    observedActivities.insert(b.perchActivity)
+                    minWingOpennessPerched = min(minWingOpennessPerched, b.wingOpenness)
+                    maxWingOpennessPerched = max(maxWingOpennessPerched, b.wingOpenness)
+                    minAnglePerched = min(minAnglePerched, b.angle)
+                    maxAnglePerched = max(maxAnglePerched, b.angle)
+
+                    // Siblings never perch on this occupied flower and remain airborne
+                    for j in sim.butterflies.indices where j != pIdx {
+                        #expect(sim.butterflies[j].perchBlossomID != blossomID)
+                        #expect(sim.butterflies[j].claimedBlossomID != blossomID)
+                        #expect(sim.butterflies[j].altitude > 0.15)
+                    }
+                } else {
+                    completedFirstPerch = true
+                }
+            } else if let pIdx = firstPercherIdx, completedFirstPerch && ticksSinceTakeoff < 30 {
+                ticksSinceTakeoff += 1
+                let b = sim.butterflies[pIdx]
+                #expect(b.perchBlossomID != blossomID)
+                #expect(b.claimedBlossomID != blossomID)
+                maxPostTakeoffAlt = max(maxPostTakeoffAlt, b.altitude)
+                postTakeoffDist = max(postTakeoffDist, hypot(b.position.x - flowerPos.x, b.position.y - flowerPos.y))
+            }
+        }
+
+        #expect(firstPercherIdx != nil)
+        #expect(completedFirstPerch)
+        #expect(maxRecoilObserved > 0.01)
+        #expect(observedActivities.contains(.settling))
+        #expect(observedActivities.contains(.sipping))
+        #expect(observedActivities.contains(.basking) || observedActivities.contains(.stepping))
+        #expect(minWingOpennessPerched < 0.45)
+        #expect(maxWingOpennessPerched > 0.75)
+        #expect(maxAnglePerched - minAnglePerched > 0.05)
+        #expect(maxPostTakeoffAlt > 0.25)
+        #expect(postTakeoffDist > 25 * scale)
+
+        // 2) Drop 2 blossoms simultaneously -> at most 1 butterfly per blossom, and both get claimed
+        var twoSim = ButterflyCompanion(bounds: CGSize(width: 1400, height: 900), monitorIndex: 1, seed: 88)
+        let f1 = CGPoint(x: 360, y: 320)
+        let f2 = CGPoint(x: 1040, y: 580)
+        twoSim.handleClick(at: f1, settings: settings)
+        twoSim.handleClick(at: f2, settings: settings)
+        if twoSim.blossoms.count < 2 {
+            twoSim.handleClick(at: CGPoint(x: 700, y: 450), settings: settings)
+        }
+        #expect(twoSim.blossoms.count >= 2)
+
+        var maxSimultaneousClaims = 0
+        for _ in 0..<240 {
+            twoSim.step(dt: 0.03, settings: settings)
+            let claimedIDs = twoSim.butterflies.compactMap(\.claimedBlossomID)
+            let perchedIDs = twoSim.butterflies.compactMap(\.perchBlossomID)
+            #expect(claimedIDs.count == Set(claimedIDs).count)
+            #expect(perchedIDs.count == Set(perchedIDs).count)
+            maxSimultaneousClaims = max(maxSimultaneousClaims, Set(claimedIDs).count)
+        }
+        #expect(maxSimultaneousClaims >= 2)
+    }
+
     @Test func dragonChasesPearlSurgesAndKeepsValidSpine() {
         let settings = InteractiveWallpaper(isOn: true, style: .dragon, strength: 1.0, size: 320)
         var sim = DragonCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 0, seed: 99)

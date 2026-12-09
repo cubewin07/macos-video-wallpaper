@@ -99,24 +99,32 @@ extension CompanionCanvasView {
             let s = scale * bloomIn * 1.85
             guard s > 0.02, fadeOut > 0.01 else { continue }
 
+            let recoilScale = max(0.86, min(1.06, 1.0 - 0.08 * blossom.recoil))
+            let dipY = blossom.recoil * 2.6 * scale
+            let shadowScale = 1.0 - 0.04 * blossom.recoil
+
             let pal = petalPalettes[abs(blossom.tintIndex) % petalPalettes.count]
             ctx.saveGState()
             ctx.translateBy(x: blossom.position.x, y: blossom.position.y)
 
-            ctx.setFillColor(NSColor.black.withAlphaComponent(0.18 * fadeOut).cgColor)
-            ctx.fillEllipse(in: CGRect(x: -15 * s, y: -12 * s, width: 30 * s, height: 30 * s))
+            ctx.setFillColor(NSColor.black.withAlphaComponent((0.18 + max(0, blossom.recoil) * 0.05) * fadeOut).cgColor)
+            ctx.fillEllipse(in: CGRect(x: -15 * s * shadowScale, y: -12 * s * shadowScale,
+                                       width: 30 * s * shadowScale, height: 30 * s * shadowScale))
 
-            ctx.rotate(by: blossom.rotation + blossom.age * 0.18)
+            ctx.translateBy(x: 0, y: dipY)
+            ctx.rotate(by: blossom.rotation + blossom.swayAngle)
+            ctx.scaleBy(x: CGFloat(recoilScale), y: CGFloat(recoilScale))
 
+            let haloAlpha = blossom.isOccupied ? 0.34 : 0.24
             if let halo = CGGradient(
                 colorsSpace: space,
                 colors: [
-                    pal.inner.withAlphaComponent(0.24 * fadeOut).cgColor,
+                    pal.inner.withAlphaComponent(haloAlpha * fadeOut).cgColor,
                     pal.outer.withAlphaComponent(0).cgColor,
                 ] as CFArray,
                 locations: [0, 1]
             ) {
-                ctx.drawRadialGradient(halo, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: 24 * s, options: [])
+                ctx.drawRadialGradient(halo, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: (blossom.isOccupied ? 26 : 24) * s, options: [])
             }
 
             let count = max(5, blossom.petalCount)
@@ -175,6 +183,10 @@ extension CompanionCanvasView {
                 ctx.fillEllipse(in: CGRect(x: tip.x - 1.2 * s, y: tip.y - 1.2 * s, width: 2.4 * s, height: 2.4 * s))
             }
 
+            if blossom.isOccupied {
+                ctx.setFillColor(NSColor(red: 1.0, green: 0.92, blue: 0.52, alpha: 0.36 * fadeOut).cgColor)
+                ctx.fillEllipse(in: CGRect(x: -5.4 * s, y: -5.4 * s, width: 10.8 * s, height: 10.8 * s))
+            }
             ctx.setFillColor(NSColor(red: 0.98, green: 0.78, blue: 0.24, alpha: 0.96 * fadeOut).cgColor)
             ctx.fillEllipse(in: CGRect(x: -3.5 * s, y: -3.5 * s, width: 7.0 * s, height: 7.0 * s))
             ctx.restoreGState()
@@ -605,6 +617,18 @@ extension CompanionCanvasView {
         // Head + glistening compound eyes
         ctx.setFillColor(palette.body.cgColor)
         ctx.fillEllipse(in: CGRect(x: -1.9 * bodyScale, y: -span * 0.24, width: 3.8 * bodyScale, height: 3.8 * bodyScale))
+        if butterfly.perchTimer > 0 && butterfly.perchActivity == .sipping && butterfly.sippingPulse > 0.15 {
+            let reach = (2.2 + 3.0 * butterfly.sippingPulse) * bodyScale
+            ctx.setStrokeColor(palette.body.withAlphaComponent(0.78).cgColor)
+            ctx.setLineWidth(CGFloat(0.55 * bodyScale))
+            ctx.setLineCap(.round)
+            ctx.move(to: CGPoint(x: 0, y: -span * 0.24))
+            ctx.addQuadCurve(
+                to: CGPoint(x: 0, y: -span * 0.24 - reach),
+                control: CGPoint(x: 0.9 * bodyScale, y: -span * 0.24 - reach * 0.55)
+            )
+            ctx.strokePath()
+        }
         ctx.setFillColor(NSColor(red: 0.04, green: 0.04, blue: 0.07, alpha: 1).cgColor)
         for sign in [-1.0, 1.0] {
             ctx.fillEllipse(in: CGRect(x: sign * 1.45 * bodyScale - 0.85 * bodyScale, y: -span * 0.225,
