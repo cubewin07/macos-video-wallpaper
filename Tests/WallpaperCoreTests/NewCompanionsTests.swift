@@ -117,7 +117,7 @@ struct NewCompanionsTests {
         var sawPerch = false
         var prevPositions = sim.butterflies.map(\.position)
         var maxStep = 0.0
-        for _ in 0..<250 {
+        for _ in 0..<360 {
             sim.step(dt: 0.03, settings: settings)
             for idx in sim.butterflies.indices {
                 let b = sim.butterflies[idx]
@@ -126,6 +126,8 @@ struct NewCompanionsTests {
                 prevPositions[idx] = b.position
                 #expect(b.altitude >= 0 && b.altitude <= 1.0001)
                 #expect(b.wingOpenness >= 0.10 && b.wingOpenness <= 1.0001)
+                #expect(b.hindWingOpenness >= 0.10 && b.hindWingOpenness <= 1.0001)
+                #expect(b.verticalBob.isFinite && abs(b.verticalBob) <= 10.0)
                 #expect(b.bankAngle.isFinite && abs(b.bankAngle) <= 1.0001)
             }
             if sim.butterflies.contains(where: { $0.perchTimer > 0 }) {
@@ -162,9 +164,17 @@ struct NewCompanionsTests {
         #expect(Set(b0.butterflies.map(\.species)) != Set(b1.butterflies.map(\.species)))
         #expect(Set(b0.butterflies.map(\.species.wingShape)) != Set(b1.butterflies.map(\.species.wingShape)))
 
+        var prevAngles = b0.butterflies.map(\.angle)
         for _ in 0..<140 {
-            b0.step(dt: 0.04, settings: settings)
-            b1.step(dt: 0.04, settings: settings)
+            b0.step(dt: 0.03, settings: settings)
+            b1.step(dt: 0.03, settings: settings)
+            for idx in b0.butterflies.indices {
+                let delta = abs(atan2(sin(b0.butterflies[idx].angle - prevAngles[idx]),
+                                      cos(b0.butterflies[idx].angle - prevAngles[idx])))
+                #expect(delta <= 0.085)
+                #expect(b0.butterflies[idx].perchTimer == 0)
+                prevAngles[idx] = b0.butterflies[idx].angle
+            }
         }
 
         let avgDist = zip(b0.butterflies, b1.butterflies).reduce(0.0) { acc, pair in

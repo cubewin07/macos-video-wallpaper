@@ -60,6 +60,8 @@ public struct ButterflyCompanion: Equatable, Sendable {
         public var bankAngle: Double
         public var altitude: Double
         public var wingOpenness: Double
+        public var hindWingOpenness: Double
+        public var verticalBob: Double
         public var speed: Double
         public var baseSpeed: Double
         public var wingSpan: Double
@@ -76,6 +78,8 @@ public struct ButterflyCompanion: Equatable, Sendable {
         fileprivate var hoverCooldown: Double
         fileprivate var glideCooldown: Double
         fileprivate var scatterHeading: Double?
+        fileprivate var wanderTarget: CGPoint
+        fileprivate var wanderStepCount: Int
 
         public init(
             species: Species,
@@ -87,7 +91,9 @@ public struct ButterflyCompanion: Equatable, Sendable {
             wanderPhase: Double,
             wanderFreqA: Double,
             wanderFreqB: Double,
-            turnBias: Double
+            turnBias: Double,
+            wanderTarget: CGPoint? = nil,
+            wanderStepCount: Int = 0
         ) {
             self.species = species
             self.position = position
@@ -97,6 +103,8 @@ public struct ButterflyCompanion: Equatable, Sendable {
             self.bankAngle = 0
             self.altitude = 0.65
             self.wingOpenness = 0.78
+            self.hindWingOpenness = 0.74
+            self.verticalBob = 0
             self.speed = baseSpeed
             self.baseSpeed = baseSpeed
             self.wingSpan = wingSpan
@@ -110,9 +118,11 @@ public struct ButterflyCompanion: Equatable, Sendable {
             self.scatterTimer = 0
             self.glideTimer = 0
             self.sparkleTimer = 0
-            self.hoverCooldown = 4.0 + Double(abs(Int(wingPhase * 10)) % 5)
-            self.glideCooldown = 1.8 + Double(abs(Int(wanderPhase * 10)) % 27) * 0.1
+            self.hoverCooldown = 4.5 + Double(abs(Int(wingPhase * 10)) % 5)
+            self.glideCooldown = 2.0 + Double(abs(Int(wanderPhase * 10)) % 20) * 0.1
             self.scatterHeading = nil
+            self.wanderTarget = wanderTarget ?? CGPoint(x: position.x + cos(angle) * 260, y: position.y + sin(angle) * 180)
+            self.wanderStepCount = wanderStepCount
         }
     }
 
@@ -157,13 +167,15 @@ public struct ButterflyCompanion: Equatable, Sendable {
             let x = safe.width * rng.nextDouble(in: 0.18...0.82)
             let y = safe.height * rng.nextDouble(in: 0.20...0.80)
             let angle = rng.nextDouble(in: -.pi...(.pi))
-            let baseSpeed = rng.nextDouble(in: 95...135)
-            let wingSpan = rng.nextDouble(in: 26...36)
+            let baseSpeed = rng.nextDouble(in: 68...96)
+            let wingSpan = rng.nextDouble(in: 42...54)
             let wingPhase = rng.nextDouble(in: 0...(2.0 * .pi))
             let wanderPhase = rng.nextDouble(in: 0...(2.0 * .pi))
-            let freqA = rng.nextDouble(in: 0.85...1.65)
-            let freqB = rng.nextDouble(in: 0.35...0.78)
-            let bias = orbitDirection * rng.nextDouble(in: 0.20...0.58)
+            let freqA = rng.nextDouble(in: 0.55...1.05)
+            let freqB = rng.nextDouble(in: 0.25...0.55)
+            let bias = orbitDirection * rng.nextDouble(in: 0.18...0.45)
+            let targetX = safe.width * rng.nextDouble(in: 0.20...0.80)
+            let targetY = safe.height * rng.nextDouble(in: 0.20...0.80)
             built.append(Butterfly(
                 species: chosenSpecies[idx],
                 position: CGPoint(x: x, y: y),
@@ -174,7 +186,9 @@ public struct ButterflyCompanion: Equatable, Sendable {
                 wanderPhase: wanderPhase,
                 wanderFreqA: freqA,
                 wanderFreqB: freqB,
-                turnBias: bias
+                turnBias: bias,
+                wanderTarget: CGPoint(x: targetX, y: targetY),
+                wanderStepCount: idx * 3 + 1
             ))
         }
         self.butterflies = built
@@ -188,6 +202,7 @@ public struct ButterflyCompanion: Equatable, Sendable {
         bounds = safe
         for i in butterflies.indices {
             butterflies[i].position = clampToSafeArea(butterflies[i].position)
+            butterflies[i].wanderTarget = clampToSafeArea(butterflies[i].wanderTarget)
         }
         for i in blossoms.indices {
             blossoms[i].position = clampToSafeArea(blossoms[i].position)
@@ -293,13 +308,18 @@ public struct ButterflyCompanion: Equatable, Sendable {
                 butterflies[i].angularVelocity *= exp(-8.0 * dt)
                 butterflies[i].bankAngle += (0.0 - butterflies[i].bankAngle) * min(1, dt * 8)
                 butterflies[i].altitude += (0.0 - butterflies[i].altitude) * min(1, dt * 8)
-                butterflies[i].wingPhase += dt * 2.8
-                let targetOpen = 0.48 + 0.44 * (0.5 + 0.5 * sin(butterflies[i].wingPhase))
-                butterflies[i].wingOpenness += (targetOpen - butterflies[i].wingOpenness) * min(1, dt * 8)
+                butterflies[i].verticalBob += (0.0 - butterflies[i].verticalBob) * min(1, dt * 8)
+                butterflies[i].wingPhase += dt * 1.9
+                // Slow basking wing fan with gentle wide-open pauses
+                let baskWave = max(-0.55, sin(butterflies[i].wingPhase))
+                let targetOpen = 0.62 + 0.32 * baskWave
+                let targetHind = 0.62 + 0.32 * max(-0.55, sin(butterflies[i].wingPhase - 0.18))
+                butterflies[i].wingOpenness += (targetOpen - butterflies[i].wingOpenness) * min(1, dt * 6)
+                butterflies[i].hindWingOpenness += (targetHind - butterflies[i].hindWingOpenness) * min(1, dt * 6)
 
                 if let bid = butterflies[i].perchBlossomID,
                    let blossom = blossoms.first(where: { $0.id == bid }) {
-                    let target = CGPoint(x: blossom.position.x, y: blossom.position.y - 3 * scale)
+                    let target = CGPoint(x: blossom.position.x, y: blossom.position.y - 2 * scale)
                     butterflies[i].position.x += (target.x - butterflies[i].position.x) * min(1, dt * 8)
                     butterflies[i].position.y += (target.y - butterflies[i].position.y) * min(1, dt * 8)
                 }
@@ -313,8 +333,8 @@ public struct ButterflyCompanion: Equatable, Sendable {
 
             var desiredAngle = butterflies[i].angle
             var targetSpeed = butterflies[i].baseSpeed * energy
-            var torqueGain = 14.0 * energy
-            var maxOmega = 3.2 * energy
+            var torqueGain = 8.2 * energy
+            var maxOmega = 1.55 * energy
             var approachingBlossom = false
 
             if butterflies[i].scatterTimer > 0 {
@@ -322,7 +342,7 @@ public struct ButterflyCompanion: Equatable, Sendable {
                 if butterflies[i].scatterTimer == 0 {
                     butterflies[i].scatterHeading = nil
                 }
-                let spiralTurn = orbitDirection * (1.8 + Double(i % 2) * 0.7) * dt
+                let spiralTurn = orbitDirection * (1.4 + Double(i % 2) * 0.5) * dt
                 if let sh = butterflies[i].scatterHeading {
                     let nextSh = sh + spiralTurn
                     butterflies[i].scatterHeading = nextSh
@@ -330,9 +350,9 @@ public struct ButterflyCompanion: Equatable, Sendable {
                 } else {
                     desiredAngle = butterflies[i].angle + spiralTurn
                 }
-                targetSpeed = butterflies[i].baseSpeed * 2.15 * energy
-                torqueGain = 22.0 * energy
-                maxOmega = 4.6 * energy
+                targetSpeed = butterflies[i].baseSpeed * 2.20 * energy
+                torqueGain = 18.0 * energy
+                maxOmega = 3.8 * energy
                 butterflies[i].altitude += (0.92 - butterflies[i].altitude) * min(1, dt * 4)
 
                 if butterflies[i].sparkleTimer >= 0.09 {
@@ -346,12 +366,12 @@ public struct ButterflyCompanion: Equatable, Sendable {
             } else if !blossoms.isEmpty {
                 let targetIdx = nearestBlossomIndex(for: butterflies[i].position, bias: i)
                 let blossom = blossoms[targetIdx]
-                let target = CGPoint(x: blossom.position.x, y: blossom.position.y - 3 * scale)
+                let target = CGPoint(x: blossom.position.x, y: blossom.position.y - 2 * scale)
                 let dx = target.x - butterflies[i].position.x
                 let dy = target.y - butterflies[i].position.y
                 let dist = hypot(dx, dy)
                 if dist <= 16 * scale {
-                    butterflies[i].perchTimer = 2.4
+                    butterflies[i].perchTimer = 2.6
                     butterflies[i].perchBlossomID = blossom.id
                     butterflies[i].glideTimer = 0
                     for p in 0..<2 {
@@ -364,51 +384,77 @@ public struct ButterflyCompanion: Equatable, Sendable {
                     }
                     continue
                 }
-                approachingBlossom = dist <= 85 * scale
-                desiredAngle = atan2(dy, dx) + (approachingBlossom ? 0.0 : sin(butterflies[i].wanderPhase * 2.8) * 0.22)
+                approachingBlossom = dist <= 95 * scale
+                desiredAngle = atan2(dy, dx) + (approachingBlossom ? 0.0 : sin(butterflies[i].wanderPhase * 1.6) * 0.20)
                 if approachingBlossom {
-                    let decel = min(1.0, max(0.28, dist / (65.0 * scale)))
+                    let decel = min(1.0, max(0.25, dist / (75.0 * scale)))
                     targetSpeed = butterflies[i].baseSpeed * 1.25 * decel * energy
                     butterflies[i].glideTimer = 0
-                    butterflies[i].altitude += (0.08 - butterflies[i].altitude) * min(1, dt * 4.5)
-                    torqueGain = 20.0 * energy
-                    maxOmega = 4.2 * energy
+                    butterflies[i].altitude += (0.04 - butterflies[i].altitude) * min(1, dt * 4.5)
+                    butterflies[i].verticalBob += (0.0 - butterflies[i].verticalBob) * min(1, dt * 6)
+                    torqueGain = 14.0 * energy
+                    maxOmega = 2.6 * energy
                 } else {
-                    targetSpeed = butterflies[i].baseSpeed * 1.40 * energy
+                    targetSpeed = butterflies[i].baseSpeed * 1.45 * energy
+                    torqueGain = 11.0 * energy
+                    maxOmega = 2.1 * energy
                 }
             } else {
                 switch flightPattern {
                 case .meadowSwoop:
-                    let flutter = sin(butterflies[i].wanderPhase * butterflies[i].wanderFreqA) * 1.4
-                        + cos(butterflies[i].wanderPhase * butterflies[i].wanderFreqB + Double(i)) * 0.85
-                    desiredAngle = butterflies[i].angle + flutter * 0.65
+                    let target = butterflies[i].wanderTarget
+                    let dx = target.x - butterflies[i].position.x
+                    let dy = target.y - butterflies[i].position.y
+                    if hypot(dx, dy) < 95 * scale {
+                        butterflies[i].wanderStepCount += 1
+                        butterflies[i].wanderTarget = nextWaypoint(
+                            from: butterflies[i].position,
+                            step: butterflies[i].wanderStepCount,
+                            index: i
+                        )
+                    }
+                    let sway = sin(butterflies[i].wanderPhase * 0.9 + Double(i)) * 0.36
+                    desiredAngle = atan2(dy, dx) + sway
                 case .spiralDance:
                     let dx = butterflies[i].position.x - center.x
                     let dy = butterflies[i].position.y - center.y
                     let radial = atan2(dy, dx)
                     let dist = max(1.0, hypot(dx, dy))
-                    let targetR = minDim * (0.24 + 0.08 * sin(butterflies[i].wanderPhase * 0.7 + Double(i)))
+                    let targetR = minDim * (0.31 + 0.05 * sin(butterflies[i].wanderPhase * 0.45 + Double(i)))
                     let tangent = radial + orbitDirection * (.pi * 0.5)
-                    let pull = min(0.55, max(-0.35, (dist - targetR) / max(1, minDim * 0.35)))
+                    let pull = min(0.55, max(-0.35, (dist - targetR) / max(1, minDim * 0.38)))
                     desiredAngle = CompanionMath.blendAngle(tangent, radial + .pi, weight: pull)
-                        + sin(butterflies[i].wanderPhase * 2.0) * 0.25
+                        + sin(butterflies[i].wanderPhase * 1.1) * 0.22
                 case .breezeDrift:
-                    // Slowly rotating thermal breeze so butterflies sweep smoothly across the whole display
-                    let breezeHeading = sin(butterflies[i].wanderPhase * 0.18) * .pi * 0.85 * orbitDirection
-                    let wave = sin(butterflies[i].wanderPhase * butterflies[i].wanderFreqA + Double(i)) * 0.85
-                    desiredAngle = breezeHeading + wave * 0.65
-                    targetSpeed = butterflies[i].baseSpeed * (0.85 + 0.30 * sin(butterflies[i].wanderPhase * 0.55)) * energy
+                    // Wide cross-monitor gliding sweeps riding a slowly shifting thermal current
+                    let breezeHeading = sin(butterflies[i].wanderPhase * 0.14 + Double(i) * 0.4) * .pi * 0.85 * orbitDirection
+                    let wave = sin(butterflies[i].wanderPhase * butterflies[i].wanderFreqA + Double(i)) * 0.42
+                    desiredAngle = breezeHeading + wave
+                    targetSpeed = butterflies[i].baseSpeed * (0.85 + 0.25 * sin(butterflies[i].wanderPhase * 0.45)) * energy
                 case .gardenWeave:
+                    let target = butterflies[i].wanderTarget
+                    let dx = target.x - butterflies[i].position.x
+                    let dy = target.y - butterflies[i].position.y
+                    let dist = hypot(dx, dy)
+                    if dist < 85 * scale {
+                        butterflies[i].wanderStepCount += 1
+                        butterflies[i].wanderTarget = nextWaypoint(
+                            from: butterflies[i].position,
+                            step: butterflies[i].wanderStepCount,
+                            index: i
+                        )
+                    }
+                    // Slow gently into a buoyant circling hover near waypoints without freezing mid-air
                     butterflies[i].hoverCooldown -= dt
                     if butterflies[i].hoverCooldown <= 0 {
-                        butterflies[i].perchTimer = 1.2
-                        butterflies[i].perchBlossomID = nil
-                        butterflies[i].glideTimer = 0
-                        butterflies[i].hoverCooldown = 6.5
-                        continue
+                        butterflies[i].hoverCooldown = 7.5
                     }
-                    let weave = sin(butterflies[i].wanderPhase * 1.15 + Double(i)) * 1.15 + butterflies[i].turnBias * 0.45
-                    desiredAngle = butterflies[i].angle + weave * 0.65
+                    let isBuoyantHover = butterflies[i].hoverCooldown > 5.8
+                    if isBuoyantHover {
+                        targetSpeed *= 0.52
+                    }
+                    let weave = sin(butterflies[i].wanderPhase * 0.85 + Double(i)) * 0.45
+                    desiredAngle = atan2(dy, dx) + weave
                 }
             }
 
@@ -418,10 +464,10 @@ public struct ButterflyCompanion: Equatable, Sendable {
                     let dx = butterflies[i].position.x - other.position.x
                     let dy = butterflies[i].position.y - other.position.y
                     let d = hypot(dx, dy)
-                    let avoid = 64 * scale
+                    let avoid = 72 * scale
                     if d > 1 && d < avoid {
                         let away = atan2(dy, dx)
-                        desiredAngle = CompanionMath.blendAngle(desiredAngle, away, weight: (avoid - d) / avoid * 0.50)
+                        desiredAngle = CompanionMath.blendAngle(desiredAngle, away, weight: (avoid - d) / avoid * 0.45)
                     }
                 }
             }
@@ -435,18 +481,18 @@ public struct ButterflyCompanion: Equatable, Sendable {
             let edgeFactor = min(1.0, hypot(max(leftF, rightF), max(topF, bottomF)))
             if edgeFactor > 0.001 && !approachingBlossom {
                 let inward = atan2(center.y - pos.y, center.x - pos.x)
-                desiredAngle = CompanionMath.blendAngle(desiredAngle, inward, weight: edgeFactor * edgeFactor * 0.85)
+                desiredAngle = CompanionMath.blendAngle(desiredAngle, inward, weight: edgeFactor * edgeFactor * 0.88)
             }
 
-            // Damped angular velocity & smooth 3D bankAngle
+            // Damped angular velocity & smooth 3D bankAngle (no abrupt spins)
             let angleErr = atan2(sin(desiredAngle - butterflies[i].angle), cos(desiredAngle - butterflies[i].angle))
             butterflies[i].angularVelocity += angleErr * torqueGain * dt
-            butterflies[i].angularVelocity *= exp(-6.0 * dt)
+            butterflies[i].angularVelocity *= exp(-5.5 * dt)
             butterflies[i].angularVelocity = min(maxOmega, max(-maxOmega, butterflies[i].angularVelocity))
             butterflies[i].angle += butterflies[i].angularVelocity * dt
 
-            let targetBank = min(1.0, max(-1.0, butterflies[i].angularVelocity / 2.8))
-            butterflies[i].bankAngle += (targetBank - butterflies[i].bankAngle) * min(1, dt * 8)
+            let targetBank = min(1.0, max(-1.0, butterflies[i].angularVelocity / 1.8))
+            butterflies[i].bankAngle += (targetBank - butterflies[i].bankAngle) * min(1, dt * 7)
 
             // Intermittent buoyant glides vs. wingbeat lift
             if butterflies[i].scatterTimer <= 0 && !approachingBlossom && blossoms.isEmpty {
@@ -455,45 +501,44 @@ public struct ButterflyCompanion: Equatable, Sendable {
                 } else {
                     butterflies[i].glideCooldown -= dt
                     if butterflies[i].glideCooldown <= 0 {
-                        butterflies[i].glideTimer = 0.45 + 0.20 * (0.5 + 0.5 * sin(butterflies[i].wanderPhase))
-                        butterflies[i].glideCooldown = 2.6 + Double((i * 7 + Int(butterflies[i].wanderPhase * 3)) % 18) * 0.1
+                        let baseGlide = (flightPattern == .breezeDrift) ? 0.62 : 0.46
+                        butterflies[i].glideTimer = baseGlide + 0.35 * (0.5 + 0.5 * sin(butterflies[i].wanderPhase))
+                        butterflies[i].glideCooldown = 2.0 + Double((i * 7 + Int(butterflies[i].wanderPhase * 3)) % 20) * 0.1
                     }
                 }
             }
 
             let isGliding = butterflies[i].glideTimer > 0 && butterflies[i].scatterTimer <= 0 && !approachingBlossom
-            var liftBuoyancy = 0.0
             if isGliding {
-                let targetOpen = 0.90 + 0.05 * sin(butterflies[i].wanderPhase * 4.0)
+                let targetOpen = 0.90 + 0.04 * sin(butterflies[i].wanderPhase * 3.5)
                 butterflies[i].wingOpenness += (targetOpen - butterflies[i].wingOpenness) * min(1, dt * 10)
+                butterflies[i].hindWingOpenness += (targetOpen - butterflies[i].hindWingOpenness) * min(1, dt * 10)
                 butterflies[i].altitude = min(1.0, max(0.20, butterflies[i].altitude - 0.16 * dt))
-                targetSpeed *= 0.84
-                liftBuoyancy = 8.0 * scale
+                butterflies[i].verticalBob += (2.5 * scale - butterflies[i].verticalBob) * min(1, dt * 4)
+                targetSpeed *= 0.85
             } else {
-                let flapRate = (butterflies[i].scatterTimer > 0 ? 22.0 : 12.2) * energy
+                let flapRate = (butterflies[i].scatterTimer > 0 ? 24.0 : 16.0) * energy
                 butterflies[i].wingPhase += dt * flapRate
-                let rawWave = 0.8 * sin(butterflies[i].wingPhase) + 0.2 * sin(butterflies[i].wingPhase * 2.0)
-                let targetOpen = min(1.0, max(0.14, 0.56 + 0.42 * rawWave))
-                butterflies[i].wingOpenness += (targetOpen - butterflies[i].wingOpenness) * min(1, dt * 16)
+                let foreWave = 0.82 * sin(butterflies[i].wingPhase) + 0.18 * sin(butterflies[i].wingPhase * 2.0)
+                let hindWave = 0.82 * sin(butterflies[i].wingPhase - 0.28) + 0.18 * sin((butterflies[i].wingPhase - 0.28) * 2.0)
+                let targetFore = min(1.0, max(0.14, 0.56 + 0.43 * foreWave))
+                let targetHind = min(1.0, max(0.14, 0.56 + 0.43 * hindWave))
+                butterflies[i].wingOpenness += (targetFore - butterflies[i].wingOpenness) * min(1, dt * 18)
+                butterflies[i].hindWingOpenness += (targetHind - butterflies[i].hindWingOpenness) * min(1, dt * 18)
                 let downstroke = max(0.0, -cos(butterflies[i].wingPhase))
                 if !approachingBlossom {
-                    butterflies[i].altitude = min(1.0, max(0.25, butterflies[i].altitude + (downstroke * 0.42 - 0.14) * dt))
+                    butterflies[i].altitude = min(1.0, max(0.22, butterflies[i].altitude + (downstroke * 0.40 - 0.14) * dt))
+                    let targetBob = sin(butterflies[i].wingPhase - 0.5) * 4.5 * scale
+                    butterflies[i].verticalBob += (targetBob - butterflies[i].verticalBob) * min(1, dt * 12)
                 }
-                targetSpeed *= (0.86 + 0.28 * downstroke)
-                liftBuoyancy = (10.0 - 24.0 * downstroke) * scale
+                targetSpeed *= (0.76 + 0.42 * downstroke)
             }
 
             butterflies[i].speed += (targetSpeed - butterflies[i].speed) * min(1, dt * 6)
             let desiredVx = cos(butterflies[i].angle) * butterflies[i].speed
-            let desiredVy = sin(butterflies[i].angle) * butterflies[i].speed + (approachingBlossom ? 0.0 : liftBuoyancy)
+            let desiredVy = sin(butterflies[i].angle) * butterflies[i].speed
             butterflies[i].velocity.x += (desiredVx - butterflies[i].velocity.x) * min(1, dt * 8)
             butterflies[i].velocity.y += (desiredVy - butterflies[i].velocity.y) * min(1, dt * 8)
-
-            let speedMag = hypot(butterflies[i].velocity.x, butterflies[i].velocity.y)
-            if speedMag > 20 {
-                let velAngle = atan2(butterflies[i].velocity.y, butterflies[i].velocity.x)
-                butterflies[i].angle = CompanionMath.blendAngle(butterflies[i].angle, velAngle, weight: min(1, dt * 3.5))
-            }
 
             butterflies[i].position.x += butterflies[i].velocity.x * dt
             butterflies[i].position.y += butterflies[i].velocity.y * dt
@@ -512,6 +557,17 @@ public struct ButterflyCompanion: Equatable, Sendable {
         }
         particles.removeAll { $0.age >= $0.duration }
         pruneLists()
+    }
+
+    private func nextWaypoint(from current: CGPoint, step: Int, index: Int) -> CGPoint {
+        let angle = Double(step) * 2.39996 + Double(index) * 1.57
+        let rx = max(140.0, bounds.width * 0.34)
+        let ry = max(110.0, bounds.height * 0.30)
+        let candidate = CGPoint(
+            x: bounds.width * 0.5 + cos(angle) * rx,
+            y: bounds.height * 0.5 + sin(angle * 1.15) * ry
+        )
+        return clampToSafeArea(candidate)
     }
 
     private func nearestBlossomIndex(for point: CGPoint, bias: Int) -> Int {
