@@ -50,6 +50,7 @@ public struct DragonCompanion: Equatable, Sendable {
     public let orbitDirection: Double
     public var position: CGPoint
     public var angle: Double
+    public var angularVelocity: Double
     public var speed: Double
     public var baseSpeed: Double
     public var segmentSpacing: Double
@@ -62,8 +63,8 @@ public struct DragonCompanion: Equatable, Sendable {
     public private(set) var ripples: [CompanionRipple]
     public private(set) var particles: [CompanionParticle]
 
-    private var waveFreqA: Double
-    private var waveFreqB: Double
+    private var pathPhase: Double
+    private var surgeDuration: Double = 1.15
     private var trailAccumulator: Double = 0
 
     public init(bounds: CGSize, monitorIndex: Int = 0, seed: UInt64 = 0) {
@@ -88,14 +89,14 @@ public struct DragonCompanion: Equatable, Sendable {
 
         self.position = start
         self.angle = initialAngle
+        self.angularVelocity = 0
         self.speed = baseSpd
         self.baseSpeed = baseSpd
         self.segmentSpacing = spacing
         self.wavePhase = rng.nextDouble(in: 0...(2.0 * .pi))
         self.wanderPhase = rng.nextDouble(in: 0...(2.0 * .pi))
         self.surgeTimer = 0
-        self.waveFreqA = rng.nextDouble(in: 0.52...0.88)
-        self.waveFreqB = rng.nextDouble(in: 0.22...0.45)
+        self.pathPhase = rng.nextDouble(in: 0...(2.0 * .pi))
         self.spine = (0..<Self.segmentCount).map { idx in
             CGPoint(
                 x: start.x - cos(initialAngle) * spacing * Double(idx),
@@ -136,6 +137,7 @@ public struct DragonCompanion: Equatable, Sendable {
 
         let tint = elementalRippleTint
         if hitBody {
+            surgeDuration = 1.15
             surgeTimer = 1.15
             ripples.append(CompanionRipple(center: point, duration: 0.90, maxRadius: 120 * scale, tint: tint))
             for i in 0..<10 {
@@ -177,23 +179,30 @@ public struct DragonCompanion: Equatable, Sendable {
         pearls.removeAll { $0.age >= 20.0 }
 
         let center = CGPoint(x: bounds.width * 0.5, y: bounds.height * 0.5)
-        let marginX = min(90.0, bounds.width * 0.14)
-        let marginY = min(90.0, bounds.height * 0.15)
+        let marginX = max(95.0, bounds.width * 0.20)
+        let marginY = max(95.0, bounds.height * 0.20)
         let minDim = min(bounds.width, bounds.height)
 
         var desiredAngle = angle
         var targetSpeed = baseSpeed * energy
+        var torqueGain = 6.2 * energy
+        var maxOmega = 1.45 * energy
 
         if surgeTimer > 0 {
             surgeTimer = max(0, surgeTimer - dt)
-            desiredAngle = angle + sin(wanderPhase * 4.4) * 1.9 * orbitDirection * dt
-            targetSpeed = baseSpeed * 1.95 * energy
+            let p = 1.0 - min(1.0, surgeTimer / max(0.1, surgeDuration))
+            let surgeEnv = sin(p * .pi)
+            desiredAngle = angle + sin(wanderPhase * 3.8) * 1.1 * orbitDirection
+            targetSpeed = baseSpeed * (1.0 + 0.95 * surgeEnv) * energy
+            torqueGain = 9.0 * energy
+            maxOmega = 2.25 * energy
         } else if let pearl = pearls.first {
             let dx = pearl.position.x - position.x
             let dy = pearl.position.y - position.y
             let dist = hypot(dx, dy)
             if dist <= 30 * scale {
                 let eaten = pearls.removeFirst()
+                surgeDuration = 0.55
                 surgeTimer = 0.55
                 ripples.append(CompanionRipple(center: eaten.position, duration: 0.85, maxRadius: 100 * scale, tint: elementalRippleTint))
                 for p in 0..<8 {
@@ -208,51 +217,101 @@ public struct DragonCompanion: Equatable, Sendable {
             } else {
                 desiredAngle = atan2(dy, dx) + sin(wanderPhase * 2.5) * 0.14
                 targetSpeed = baseSpeed * 1.65 * energy
+                torqueGain = 9.5 * energy
+                maxOmega = 2.15 * energy
             }
         } else {
+            let lookAheadMin = min(200.0, minDim * 0.28)
             switch skyPattern {
             case .skyWeave:
-                let targetX = center.x + sin(wanderPhase * waveFreqA * 0.85) * (bounds.width * 0.34) * orbitDirection
-                let targetY = center.y + sin(wanderPhase * waveFreqB * 2.1) * (bounds.height * 0.28)
-                desiredAngle = atan2(targetY - position.y, targetX - position.x)
+                let rx = bounds.width * 0.34
+                let ry = bounds.height * 0.22
+                pathPhase += dt * 0.48
+                var target = CGPoint(
+                    x: center.x + sin(pathPhase) * rx * orbitDirection,
+                    y: center.y + sin(pathPhase * 2.0 + 0.6) * ry
+                )
+                for _ in 0..<8 where hypot(target.x - position.x, target.y - position.y) < lookAheadMin {
+                    pathPhase += 0.10
+                    target = CGPoint(
+                        x: center.x + sin(pathPhase) * rx * orbitDirection,
+                        y: center.y + sin(pathPhase * 2.0 + 0.6) * ry
+                    )
+                }
+                desiredAngle = atan2(target.y - position.y, target.x - position.x)
             case .celestialOrbit:
                 let dx = position.x - center.x
                 let dy = position.y - center.y
                 let radial = atan2(dy, dx)
                 let dist = max(1.0, hypot(dx, dy))
-                let targetR = minDim * 0.34
+                let precess = sin(wanderPhase * 0.08 * orbitDirection) * 0.08 * minDim
+                let targetR = minDim * 0.34 + precess
                 let tangent = radial + orbitDirection * (.pi * 0.5)
                 let pull = min(0.55, max(-0.35, (dist - targetR) / max(1, minDim * 0.38)))
                 desiredAngle = CompanionMath.blendAngle(tangent, radial + .pi, weight: pull)
-                    + sin(wanderPhase * 1.4) * 0.25 * dt
             case .cloudDive:
-                let targetX = center.x + cos(wanderPhase * 0.45) * (bounds.width * 0.32) * orbitDirection
-                let targetY = center.y + sin(wanderPhase * 0.90) * (bounds.height * 0.30)
-                desiredAngle = atan2(targetY - position.y, targetX - position.x)
-                targetSpeed = baseSpeed * (0.85 + 0.42 * max(0, sin(wanderPhase * 0.90))) * energy
+                let rx = bounds.width * 0.32
+                let ry = bounds.height * 0.28
+                pathPhase += dt * 0.45
+                var target = CGPoint(
+                    x: center.x + cos(pathPhase) * rx * orbitDirection,
+                    y: center.y + sin(pathPhase * 2.0) * ry
+                )
+                for _ in 0..<8 where hypot(target.x - position.x, target.y - position.y) < lookAheadMin {
+                    pathPhase += 0.10
+                    target = CGPoint(
+                        x: center.x + cos(pathPhase) * rx * orbitDirection,
+                        y: center.y + sin(pathPhase * 2.0) * ry
+                    )
+                }
+                desiredAngle = atan2(target.y - position.y, target.x - position.x)
+                // Ease on climbs (sin(angle) < 0), accelerate gracefully through dives (sin(angle) > 0)
+                targetSpeed = baseSpeed * (0.92 + 0.32 * sin(angle)) * energy
             case .serpentFigureEight:
-                let targetX = center.x + sin(wanderPhase * 0.55) * (bounds.width * 0.35) * orbitDirection
-                let targetY = center.y + sin(wanderPhase * 1.10) * (bounds.height * 0.26)
-                desiredAngle = atan2(targetY - position.y, targetX - position.x)
+                let rx = bounds.width * 0.35
+                let ry = bounds.height * 0.26
+                pathPhase += dt * 0.50
+                var target = CGPoint(
+                    x: center.x + sin(pathPhase) * rx * orbitDirection,
+                    y: center.y + sin(pathPhase * 2.0) * ry
+                )
+                for _ in 0..<8 where hypot(target.x - position.x, target.y - position.y) < lookAheadMin {
+                    pathPhase += 0.10
+                    target = CGPoint(
+                        x: center.x + sin(pathPhase) * rx * orbitDirection,
+                        y: center.y + sin(pathPhase * 2.0) * ry
+                    )
+                }
+                desiredAngle = atan2(target.y - position.y, target.x - position.x)
             }
         }
 
-        // Smooth boundary steering keeping dragon inside screen bounds
-        if position.x < marginX || position.x > bounds.width - marginX
-            || position.y < marginY || position.y > bounds.height - marginY {
+        // Continuous quadratic soft boundary steering field
+        let leftF = max(0, (marginX - position.x) / marginX)
+        let rightF = max(0, (position.x - (bounds.width - marginX)) / marginX)
+        let topF = max(0, (marginY - position.y) / marginY)
+        let bottomF = max(0, (position.y - (bounds.height - marginY)) / marginY)
+        let edgeFactor = min(1.0, hypot(max(leftF, rightF), max(topF, bottomF)))
+        if edgeFactor > 0.001 {
             let inward = atan2(center.y - position.y, center.x - position.x)
-            desiredAngle = CompanionMath.blendAngle(desiredAngle, inward, weight: 0.78)
+            desiredAngle = CompanionMath.blendAngle(desiredAngle, inward, weight: edgeFactor * edgeFactor * 0.85)
         }
 
-        let turnRate = (surgeTimer > 0 ? 4.2 : (!pearls.isEmpty ? 3.5 : 2.3)) * energy
-        angle = CompanionMath.stepAngle(from: angle, to: desiredAngle, maxDelta: turnRate * dt)
+        // Subtle head-led sinusoidal S-wave carve + damped angular inertia
+        let headSlither = sin(wavePhase) * 0.28
+        let targetWithSlither = desiredAngle + headSlither
+        let angleErr = atan2(sin(targetWithSlither - angle), cos(targetWithSlither - angle))
+        angularVelocity += angleErr * torqueGain * dt
+        angularVelocity *= exp(-4.8 * dt)
+        angularVelocity = min(maxOmega, max(-maxOmega, angularVelocity))
+        angle += angularVelocity * dt
         speed += (targetSpeed - speed) * min(1, dt * 5)
 
         position.x += cos(angle) * speed * dt
         position.y += sin(angle) * speed * dt
-        position = clampToSafeArea(position)
+        position = clampToOuterBounds(position)
 
-        // Constrain 16-joint sinuous dragon spine
+        // Constrain 16-joint sinuous dragon spine with per-joint max bend limit (zero kinks)
         let segLen = segmentSpacing * scale
         if spine.count != Self.segmentCount {
             spine = (0..<Self.segmentCount).map { idx in
@@ -261,6 +320,7 @@ public struct DragonCompanion: Equatable, Sendable {
             }
         }
         spine[0] = position
+        let maxJointBend = 0.34
         for j in 1..<Self.segmentCount {
             let prev = spine[j - 1]
             let cur = spine[j]
@@ -282,14 +342,23 @@ public struct DragonCompanion: Equatable, Sendable {
                 x: prev.x + dx * segLen + perpX * wave * dt * 11,
                 y: prev.y + dy * segLen + perpY * wave * dt * 11
             )
-            let nx = candidate.x - prev.x
-            let ny = candidate.y - prev.y
-            let nd = hypot(nx, ny)
-            if nd < 0.0001 {
-                spine[j] = CGPoint(x: prev.x - cos(angle) * segLen, y: prev.y - sin(angle) * segLen)
+
+            let refAngle: Double
+            if j == 1 {
+                refAngle = angle + .pi
             } else {
-                spine[j] = CGPoint(x: prev.x + nx / nd * segLen, y: prev.y + ny / nd * segLen)
+                let prevPrev = spine[j - 2]
+                refAngle = atan2(prev.y - prevPrev.y, prev.x - prevPrev.x)
             }
+            let candAngle = atan2(candidate.y - prev.y, candidate.x - prev.x)
+            let rawBend = atan2(sin(candAngle - refAngle), cos(candAngle - refAngle))
+            let clampedBend = min(maxJointBend, max(-maxJointBend, rawBend))
+            let finalAngle = refAngle + clampedBend
+
+            spine[j] = CGPoint(
+                x: prev.x + cos(finalAngle) * segLen,
+                y: prev.y + sin(finalAngle) * segLen
+            )
         }
 
         // Emit luminous starlight mist trail from tail tip at ~30Hz
@@ -335,6 +404,14 @@ public struct DragonCompanion: Equatable, Sendable {
         return CGPoint(
             x: min(maxX, max(minX, point.x)),
             y: min(maxY, max(minY, point.y))
+        )
+    }
+
+    private func clampToOuterBounds(_ point: CGPoint) -> CGPoint {
+        let pad = 40.0
+        return CGPoint(
+            x: min(max(pad, point.x), bounds.width - pad),
+            y: min(max(pad, point.y), bounds.height - pad)
         )
     }
 

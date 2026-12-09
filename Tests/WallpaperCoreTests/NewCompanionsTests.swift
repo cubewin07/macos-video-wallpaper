@@ -201,6 +201,14 @@ struct NewCompanionsTests {
 
         for _ in 0..<60 {
             sim.step(dt: 0.03, settings: settings)
+            for idx in 2..<sim.spine.count {
+                let a = atan2(sim.spine[idx - 1].y - sim.spine[idx - 2].y,
+                              sim.spine[idx - 1].x - sim.spine[idx - 2].x)
+                let b = atan2(sim.spine[idx].y - sim.spine[idx - 1].y,
+                              sim.spine[idx].x - sim.spine[idx - 1].x)
+                let bend = abs(atan2(sin(b - a), cos(b - a)))
+                #expect(bend <= 0.40)
+            }
         }
         let scale = CompanionMath.scaleFactor(for: settings.size)
         let expectedSeg = sim.segmentSpacing * scale

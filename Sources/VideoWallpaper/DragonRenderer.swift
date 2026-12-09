@@ -203,9 +203,10 @@ extension CompanionCanvasView {
                                    endCenter: spine[1], endRadius: 68 * scale, options: [])
         }
 
-        // Flowing cloud-tassel limb fins at joints 4 and 10
-        drawDragonLimbs(at: spine, index: 4, span: 19 * scale, wave: dragon.wavePhase, palette: palette, in: ctx)
-        drawDragonLimbs(at: spine, index: 10, span: 15 * scale, wave: dragon.wavePhase + 1.4, palette: palette, in: ctx)
+        // Flowing cloud-tassel limb fins at joints 4 and 10 tilted subtly by turn curvature
+        let turnLean = min(0.32, max(-0.32, dragon.angularVelocity * 0.16))
+        drawDragonLimbs(at: spine, index: 4, span: 19 * scale, wave: dragon.wavePhase, turnLean: turnLean, palette: palette, in: ctx)
+        drawDragonLimbs(at: spine, index: 10, span: 15 * scale, wave: dragon.wavePhase + 1.4, turnLean: turnLean * 0.65, palette: palette, in: ctx)
 
         // Tail plume & dorsal ridge ribbon
         let tailTip = spine[spine.count - 1]
@@ -286,13 +287,13 @@ extension CompanionCanvasView {
     }
 
     private func drawDragonLimbs(at spine: [CGPoint], index: Int, span: Double, wave: Double,
-                                 palette: DragonPalette, in ctx: CGContext) {
+                                 turnLean: Double, palette: DragonPalette, in ctx: CGContext) {
         guard index > 0 && index < spine.count else { return }
         let p = spine[index]
         let fwd = atan2(spine[index - 1].y - p.y, spine[index - 1].x - p.x)
         let row = sin(wave) * 0.18
         for sign in [-1.0, 1.0] {
-            let limbAng = fwd + sign * (2.05 + row)
+            let limbAng = fwd + sign * (2.05 + row) - turnLean
             let limb = CGMutablePath()
             limb.move(to: p)
             limb.addQuadCurve(
@@ -318,13 +319,14 @@ extension CompanionCanvasView {
         ctx.rotate(by: dragon.angle)
         ctx.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
 
-        // Flowing mane tufts behind cranium
+        // Flowing mane tufts trailing smoothly behind turns
+        let maneTrail = min(7.0, max(-7.0, -dragon.angularVelocity * 3.8))
         let mane = CGMutablePath()
         mane.move(to: CGPoint(x: -6, y: -11))
-        mane.addQuadCurve(to: CGPoint(x: -22, y: -14), control: CGPoint(x: -14, y: -17))
-        mane.addQuadCurve(to: CGPoint(x: -15, y: 0), control: CGPoint(x: -20, y: -6))
-        mane.addQuadCurve(to: CGPoint(x: -22, y: 14), control: CGPoint(x: -20, y: 6))
-        mane.addQuadCurve(to: CGPoint(x: -6, y: 11), control: CGPoint(x: -14, y: 17))
+        mane.addQuadCurve(to: CGPoint(x: -22, y: -14 + maneTrail), control: CGPoint(x: -14, y: -17 + maneTrail * 0.5))
+        mane.addQuadCurve(to: CGPoint(x: -15, y: maneTrail * 0.6), control: CGPoint(x: -20, y: -6 + maneTrail * 0.7))
+        mane.addQuadCurve(to: CGPoint(x: -22, y: 14 + maneTrail), control: CGPoint(x: -20, y: 6 + maneTrail * 0.7))
+        mane.addQuadCurve(to: CGPoint(x: -6, y: 11), control: CGPoint(x: -14, y: 17 + maneTrail * 0.5))
         mane.closeSubpath()
         ctx.setFillColor(palette.crestTint.cgColor)
         ctx.addPath(mane)
@@ -363,16 +365,17 @@ extension CompanionCanvasView {
         ctx.addPath(head)
         ctx.strokePath()
 
-        // Long streaming sinusoidal whiskers from snout
+        // Long streaming sinusoidal whiskers trailing turn inertia
         let whiskerWave = sin(dragon.wavePhase * 1.4) * 5.0
+        let turnSweep = min(10.0, max(-10.0, -dragon.angularVelocity * 5.2))
         ctx.setStrokeColor(palette.antlerGold.withAlphaComponent(0.88).cgColor)
         ctx.setLineWidth(1.5)
         for sign in [-1.0, 1.0] {
             ctx.move(to: CGPoint(x: 18, y: sign * 4.2))
             ctx.addCurve(
-                to: CGPoint(x: -18, y: sign * 19 + whiskerWave * sign),
-                control1: CGPoint(x: 10, y: sign * 16),
-                control2: CGPoint(x: -4, y: sign * 12 - whiskerWave * sign)
+                to: CGPoint(x: -18, y: sign * 19 + whiskerWave * sign + turnSweep),
+                control1: CGPoint(x: 10, y: sign * 16 + turnSweep * 0.35),
+                control2: CGPoint(x: -4, y: sign * 12 - whiskerWave * sign + turnSweep * 0.7)
             )
         }
         ctx.strokePath()
