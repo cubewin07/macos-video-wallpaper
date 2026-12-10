@@ -404,4 +404,34 @@ struct NewCompanionsTests {
         }
         #expect(maxDist > innerDist + 150)
     }
+
+    @Test func butterflyExitsGlideWhenClaimingDistantBlossom() {
+        let bounds = CGSize(width: 1440, height: 900)
+        var sim = ButterflyCompanion(bounds: bounds, monitorIndex: 0, seed: CompanionSeed.hash("glide-test"))
+        let settings = InteractiveWallpaper(isOn: true, style: .butterflies, strength: 1.0, size: 320)
+
+        // Advance until at least one butterfly enters a glide
+        var glidingIdx: Int?
+        for _ in 0..<200 {
+            sim.step(dt: 0.03, settings: settings)
+            if let idx = sim.butterflies.firstIndex(where: { $0.glideTimer > 0.1 }) {
+                glidingIdx = idx
+                break
+            }
+        }
+        guard let idx = glidingIdx else {
+            Issue.record("Expected a butterfly to enter glide")
+            return
+        }
+        // Bloom a distant blossom (> 250pt away) and ensure no claiming butterfly stays stuck in glide
+        let pos = sim.butterflies[idx].position
+        let distant = CGPoint(x: pos.x < bounds.width * 0.5 ? bounds.width - 140 : 140,
+                              y: pos.y < bounds.height * 0.5 ? bounds.height - 140 : 140)
+        sim.handleClick(at: distant, settings: settings)
+        sim.step(dt: 0.03, settings: settings)
+        for b in sim.butterflies where b.claimedBlossomID != nil {
+            #expect(b.glideTimer == 0)
+            #expect(b.wingSpeed > 0)
+        }
+    }
 }

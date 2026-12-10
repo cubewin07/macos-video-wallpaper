@@ -926,9 +926,11 @@ public struct ButterflyCompanion: Equatable, Sendable {
                         butterflies[i].glideCooldown = 0.85 + Double((i * 7 + Int(butterflies[i].wanderPhase * 3)) % 9) * 0.09
                     }
                 }
+            } else if butterflies[i].claimedBlossomID != nil {
+                butterflies[i].glideTimer = 0
             }
 
-            let isGliding = butterflies[i].glideTimer > 0 && butterflies[i].scatterTimer <= 0 && !approachingBlossom && butterflies[i].takeoffTimer <= 0
+            let isGliding = butterflies[i].glideTimer > 0 && butterflies[i].scatterTimer <= 0 && !approachingBlossom && butterflies[i].claimedBlossomID == nil && butterflies[i].takeoffTimer <= 0
             if isGliding {
                 let targetOpen = 0.90 + 0.04 * sin(butterflies[i].wanderPhase * 3.5)
                 butterflies[i].wingOpenness += (targetOpen - butterflies[i].wingOpenness) * min(1, dt * 11)
