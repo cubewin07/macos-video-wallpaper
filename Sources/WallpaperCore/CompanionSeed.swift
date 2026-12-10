@@ -43,8 +43,12 @@ public struct CompanionRNG: Sendable {
     }
 
     public mutating func nextInt(in range: ClosedRange<Int>) -> Int {
-        let span = UInt64(range.upperBound - range.lowerBound + 1)
-        return range.lowerBound + Int(nextUInt64() % span)
+        let span = UInt64(bitPattern: Int64(range.upperBound &- range.lowerBound))
+        if span == UInt64.max {
+            return Int(bitPattern: UInt(truncatingIfNeeded: nextUInt64()))
+        }
+        let offset = nextUInt64() % (span &+ 1)
+        return range.lowerBound &+ Int(bitPattern: UInt(truncatingIfNeeded: offset))
     }
 
     public mutating func nextBool() -> Bool {

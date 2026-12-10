@@ -367,4 +367,18 @@ struct NewCompanionsTests {
         let dist = hypot(d0.position.x - d1.position.x, d0.position.y - d1.position.y)
         #expect(dist > 80)
     }
+
+    @Test func companionRNGHandlesFullIntRangeWithoutOverflow() {
+        var rng = CompanionRNG(seed: 0xDEADBEEF, monitorIndex: 0)
+        for _ in 0..<20 {
+            let a = rng.nextInt(in: 0...Int.max)
+            #expect(a >= 0)
+            let b = rng.nextInt(in: Int.min...0)
+            #expect(b <= 0)
+            _ = rng.nextInt(in: Int.min...Int.max)
+            let c = rng.nextInt(in: -5...5)
+            #expect((-5...5).contains(c))
+            #expect(rng.nextInt(in: 7...7) == 7)
+        }
+    }
 }
