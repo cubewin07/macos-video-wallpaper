@@ -1083,9 +1083,9 @@ public struct KoiCompanion: Equatable, Sendable {
                     let dist = max(1.0, hypot(dx, dy))
                     let targetRadius = fish[i].orbitRadiusScale * minDim * (0.9 + 0.14 * sin(fish[i].wanderPhase * 0.5))
                     let tangentAngle = radialAngle + orbitDirection * (.pi * 0.5)
-                    let radialPull = (dist - targetRadius) / max(1.0, minDim * 0.45)
-                    let inwardAngle = radialAngle + .pi
-                    desiredAngle = CompanionMath.blendAngle(tangentAngle, inwardAngle, weight: min(0.55, max(-0.35, radialPull * 0.7)))
+                    let radialPull = min(0.55, max(-0.35, (dist - targetRadius) / max(1.0, minDim * 0.45) * 0.7))
+                    let radialTarget = radialPull >= 0 ? radialAngle + .pi : radialAngle
+                    desiredAngle = CompanionMath.blendAngle(tangentAngle, radialTarget, weight: abs(radialPull))
                     desiredAngle += sin(fish[i].wanderPhase * fish[i].wanderFreqA) * 0.25 * dt
                 case .meandering:
                     let lazyArc = sin(fish[i].wanderPhase * fish[i].wanderFreqB) * 0.68

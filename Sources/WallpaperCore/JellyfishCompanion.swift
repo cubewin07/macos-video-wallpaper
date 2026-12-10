@@ -305,7 +305,8 @@ public struct JellyfishCompanion: Equatable, Sendable {
                     let tangent = radial + orbitDirection * (.pi * 0.5)
                     let targetR = minDim * (0.28 + 0.06 * Double(i % 2))
                     let pull = min(0.55, max(-0.35, (dist - targetR) / max(1, minDim * 0.40)))
-                    desiredHeading = CompanionMath.blendAngle(tangent, radial + .pi, weight: pull)
+                    let radialTarget = pull >= 0 ? radial + .pi : radial
+                    desiredHeading = CompanionMath.blendAngle(tangent, radialTarget, weight: abs(pull))
                 case .pendulumDrift:
                     let targetX = center.x + sin(jellies[i].wanderPhase * jellies[i].driftFreq + Double(i)) * (bounds.width * 0.32)
                     let targetY = center.y + cos(jellies[i].wanderPhase * 0.35 + Double(i) * 1.3) * (bounds.height * 0.24)

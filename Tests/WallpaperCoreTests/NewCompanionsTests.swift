@@ -381,4 +381,27 @@ struct NewCompanionsTests {
             #expect(rng.nextInt(in: 7...7) == 7)
         }
     }
+
+    @Test func orbitalCompanionsSteerOutwardWhenInsideTargetRadius() {
+        let bounds = CGSize(width: 1440, height: 900)
+        let center = CGPoint(x: bounds.width * 0.5, y: bounds.height * 0.5)
+        // Find a dragon monitorIndex whose skyPattern is .celestialOrbit
+        let orbitIndex = (0..<8).first {
+            DragonCompanion(bounds: bounds, monitorIndex: $0, seed: 42).skyPattern == .celestialOrbit
+        }!
+        var dragon = DragonCompanion(bounds: bounds, monitorIndex: orbitIndex, seed: 42)
+        let settings = InteractiveWallpaper(isOn: true, style: .dragon, strength: 1.0, size: 320)
+        // Place dragon well inside its target orbit radius (~306pt) facing tangentially
+        dragon.position = CGPoint(x: center.x + 40, y: center.y)
+        dragon.angle = .pi * 0.5
+        let innerDist = hypot(dragon.position.x - center.x, dragon.position.y - center.y)
+
+        // In .celestialOrbit, negative pull must steer outward back toward targetR (~306pt)
+        var maxDist = innerDist
+        for _ in 0..<180 {
+            dragon.step(dt: 0.03, settings: settings)
+            maxDist = max(maxDist, hypot(dragon.position.x - center.x, dragon.position.y - center.y))
+        }
+        #expect(maxDist > innerDist + 150)
+    }
 }

@@ -827,7 +827,8 @@ public struct ButterflyCompanion: Equatable, Sendable {
                     let targetR = minDim * (0.31 + 0.05 * sin(butterflies[i].wanderPhase * 0.45 + Double(i)))
                     let tangent = radial + orbitDirection * (.pi * 0.5)
                     let pull = min(0.55, max(-0.35, (dist - targetR) / max(1, minDim * 0.38)))
-                    desiredAngle = CompanionMath.blendAngle(tangent, radial + .pi, weight: pull)
+                    let radialTarget = pull >= 0 ? radial + .pi : radial
+                    desiredAngle = CompanionMath.blendAngle(tangent, radialTarget, weight: abs(pull))
                         + sin(butterflies[i].wanderPhase * 1.1) * 0.18 + paperyFlutter
                 case .breezeDrift:
                     // Wide cross-monitor gliding sweeps riding a slowly shifting thermal current
