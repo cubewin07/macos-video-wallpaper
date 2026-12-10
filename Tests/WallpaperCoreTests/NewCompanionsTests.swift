@@ -434,4 +434,26 @@ struct NewCompanionsTests {
             #expect(b.wingSpeed > 0)
         }
     }
+
+    @Test func butterflyEdgeBlossomIsClampedAndReachable() {
+        let bounds = CGSize(width: 1440, height: 900)
+        var sim = ButterflyCompanion(bounds: bounds, monitorIndex: 0, seed: CompanionSeed.hash("edge-blossom"))
+        let settings = InteractiveWallpaper(isOn: true, style: .butterflies, strength: 1.0, size: 140)
+
+        sim.handleClick(at: CGPoint(x: 2, y: 2), settings: settings)
+        #expect(sim.blossoms.count == 1)
+        let blossomPos = sim.blossoms[0].position
+        #expect(blossomPos.x >= 50)
+        #expect(blossomPos.y >= 55)
+
+        var perched = false
+        for _ in 0..<360 {
+            sim.step(dt: 0.03, settings: settings)
+            if sim.butterflies.contains(where: { $0.perchBlossomID != nil }) {
+                perched = true
+                break
+            }
+        }
+        #expect(perched)
+    }
 }

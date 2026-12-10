@@ -328,7 +328,7 @@ public struct ButterflyCompanion: Equatable, Sendable {
             nextBlossomID += 1
             let blossom = Blossom(
                 id: blossomID,
-                position: point,
+                position: clampToSafeArea(point),
                 age: 0,
                 petalCount: 5 + (blossomID % 2),
                 rotation: Double(blossomID) * 0.72,
