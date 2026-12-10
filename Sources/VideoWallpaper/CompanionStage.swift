@@ -68,8 +68,10 @@ final class CompanionStage: NSObject {
         for (id, screen) in activeScreens {
             let paused = pausedDisplays.contains(id)
             if var existing = entries[id] {
-                if existing.view.bounds.size != screen.frame.size {
+                if existing.window.frame != screen.frame {
                     existing.window.setFrame(screen.frame, display: false)
+                }
+                if existing.view.bounds.size != screen.frame.size {
                     existing.view.frame = NSRect(origin: .zero, size: screen.frame.size)
                     existing.view.resizeSimulation(to: screen.frame.size)
                 }
