@@ -18,9 +18,12 @@ final class CompanionCanvasView: NSView {
     var mode: Mode
     var settings: InteractiveWallpaper {
         didSet {
-            guard settings.style != oldValue.style, settings.style.isCompanion else { return }
-            mode = Self.makeMode(for: settings.style, size: bounds.size, monitorIndex: monitorIndex, displaySeed: displaySeed)
-            needsDisplay = true
+            if settings.style != oldValue.style, settings.style.isCompanion {
+                mode = Self.makeMode(for: settings.style, size: bounds.size, monitorIndex: monitorIndex, displaySeed: displaySeed)
+                needsDisplay = true
+            } else if settings.size != oldValue.size {
+                needsDisplay = true
+            }
         }
     }
 
