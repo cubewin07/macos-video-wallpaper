@@ -769,7 +769,7 @@ struct SettingsControls: View {
             row("Interactive desktop", isOn: Binding(
                 get: { store.interactive.isOn },
                 set: { on in store.setInteractive { $0.isOn = on } }))
-                .help("Click bare desktop for ripples, light pulses, or sparks")
+                .help("Click bare desktop for ripples, light pulses, sparks, or interactive desktop companions")
             if store.interactive.isOn {
                 HStack(spacing: 6) {
                     Text(store.interactiveStatus).font(.caption).foregroundStyle(.secondary)

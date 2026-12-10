@@ -1,0 +1,459 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import WallpaperCore
+
+struct NewCompanionsTests {
+    @Test func jellyfishClicksPlanktonRecoilAndTentacleConstraints() {
+        let settings = InteractiveWallpaper(isOn: true, style: .jellyfish, strength: 1.0, size: 320)
+        var sim = JellyfishCompanion(bounds: CGSize(width: 1400, height: 900), monitorIndex: 0, seed: 42)
+        #expect(sim.jellies.count == 3)
+        #expect(sim.jellies.allSatisfy {
+            $0.tentacles.count == JellyfishCompanion.Jelly.tentacleCount
+                && $0.tentacles.allSatisfy { $0.count == JellyfishCompanion.Jelly.tentacleJoints }
+        })
+
+        // Click empty water -> drops Plankton
+        let dropPoint = CGPoint(x: 240, y: 240)
+        sim.handleClick(at: dropPoint, settings: settings)
+        #expect(sim.plankton.count == 1)
+
+        // Click directly on first jelly -> recoil + glow boost + glow/bubble particles
+        let hitPos = sim.jellies[0].position
+        sim.handleClick(at: hitPos, settings: settings)
+        #expect(sim.jellies[0].recoilTimer > 0)
+        #expect(sim.jellies[0].glowBoost == 1.0)
+        #expect(sim.particles.contains { $0.kind == .glow || $0.kind == .bubble })
+
+        // Step forward and check tentacle constraint lengths remain exact and finite
+        for _ in 0..<80 {
+            sim.step(dt: 0.04, settings: settings)
+        }
+        let scale = CompanionMath.scaleFactor(for: settings.size)
+        for jelly in sim.jellies {
+            let expectedSeg = JellyfishCompanion.Jelly.tentacleSegmentLength(bellRadius: jelly.bellRadius, scale: scale)
+            for tentacle in jelly.tentacles {
+                for j in 1..<tentacle.count {
+                    let d = hypot(tentacle[j].x - tentacle[j - 1].x, tentacle[j].y - tentacle[j - 1].y)
+                    #expect(abs(d - expectedSeg) < 0.02)
+                    #expect(d.isFinite)
+                }
+            }
+        }
+    }
+
+    @Test func jellyfishDiffersAcrossMonitors() {
+        let settings = InteractiveWallpaper(isOn: true, style: .jellyfish, strength: 1.0, size: 320)
+        let bounds = CGSize(width: 1440, height: 900)
+        var j0 = JellyfishCompanion(bounds: bounds, monitorIndex: 0, seed: CompanionSeed.hash("display-0"))
+        var j1 = JellyfishCompanion(bounds: bounds, monitorIndex: 1, seed: CompanionSeed.hash("display-1"))
+
+        #expect(j0.currentPattern != j1.currentPattern)
+        #expect(Set(j0.jellies.map(\.species)) != Set(j1.jellies.map(\.species)))
+
+        for _ in 0..<140 {
+            j0.step(dt: 0.04, settings: settings)
+            j1.step(dt: 0.04, settings: settings)
+        }
+
+        let avgDist = zip(j0.jellies, j1.jellies).reduce(0.0) { acc, pair in
+            acc + hypot(pair.0.position.x - pair.1.position.x, pair.0.position.y - pair.1.position.y)
+        } / Double(j0.jellies.count)
+        #expect(avgDist > 60)
+    }
+
+    @Test func jellyfishTurnsSmoothlyWithoutSnapsOrEdgeFlipping() {
+        let settings = InteractiveWallpaper(isOn: true, style: .jellyfish, strength: 1.0, size: 320)
+        var sim = JellyfishCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 0, seed: 123)
+        var prevHeadings = sim.jellies.map(\.heading)
+        var prevDeltas = [Double](repeating: 0, count: sim.jellies.count)
+        var rapidReversals = 0
+
+        for tick in 0..<180 {
+            if tick == 20 {
+                // Click directly in front of jelly 0 to trigger a recoil turn
+                let target = CGPoint(
+                    x: sim.jellies[0].position.x + cos(sim.jellies[0].heading) * 12,
+                    y: sim.jellies[0].position.y + sin(sim.jellies[0].heading) * 12
+                )
+                sim.handleClick(at: target, settings: settings)
+            }
+            sim.step(dt: 0.03, settings: settings)
+            for idx in sim.jellies.indices {
+                let delta = atan2(
+                    sin(sim.jellies[idx].heading - prevHeadings[idx]),
+                    cos(sim.jellies[idx].heading - prevHeadings[idx])
+                )
+                #expect(abs(delta) <= 0.12)
+                #expect(sim.jellies[idx].bellContraction >= 0 && sim.jellies[idx].bellContraction <= 1.0001)
+                if tick > 25 && delta * prevDeltas[idx] < -0.0002 {
+                    rapidReversals += 1
+                }
+                prevHeadings[idx] = sim.jellies[idx].heading
+                prevDeltas[idx] = delta
+            }
+        }
+        #expect(rapidReversals < 6)
+    }
+
+    @Test func butterfliesBloomPerchScatterAndBounds() {
+        let settings = InteractiveWallpaper(isOn: true, style: .butterflies, strength: 1.0, size: 320)
+        var sim = ButterflyCompanion(bounds: CGSize(width: 1400, height: 900), monitorIndex: 0, seed: 77)
+        #expect(sim.butterflies.count == 4)
+
+        // Click bare desktop away from all butterflies -> blooms nectar blossom
+        let candidateOffsets: [CGPoint] = [
+            CGPoint(x: 160, y: 160),
+            CGPoint(x: 1240, y: 160),
+            CGPoint(x: 700, y: 450),
+            CGPoint(x: 200, y: 740),
+        ]
+        let flowerPos = candidateOffsets.first { pt in
+            sim.butterflies.allSatisfy { hypot(pt.x - $0.position.x, pt.y - $0.position.y) > 70 }
+        } ?? CGPoint(x: 700, y: 450)
+        sim.handleClick(at: flowerPos, settings: settings)
+        #expect(sim.blossoms.count == 1)
+
+        var sawPerch = false
+        var prevPositions = sim.butterflies.map(\.position)
+        var maxStep = 0.0
+        for _ in 0..<360 {
+            sim.step(dt: 0.03, settings: settings)
+            for idx in sim.butterflies.indices {
+                let b = sim.butterflies[idx]
+                let stepDist = hypot(b.position.x - prevPositions[idx].x, b.position.y - prevPositions[idx].y)
+                maxStep = max(maxStep, stepDist)
+                prevPositions[idx] = b.position
+                #expect(b.altitude >= 0 && b.altitude <= 1.0001)
+                #expect(b.wingOpenness >= 0.10 && b.wingOpenness <= 1.0001)
+                #expect(b.hindWingOpenness >= 0.10 && b.hindWingOpenness <= 1.0001)
+                #expect(b.verticalBob.isFinite && abs(b.verticalBob) <= 10.0)
+                #expect(b.bankAngle.isFinite && abs(b.bankAngle) <= 1.0001)
+            }
+            if sim.butterflies.contains(where: { $0.perchTimer > 0 }) {
+                sawPerch = true
+                break
+            }
+        }
+        #expect(sawPerch)
+        #expect(maxStep < 30)
+
+        // Click directly on a butterfly -> playful scatter burst
+        let bPos = sim.butterflies[1].position
+        sim.handleClick(at: bPos, settings: settings)
+        #expect(sim.butterflies[1].scatterTimer > 0)
+        #expect(sim.particles.contains { $0.kind == .sparkle || $0.kind == .petal })
+
+        for _ in 0..<60 {
+            sim.step(dt: 0.04, settings: settings)
+        }
+        for b in sim.butterflies {
+            #expect(b.position.x >= 0 && b.position.x <= 1400)
+            #expect(b.position.y >= 0 && b.position.y <= 900)
+            #expect(b.position.x.isFinite && b.position.y.isFinite)
+        }
+    }
+
+    @Test func butterfliesDiffersAcrossMonitors() {
+        let settings = InteractiveWallpaper(isOn: true, style: .butterflies, strength: 1.0, size: 320)
+        let bounds = CGSize(width: 1440, height: 900)
+        var b0 = ButterflyCompanion(bounds: bounds, monitorIndex: 0, seed: CompanionSeed.hash("display-0"))
+        var b1 = ButterflyCompanion(bounds: bounds, monitorIndex: 1, seed: CompanionSeed.hash("display-1"))
+
+        #expect(b0.flightPattern != b1.flightPattern)
+        #expect(Set(b0.butterflies.map(\.species)) != Set(b1.butterflies.map(\.species)))
+        #expect(Set(b0.butterflies.map(\.species.wingShape)) != Set(b1.butterflies.map(\.species.wingShape)))
+
+        var prevAngles = b0.butterflies.map(\.angle)
+        for _ in 0..<140 {
+            b0.step(dt: 0.03, settings: settings)
+            b1.step(dt: 0.03, settings: settings)
+            for idx in b0.butterflies.indices {
+                let delta = abs(atan2(sin(b0.butterflies[idx].angle - prevAngles[idx]),
+                                      cos(b0.butterflies[idx].angle - prevAngles[idx])))
+                #expect(delta <= 0.085)
+                #expect(b0.butterflies[idx].perchTimer == 0)
+                prevAngles[idx] = b0.butterflies[idx].angle
+            }
+        }
+
+        let avgDist = zip(b0.butterflies, b1.butterflies).reduce(0.0) { acc, pair in
+            acc + hypot(pair.0.position.x - pair.1.position.x, pair.0.position.y - pair.1.position.y)
+        } / Double(b0.butterflies.count)
+        #expect(avgDist > 60)
+    }
+
+    @Test func singleBlossomClaimsOnlyOneButterflyAndPerchLifecycleIsSmooth() {
+        let settings = InteractiveWallpaper(isOn: true, style: .butterflies, strength: 1.0, size: 320)
+        var sim = ButterflyCompanion(bounds: CGSize(width: 1400, height: 900), monitorIndex: 0, seed: 77)
+        let scale = CompanionMath.scaleFactor(for: settings.size)
+
+        // 1) Drop a single blossom away from all 4 butterflies
+        let candidates: [CGPoint] = [
+            CGPoint(x: 700, y: 450),
+            CGPoint(x: 340, y: 320),
+            CGPoint(x: 1050, y: 580),
+        ]
+        let flowerPos = candidates.first { pt in
+            sim.butterflies.allSatisfy { hypot(pt.x - $0.position.x, pt.y - $0.position.y) > 70 }
+        } ?? CGPoint(x: 700, y: 450)
+        sim.handleClick(at: flowerPos, settings: settings)
+        #expect(sim.blossoms.count == 1)
+        let blossomID = sim.blossoms[0].id
+
+        var firstPercherIdx: Int?
+        var completedFirstPerch = false
+        var ticksSinceTakeoff = 0
+        var maxRecoilObserved = 0.0
+        var observedActivities: Set<ButterflyCompanion.Butterfly.PerchActivity> = []
+        var minWingOpennessPerched = Double.greatestFiniteMagnitude
+        var maxWingOpennessPerched = 0.0
+        var minAnglePerched = Double.greatestFiniteMagnitude
+        var maxAnglePerched = -Double.greatestFiniteMagnitude
+        var minDistPerched = Double.greatestFiniteMagnitude
+        var maxDistPerched = 0.0
+        var maxTiltWhileSipping = 0.0
+        var maxPostTakeoffAlt = 0.0
+        var postTakeoffDist = 0.0
+
+        for _ in 0..<480 {
+            sim.step(dt: 0.03, settings: settings)
+
+            // Strict 1-flower-1-butterfly invariant on every tick
+            let claimers = sim.butterflies.filter { $0.claimedBlossomID == blossomID }
+            let perchers = sim.butterflies.filter { $0.perchBlossomID == blossomID }
+            #expect(claimers.count <= 1)
+            #expect(perchers.count <= 1)
+
+            if let blossom = sim.blossoms.first(where: { $0.id == blossomID }) {
+                maxRecoilObserved = max(maxRecoilObserved, abs(blossom.recoil))
+            }
+
+            if firstPercherIdx == nil, let idx = sim.butterflies.firstIndex(where: { $0.perchBlossomID == blossomID }) {
+                firstPercherIdx = idx
+            }
+
+            if let pIdx = firstPercherIdx, !completedFirstPerch {
+                let b = sim.butterflies[pIdx]
+                if b.perchTimer > 0 && b.perchBlossomID == blossomID {
+                    observedActivities.insert(b.perchActivity)
+                    minWingOpennessPerched = min(minWingOpennessPerched, b.wingOpenness)
+                    maxWingOpennessPerched = max(maxWingOpennessPerched, b.wingOpenness)
+                    minAnglePerched = min(minAnglePerched, b.angle)
+                    maxAnglePerched = max(maxAnglePerched, b.angle)
+                    let radialDist = hypot(b.position.x - flowerPos.x, b.position.y - flowerPos.y)
+                    minDistPerched = min(minDistPerched, radialDist)
+                    maxDistPerched = max(maxDistPerched, radialDist)
+                    if b.perchActivity == .sipping {
+                        maxTiltWhileSipping = max(maxTiltWhileSipping, abs(b.perchTilt))
+                    }
+
+                    // Siblings never perch on this occupied flower and remain airborne
+                    for j in sim.butterflies.indices where j != pIdx {
+                        #expect(sim.butterflies[j].perchBlossomID != blossomID)
+                        #expect(sim.butterflies[j].claimedBlossomID != blossomID)
+                        #expect(sim.butterflies[j].altitude > 0.15)
+                    }
+                } else {
+                    completedFirstPerch = true
+                }
+            } else if let pIdx = firstPercherIdx, completedFirstPerch && ticksSinceTakeoff < 30 {
+                ticksSinceTakeoff += 1
+                let b = sim.butterflies[pIdx]
+                #expect(b.perchBlossomID != blossomID)
+                #expect(b.claimedBlossomID != blossomID)
+                maxPostTakeoffAlt = max(maxPostTakeoffAlt, b.altitude)
+                postTakeoffDist = max(postTakeoffDist, hypot(b.position.x - flowerPos.x, b.position.y - flowerPos.y))
+            }
+        }
+
+        #expect(firstPercherIdx != nil)
+        #expect(completedFirstPerch)
+        #expect(maxRecoilObserved > 0.01)
+        #expect(observedActivities.contains(.settling))
+        #expect(observedActivities.contains(.sipping))
+        #expect(observedActivities.contains(.basking) || observedActivities.contains(.stepping))
+        #expect(minWingOpennessPerched < 0.45)
+        #expect(maxWingOpennessPerched > 0.75)
+        #expect(minDistPerched >= 12 * scale && maxDistPerched <= 32 * scale)
+        #expect(maxTiltWhileSipping > 0.15)
+        #expect(maxAnglePerched - minAnglePerched > 0.05)
+        #expect(maxPostTakeoffAlt > 0.25)
+        #expect(postTakeoffDist > 25 * scale)
+
+        // 2) Drop 2 blossoms simultaneously -> at most 1 butterfly per blossom, and both get claimed
+        var twoSim = ButterflyCompanion(bounds: CGSize(width: 1400, height: 900), monitorIndex: 1, seed: 88)
+        let f1 = CGPoint(x: 360, y: 320)
+        let f2 = CGPoint(x: 1040, y: 580)
+        twoSim.handleClick(at: f1, settings: settings)
+        twoSim.handleClick(at: f2, settings: settings)
+        if twoSim.blossoms.count < 2 {
+            twoSim.handleClick(at: CGPoint(x: 700, y: 450), settings: settings)
+        }
+        #expect(twoSim.blossoms.count >= 2)
+
+        var maxSimultaneousClaims = 0
+        for _ in 0..<240 {
+            twoSim.step(dt: 0.03, settings: settings)
+            let claimedIDs = twoSim.butterflies.compactMap(\.claimedBlossomID)
+            let perchedIDs = twoSim.butterflies.compactMap(\.perchBlossomID)
+            #expect(claimedIDs.count == Set(claimedIDs).count)
+            #expect(perchedIDs.count == Set(perchedIDs).count)
+            maxSimultaneousClaims = max(maxSimultaneousClaims, Set(claimedIDs).count)
+        }
+        #expect(maxSimultaneousClaims >= 2)
+    }
+
+    @Test func dragonChasesPearlSurgesAndKeepsValidSpine() {
+        let settings = InteractiveWallpaper(isOn: true, style: .dragon, strength: 1.0, size: 320)
+        var sim = DragonCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 0, seed: 99)
+        #expect(sim.spine.count == DragonCompanion.segmentCount)
+
+        // Click away from dragon -> summons a Spirit Pearl
+        let pearlPoint = CGPoint(x: sim.position.x + 220, y: sim.position.y - 120)
+        sim.handleClick(at: pearlPoint, settings: settings)
+        #expect(sim.pearls.count == 1)
+
+        var absorbedPearl = false
+        for _ in 0..<120 {
+            sim.step(dt: 0.03, settings: settings)
+            if sim.pearls.isEmpty {
+                absorbedPearl = true
+                break
+            }
+        }
+        #expect(absorbedPearl)
+        #expect(!sim.trail.isEmpty)
+
+        // Click directly on dragon head -> surge flourish + star/ember particles
+        sim.handleClick(at: sim.position, settings: settings)
+        #expect(sim.surgeTimer > 0)
+        #expect(sim.particles.contains { $0.kind == .star || $0.kind == .ember })
+
+        for _ in 0..<60 {
+            sim.step(dt: 0.03, settings: settings)
+            for idx in 2..<sim.spine.count {
+                let a = atan2(sim.spine[idx - 1].y - sim.spine[idx - 2].y,
+                              sim.spine[idx - 1].x - sim.spine[idx - 2].x)
+                let b = atan2(sim.spine[idx].y - sim.spine[idx - 1].y,
+                              sim.spine[idx].x - sim.spine[idx - 1].x)
+                let bend = abs(atan2(sin(b - a), cos(b - a)))
+                #expect(bend <= 0.40)
+            }
+        }
+        let scale = CompanionMath.scaleFactor(for: settings.size)
+        let expectedSeg = sim.segmentSpacing * scale
+        for idx in 1..<sim.spine.count {
+            let d = hypot(sim.spine[idx].x - sim.spine[idx - 1].x, sim.spine[idx].y - sim.spine[idx - 1].y)
+            #expect(abs(d - expectedSeg) < 0.05)
+            #expect(d.isFinite)
+        }
+    }
+
+    @Test func dragonDiffersAcrossMonitors() {
+        let settings = InteractiveWallpaper(isOn: true, style: .dragon, strength: 1.0, size: 320)
+        let bounds = CGSize(width: 1440, height: 900)
+        var d0 = DragonCompanion(bounds: bounds, monitorIndex: 0, seed: CompanionSeed.hash("display-0"))
+        var d1 = DragonCompanion(bounds: bounds, monitorIndex: 1, seed: CompanionSeed.hash("display-1"))
+
+        #expect(d0.element != d1.element)
+        #expect(d0.skyPattern != d1.skyPattern)
+
+        for _ in 0..<140 {
+            d0.step(dt: 0.04, settings: settings)
+            d1.step(dt: 0.04, settings: settings)
+        }
+
+        let dist = hypot(d0.position.x - d1.position.x, d0.position.y - d1.position.y)
+        #expect(dist > 80)
+    }
+
+    @Test func companionRNGHandlesFullIntRangeWithoutOverflow() {
+        var rng = CompanionRNG(seed: 0xDEADBEEF, monitorIndex: 0)
+        for _ in 0..<20 {
+            let a = rng.nextInt(in: 0...Int.max)
+            #expect(a >= 0)
+            let b = rng.nextInt(in: Int.min...0)
+            #expect(b <= 0)
+            _ = rng.nextInt(in: Int.min...Int.max)
+            let c = rng.nextInt(in: -5...5)
+            #expect((-5...5).contains(c))
+            #expect(rng.nextInt(in: 7...7) == 7)
+        }
+    }
+
+    @Test func orbitalCompanionsSteerOutwardWhenInsideTargetRadius() {
+        let bounds = CGSize(width: 1440, height: 900)
+        let center = CGPoint(x: bounds.width * 0.5, y: bounds.height * 0.5)
+        // Find a dragon monitorIndex whose skyPattern is .celestialOrbit
+        let orbitIndex = (0..<8).first {
+            DragonCompanion(bounds: bounds, monitorIndex: $0, seed: 42).skyPattern == .celestialOrbit
+        }!
+        var dragon = DragonCompanion(bounds: bounds, monitorIndex: orbitIndex, seed: 42)
+        let settings = InteractiveWallpaper(isOn: true, style: .dragon, strength: 1.0, size: 320)
+        // Place dragon well inside its target orbit radius (~306pt) facing tangentially
+        dragon.position = CGPoint(x: center.x + 40, y: center.y)
+        dragon.angle = .pi * 0.5
+        let innerDist = hypot(dragon.position.x - center.x, dragon.position.y - center.y)
+
+        // In .celestialOrbit, negative pull must steer outward back toward targetR (~306pt)
+        var maxDist = innerDist
+        for _ in 0..<180 {
+            dragon.step(dt: 0.03, settings: settings)
+            maxDist = max(maxDist, hypot(dragon.position.x - center.x, dragon.position.y - center.y))
+        }
+        #expect(maxDist > innerDist + 150)
+    }
+
+    @Test func butterflyExitsGlideWhenClaimingDistantBlossom() {
+        let bounds = CGSize(width: 1440, height: 900)
+        var sim = ButterflyCompanion(bounds: bounds, monitorIndex: 0, seed: CompanionSeed.hash("glide-test"))
+        let settings = InteractiveWallpaper(isOn: true, style: .butterflies, strength: 1.0, size: 320)
+
+        // Advance until at least one butterfly enters a glide
+        var glidingIdx: Int?
+        for _ in 0..<200 {
+            sim.step(dt: 0.03, settings: settings)
+            if let idx = sim.butterflies.firstIndex(where: { $0.glideTimer > 0.1 }) {
+                glidingIdx = idx
+                break
+            }
+        }
+        guard let idx = glidingIdx else {
+            Issue.record("Expected a butterfly to enter glide")
+            return
+        }
+        // Bloom a distant blossom (> 250pt away) and ensure no claiming butterfly stays stuck in glide
+        let pos = sim.butterflies[idx].position
+        let distant = CGPoint(x: pos.x < bounds.width * 0.5 ? bounds.width - 140 : 140,
+                              y: pos.y < bounds.height * 0.5 ? bounds.height - 140 : 140)
+        sim.handleClick(at: distant, settings: settings)
+        sim.step(dt: 0.03, settings: settings)
+        for b in sim.butterflies where b.claimedBlossomID != nil {
+            #expect(b.glideTimer == 0)
+            #expect(b.wingSpeed > 0)
+        }
+    }
+
+    @Test func butterflyEdgeBlossomIsClampedAndReachable() {
+        let bounds = CGSize(width: 1440, height: 900)
+        var sim = ButterflyCompanion(bounds: bounds, monitorIndex: 0, seed: CompanionSeed.hash("edge-blossom"))
+        let settings = InteractiveWallpaper(isOn: true, style: .butterflies, strength: 1.0, size: 140)
+
+        sim.handleClick(at: CGPoint(x: 2, y: 2), settings: settings)
+        #expect(sim.blossoms.count == 1)
+        let blossomPos = sim.blossoms[0].position
+        #expect(blossomPos.x >= 50)
+        #expect(blossomPos.y >= 55)
+
+        var perched = false
+        for _ in 0..<360 {
+            sim.step(dt: 0.03, settings: settings)
+            if sim.butterflies.contains(where: { $0.perchBlossomID != nil }) {
+                perched = true
+                break
+            }
+        }
+        #expect(perched)
+    }
+}

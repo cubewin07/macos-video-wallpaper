@@ -11,7 +11,7 @@ struct InteractiveWallpaperTests {
         #expect(standard.strength == 0.8)
         #expect(standard.size == 320)
 
-        for style in [InteractiveWallpaper.Style.ripple, .bloom, .sparks, .fox, .koi] {
+        for style in InteractiveWallpaper.Style.allCases {
             let entry = InteractiveWallpaper(isOn: true, style: style, strength: 1.1, size: 420)
             let encoded = try JSONEncoder().encode(entry)
             let decoded = try JSONDecoder().decode(InteractiveWallpaper.self, from: encoded)
@@ -84,8 +84,14 @@ struct InteractiveWallpaperTests {
         #expect(InteractiveWallpaper.Style.sparks.usesMetalShader)
         #expect(!InteractiveWallpaper.Style.fox.usesMetalShader)
         #expect(!InteractiveWallpaper.Style.koi.usesMetalShader)
+        #expect(!InteractiveWallpaper.Style.jellyfish.usesMetalShader)
+        #expect(!InteractiveWallpaper.Style.butterflies.usesMetalShader)
+        #expect(!InteractiveWallpaper.Style.dragon.usesMetalShader)
         #expect(InteractiveWallpaper.Style.fox.isCompanion)
         #expect(InteractiveWallpaper.Style.koi.isCompanion)
+        #expect(InteractiveWallpaper.Style.jellyfish.isCompanion)
+        #expect(InteractiveWallpaper.Style.butterflies.isCompanion)
+        #expect(InteractiveWallpaper.Style.dragon.isCompanion)
         #expect(!InteractiveWallpaper.Style.ripple.isCompanion)
     }
 }
