@@ -90,4 +90,60 @@ import Testing
         #expect(!onUnlock)
         #expect(refresh.accumulatedPlayback == 0)
     }
+
+    @Test func unlockClearsStaleSleepFlagsWhenWakeNotificationsAreMissed() {
+        let t0 = Date(timeIntervalSince1970: 6_000_000)
+        var refresh = LockScreenRefresh(now: t0, playbackLimit: 30 * 60, maxAge: 24 * 60 * 60)
+
+        // Lock for 35m, then sleep without delivering wake notifications before unlock.
+        _ = refresh.setLocked(true, at: t0)
+        _ = refresh.setDisplayAsleep(true, at: t0.addingTimeInterval(35 * 60))
+        _ = refresh.setSystemAsleep(true, at: t0.addingTimeInterval(35 * 60))
+
+        let onUnlock = refresh.setLocked(false, at: t0.addingTimeInterval(60 * 60))
+        #expect(onUnlock)
+        #expect(!refresh.isDisplayAsleep)
+        #expect(!refresh.isSystemAsleep)
+        #expect(refresh.isSafeToReset)
+
+        refresh.didReset(at: t0.addingTimeInterval(60 * 60))
+        // Subsequent lock must immediately resume accumulating playback.
+        _ = refresh.setLocked(true, at: t0.addingTimeInterval(61 * 60))
+        #expect(refresh.isPlayingLockScreen)
+        _ = refresh.setLocked(false, at: t0.addingTimeInterval(71 * 60))
+        #expect(refresh.accumulatedPlayback == 10 * 60)
+    }
+
+    @Test func backwardsClockJumpClampsLastResetSoMaxAgeStillTriggers() {
+        let t0 = Date(timeIntervalSince1970: 7_000_000)
+        var refresh = LockScreenRefresh(now: t0, playbackLimit: 45 * 60, maxAge: 24 * 60 * 60)
+
+        let jumped = t0.addingTimeInterval(-2 * 60 * 60)
+        _ = refresh.setLocked(true, at: jumped)
+        _ = refresh.setLocked(false, at: jumped.addingTimeInterval(10))
+        #expect(refresh.lastReset == jumped)
+
+        // 24 hours after the jumped timestamp (22 hours after t0), maxAge must already trigger.
+        let afterMaxAge = jumped.addingTimeInterval(24 * 60 * 60)
+        #expect(refresh.resetReason(at: afterMaxAge) == .maxAge(24 * 60 * 60))
+    }
+
+    @Test func resetReasonDistinguishesPlaybackLimitFromMaxAge() {
+        let t0 = Date(timeIntervalSince1970: 8_000_000)
+        var refresh = LockScreenRefresh(now: t0, playbackLimit: 10 * 60, maxAge: 24 * 60 * 60)
+
+        #expect(refresh.resetReason(at: t0.addingTimeInterval(60)) == nil)
+
+        _ = refresh.setLocked(true, at: t0)
+        // Still locked -> nil
+        #expect(refresh.resetReason(at: t0.addingTimeInterval(12 * 60)) == nil)
+        _ = refresh.setLocked(false, at: t0.addingTimeInterval(12 * 60))
+        #expect(refresh.resetReason(at: t0.addingTimeInterval(12 * 60)) == .playbackLimit(12 * 60))
+
+        refresh.didReset(at: t0.addingTimeInterval(12 * 60))
+        #expect(refresh.resetReason(at: t0.addingTimeInterval(13 * 60)) == nil)
+
+        let aged = t0.addingTimeInterval(12 * 60 + 24 * 60 * 60 + 30)
+        #expect(refresh.resetReason(at: aged) == .maxAge(24 * 60 * 60 + 30))
+    }
 }

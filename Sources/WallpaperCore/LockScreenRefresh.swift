@@ -4,6 +4,11 @@ import Foundation
 /// or screen saver, and decides when to restart it on unlock so playback resets back to 0 s
 /// before hitting the 1-hour edit-list padding limit (issue #37).
 public struct LockScreenRefresh: Equatable, Sendable {
+    public enum ResetReason: Equatable, Sendable {
+        case playbackLimit(TimeInterval)
+        case maxAge(TimeInterval)
+    }
+
     /// Active lock-screen / screen-saver playback time before resetting on the next unlock.
     /// Defaults to 45 minutes — comfortably below the 60-minute pad in `Pad.pad`.
     public let playbackLimit: TimeInterval
@@ -44,6 +49,12 @@ public struct LockScreenRefresh: Equatable, Sendable {
     public mutating func setLocked(_ locked: Bool, at now: Date) -> Bool {
         updatePlayback(at: now)
         isLocked = locked
+        // An unlock proves the Mac and at least one display are awake even if a wake
+        // notification was missed or delivered out of order.
+        if !locked {
+            isSystemAsleep = false
+            isDisplayAsleep = false
+        }
         syncActiveStart(at: now)
         return shouldReset(at: now)
     }
@@ -72,13 +83,19 @@ public struct LockScreenRefresh: Equatable, Sendable {
         return shouldReset(at: now)
     }
 
+    /// Reason to reset now on the awake desktop, or nil if no reset is due or safe yet.
+    public func resetReason(at now: Date) -> ResetReason? {
+        guard isSafeToReset else { return nil }
+        if accumulatedPlayback >= playbackLimit { return .playbackLimit(accumulatedPlayback) }
+        let age = now.timeIntervalSince(lastReset)
+        if age >= maxAge { return .maxAge(age) }
+        return nil
+    }
+
     /// True when we are back on the awake desktop and either accumulated lock-screen playback
     /// reached `playbackLimit` or `WallpaperAerialsExtension` has gone `maxAge` without a reset.
     public func shouldReset(at now: Date) -> Bool {
-        guard isSafeToReset else { return false }
-        if accumulatedPlayback >= playbackLimit { return true }
-        if now.timeIntervalSince(lastReset) >= maxAge { return true }
-        return false
+        resetReason(at: now) != nil
     }
 
     /// Records that `WallpaperAgent` and `WallpaperAerialsExtension` were restarted.
@@ -89,6 +106,9 @@ public struct LockScreenRefresh: Equatable, Sendable {
     }
 
     private mutating func updatePlayback(at now: Date) {
+        if now < lastReset {
+            lastReset = now
+        }
         guard let start = activeSince else { return }
         let elapsed = now.timeIntervalSince(start)
         if elapsed > 0 {
