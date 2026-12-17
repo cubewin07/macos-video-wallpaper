@@ -117,6 +117,46 @@ struct LockScreenEditTests {
         try Data("broken".utf8).write(to: library.store)
         #expect(try library.removeUnused(["a"]).isEmpty)
     }
+
+    @Test func reloadIfActiveFollowsCatalogAndStoreSelection() throws {
+        let files = FileManager.default
+        let base = files.temporaryDirectory.appending(path: "vwall-active-\(UUID().uuidString)")
+        defer { try? files.removeItem(at: base) }
+        let library = Library(catalog: Catalog(root: base.appending(path: "aerials")),
+                              support: base.appending(path: "support"), reloadsDaemons: false)
+        for folder in ["manifest", "videos", "thumbnails"] {
+            try files.createDirectory(at: library.catalog.root.appending(path: folder), withIntermediateDirectories: true)
+        }
+        try files.createDirectory(at: library.store.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"assets":[],"categories":[]}"#.utf8).write(to: library.catalog.manifest)
+        try store().write(to: library.store)
+
+        // Empty catalog: nothing custom to reload for.
+        #expect(!library.hasActiveLockScreenVideo())
+        #expect(!library.reloadIfActive())
+
+        // Custom video in catalog (e.g. via `vwall add`), but not selected in Index.plist yet.
+        try Data("v".utf8).write(to: library.catalog.video("custom"))
+        try Data("t".utf8).write(to: library.catalog.thumbnail("custom"))
+        try library.catalog.add(id: "custom", name: "custom")
+        #expect(!library.hasActiveLockScreenVideo())
+        #expect(!library.reloadIfActive())
+
+        // Selected on a monitor in Index.plist: active and eligible for reload.
+        try library.chooseLockScreen("custom", displays: ["left"], spacesByDisplay: spaces)
+        #expect(library.hasActiveLockScreenVideo())
+        #expect(library.reloadIfActive())
+
+        // Unreadable Index.plist with custom videos in catalog falls back to reloading safely.
+        try Data("broken".utf8).write(to: library.store)
+        #expect(library.hasActiveLockScreenVideo())
+        #expect(library.reloadIfActive())
+
+        // Removing all custom videos returns to inactive.
+        try library.remove("custom")
+        #expect(!library.hasActiveLockScreenVideo())
+        #expect(!library.reloadIfActive())
+    }
 }
 
 struct EncodeProgressTests {
