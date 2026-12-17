@@ -26,11 +26,18 @@ public struct WindowInfo: Equatable, Sendable {
     /// Windows that hide what is behind them.
     public var isOpaque: Bool { alpha >= 0.99 }
 
+    private static let fullScreenOverlayOwners: Set<String> = [
+        "Screenshot",
+        "Notification Center",
+        "Notification Centre",
+    ]
+
     /// True for full-screen transparent system overlays (such as macOS `Screenshot` /
-    /// `screencaptureui` leaving a layer-24 backing window across a display) that should not
-    /// block bare-desktop hit testing. Smaller toolbars from the same process are kept.
+    /// `screencaptureui` leaving a layer-24 backing window or `Notification Center` /
+    /// `Notification Centre` leaving a layer-23 backing window across a display) that should not
+    /// block bare-desktop hit testing. Smaller toolbars or banners from the same processes are kept.
     public func isFullScreenSystemOverlay(on display: CGRect? = nil) -> Bool {
-        guard ownerName == "Screenshot", layer >= 20 else { return false }
+        guard Self.fullScreenOverlayOwners.contains(ownerName), layer >= 20 else { return false }
         if let display, display.width > 0, display.height > 0 {
             return bounds.width >= display.width * 0.95 && bounds.height >= display.height * 0.95
         }
@@ -216,7 +223,8 @@ public struct WindowSnapshot: Equatable, Sendable {
 
     /// True when a click at `point` lands on bare desktop rather than any visible app window,
     /// floating panel, Dock, menu bar, or popover. Skips invisible/tiny helper windows and
-    /// lingering full-screen system overlays like `Screenshot` (`screencaptureui`, #38).
+    /// lingering full-screen system overlays like `Screenshot` and `Notification Center` /
+    /// `Notification Centre` (#38).
     public func isDesktopClick(_ point: CGPoint, on display: CGRect? = nil) -> Bool {
         !windows.contains {
             $0.layer >= 0 && $0.alpha > 0.05 && $0.bounds.width >= 20 && $0.bounds.height >= 20
