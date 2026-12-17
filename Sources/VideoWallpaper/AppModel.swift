@@ -10,6 +10,7 @@ final class AppModel {
     let windows = WindowGeometry()
     let clicks = ClickMonitor()
     let companions = CompanionStage()
+    let lockScreenRefresher = LockScreenRefresher()
     /// Shown only by features that draw above other apps.
     let overlays = OverlayWindows()
     /// Called after power conditions or covered monitors change, so open views can update.
@@ -74,6 +75,22 @@ final class AppModel {
             }
         }
         applyInteractive()
+        lockScreenRefresher.canReset = { [weak self] in
+            guard let self else { return false }
+            return !self.isChangingLockScreen && !self.isQuitting
+        }
+        lockScreenRefresher.onReset = { [weak self] reason in
+            guard let self else { return false }
+            let library = self.library
+            let reloaded = await Task.detached(priority: .utility) {
+                library.reloadIfActive()
+            }.value
+            if reloaded {
+                self.player.log("lock screen auto-reset (\(reason))")
+            }
+            return reloaded
+        }
+        lockScreenRefresher.start()
     }
 
     var windowEffectsActive: Bool {

@@ -285,6 +285,27 @@ public struct Library: Sendable {
         return try work()
     }
 
+    /// True when at least one of our custom catalog videos is currently referenced in `Index.plist`
+    /// (whether added through the app or `vwall`), or when our catalog has custom videos and the
+    /// store cannot be read.
+    public func hasActiveLockScreenVideo() -> Bool {
+        guard let ours = try? catalog.ours(), !ours.isEmpty else { return false }
+        guard let data = try? Data(contentsOf: store),
+              let used = LockScreenEdit.referencedAssets(in: data) else { return true }
+        return ours.contains { used.contains($0.id) }
+    }
+
+    /// Restarts the wallpaper daemons under the shared catalog lock when at least one of our custom
+    /// videos is active on a lock screen. Returns true when a reload was triggered.
+    @discardableResult
+    public func reloadIfActive() -> Bool {
+        (try? locked {
+            guard hasActiveLockScreenVideo() else { return false }
+            reload()
+            return true
+        }) ?? false
+    }
+
     func reload() {
         guard reloadsDaemons else { return }
         // killall reports failure when a process is not running, which is fine here.
