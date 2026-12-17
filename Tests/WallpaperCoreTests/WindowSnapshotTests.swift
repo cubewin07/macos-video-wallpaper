@@ -124,4 +124,55 @@ struct WindowSnapshotTests {
         #expect(snapshot.isDesktopClick(CGPoint(x: 1250, y: 100)))
         #expect(snapshot.isDesktopClick(CGPoint(x: 900, y: 600)))
     }
+
+    @Test func desktopClickIgnoresFullScreenScreenshotOverlayButRejectsToolbarAndNormalWindows() {
+        let display = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let screenshotOverlay = WindowInfo(
+            id: 24889, ownerPID: 60047, ownerName: "Screenshot",
+            layer: 24, bounds: display, alpha: 1.0
+        )
+        let screenshotToolbar = WindowInfo(
+            id: 24890, ownerPID: 60047, ownerName: "Screenshot",
+            layer: 24, bounds: CGRect(x: 660, y: 920, width: 600, height: 64), alpha: 1.0
+        )
+        let normalApp = window(1, layer: 0, CGRect(x: 100, y: 100, width: 500, height: 400))
+
+        let snapshot = WindowSnapshot(windows: [screenshotOverlay, screenshotToolbar, normalApp])
+
+        // Bare desktop underneath the lingering full-screen Screenshot overlay counts as a desktop click
+        #expect(snapshot.isDesktopClick(CGPoint(x: 1200, y: 400), on: display))
+        #expect(snapshot.isDesktopClick(CGPoint(x: 1200, y: 400)))
+        // Clicking the smaller Screenshot capture toolbar or a real app window is still rejected
+        #expect(!snapshot.isDesktopClick(CGPoint(x: 900, y: 950), on: display))
+        #expect(!snapshot.isDesktopClick(CGPoint(x: 250, y: 250), on: display))
+    }
+
+    @Test func desktopClickIgnoresFullScreenNotificationCenterOverlaysButRejectsBanners() {
+        let display = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        for owner in ["Notification Center", "Notification Centre"] {
+            let fullOverlay = WindowInfo(
+                id: 30001, ownerPID: 500, ownerName: owner,
+                layer: 23, bounds: display, alpha: 1.0
+            )
+            let banner = WindowInfo(
+                id: 30002, ownerPID: 500, ownerName: owner,
+                layer: 23, bounds: CGRect(x: 1540, y: 40, width: 360, height: 96), alpha: 1.0
+            )
+            let sidebar = WindowInfo(
+                id: 30003, ownerPID: 500, ownerName: owner,
+                layer: 23, bounds: CGRect(x: 1540, y: 0, width: 380, height: 1080), alpha: 1.0
+            )
+            let snapshot = WindowSnapshot(windows: [fullOverlay, banner, sidebar])
+
+            #expect(snapshot.isDesktopClick(CGPoint(x: 800, y: 500), on: display))
+            #expect(!snapshot.isDesktopClick(CGPoint(x: 1650, y: 80), on: display))
+            #expect(!snapshot.isDesktopClick(CGPoint(x: 1700, y: 500), on: display))
+        }
+
+        let otherAppOverlay = WindowInfo(
+            id: 30004, ownerPID: 501, ownerName: "OtherApp",
+            layer: 24, bounds: display, alpha: 1.0
+        )
+        #expect(!WindowSnapshot(windows: [otherAppOverlay]).isDesktopClick(CGPoint(x: 800, y: 500), on: display))
+    }
 }

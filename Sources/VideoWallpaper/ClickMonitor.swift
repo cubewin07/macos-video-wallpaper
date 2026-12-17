@@ -34,12 +34,14 @@ final class ClickMonitor {
         let appKitPoint = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(appKitPoint) }),
               screen.visibleFrame.contains(appKitPoint),
+              let displayNumber = screen.displayID,
               let displayID = screen.displayUUID else { return }
         let primaryHeight = NSScreen.screens.first?.frame.height ?? screen.frame.height
         let quartzPoint = InteractiveWallpaper.quartzPoint(fromAppKit: appKitPoint, primaryHeight: primaryHeight)
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]] ?? []
-        guard WindowSnapshot(windowList: list).isDesktopClick(quartzPoint) else { return }
+        let displayBounds = CGDisplayBounds(displayNumber)
+        guard WindowSnapshot(windowList: list).isDesktopClick(quartzPoint, on: displayBounds) else { return }
         onBareDesktopClick?(quartzPoint, displayID)
     }
 }
