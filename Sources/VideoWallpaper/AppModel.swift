@@ -28,7 +28,6 @@ final class AppModel {
     var isChangingLockScreen = false {
         didSet {
             guard !isChangingLockScreen else { return }
-            lockScreenRefresher.noteExternalReset()
             let waiting = whenIdle
             whenIdle = []
             waiting.forEach { $0() }
@@ -78,15 +77,18 @@ final class AppModel {
         applyInteractive()
         lockScreenRefresher.canReset = { [weak self] in
             guard let self else { return false }
-            return !self.isChangingLockScreen && !self.settings.lockScreen.isEmpty
+            return !self.isChangingLockScreen && !self.isQuitting
         }
         lockScreenRefresher.onReset = { [weak self] reason in
-            guard let self else { return }
-            self.player.log("lock screen auto-reset (\(reason))")
+            guard let self else { return false }
             let library = self.library
-            Task.detached(priority: .utility) {
-                library.reload()
+            let reloaded = await Task.detached(priority: .utility) {
+                library.reloadIfActive()
+            }.value
+            if reloaded {
+                self.player.log("lock screen auto-reset (\(reason))")
             }
+            return reloaded
         }
         lockScreenRefresher.start()
     }

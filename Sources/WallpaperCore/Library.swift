@@ -306,7 +306,7 @@ public struct Library: Sendable {
         }) ?? false
     }
 
-    public func reload() {
+    func reload() {
         guard reloadsDaemons else { return }
         // killall reports failure when a process is not running, which is fine here.
         try? Encode.run("killall", ["WallpaperAgent", "WallpaperAerialsExtension"])

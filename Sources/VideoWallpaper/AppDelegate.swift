@@ -98,13 +98,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func restoreLockScreenVideos() {
         let library = model.library
         Task {
-            await Task.detached {
+            let restoredCount = await Task.detached {
                 do {
-                    for video in try library.restore() { NSLog("restored lock screen video %@", video.name) }
+                    let restored = try library.restore()
+                    for video in restored { NSLog("restored lock screen video %@", video.name) }
+                    return restored.count
                 } catch {
                     NSLog("could not check lock screen videos: %@", "\(error)")
+                    return 0
                 }
             }.value
+            if restoredCount > 0 {
+                model.lockScreenRefresher.noteExternalReset()
+            }
             store.removeUnusedLockVideos()
         }
     }

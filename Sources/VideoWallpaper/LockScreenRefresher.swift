@@ -6,13 +6,19 @@ import WallpaperCore
 @MainActor
 final class LockScreenRefresher {
     private var state = LockScreenRefresh()
-    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    nonisolated(unsafe) private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var isRestarting = false
 
-    /// Called when a reset is due and safe; runs `killall WallpaperAgent WallpaperAerialsExtension`.
-    var onReset: ((_ reason: String) -> Void)?
-    /// Returns false when no custom lock screen videos exist or a lock-screen edit is in flight.
+    /// Called when a reset is due and safe; returns true if the daemons were actually restarted.
+    var onReset: (@MainActor (_ reason: String) async -> Bool)?
+    /// Returns false while a lock-screen edit or app shutdown is in flight.
     var canReset: () -> Bool = { true }
+
+    deinit {
+        for (center, token) in observers {
+            center.removeObserver(token)
+        }
+    }
 
     func start() {
         guard observers.isEmpty else { return }
@@ -47,18 +53,33 @@ final class LockScreenRefresher {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let now = Date()
-                let shouldReset = update(&self.state, now)
-                guard shouldReset, !self.isRestarting, self.canReset() else { return }
-                let playedMinutes = Int((self.state.accumulatedPlayback / 60).rounded())
-                let reason = self.state.accumulatedPlayback >= self.state.playbackLimit
-                    ? "after \(playedMinutes)m of lock-screen playback"
-                    : "after 24h uptime"
+                _ = update(&self.state, now)
+                guard let reason = self.state.resetReason(at: now),
+                      !self.isRestarting,
+                      self.canReset(),
+                      let onReset = self.onReset
+                else { return }
+                let description = Self.describe(reason)
                 self.isRestarting = true
-                self.state.didReset(at: now)
-                self.onReset?(reason)
-                self.isRestarting = false
+                Task { @MainActor [weak self] in
+                    defer { self?.isRestarting = false }
+                    let reloaded = await onReset(description)
+                    guard let self, reloaded else { return }
+                    self.state.didReset(at: Date())
+                }
             }
         }
         observers.append((center, token))
+    }
+
+    private static func describe(_ reason: LockScreenRefresh.ResetReason) -> String {
+        switch reason {
+        case .playbackLimit(let seconds):
+            let minutes = max(1, Int((seconds / 60).rounded()))
+            return "after \(minutes)m of lock-screen playback"
+        case .maxAge(let seconds):
+            let hours = max(1, Int((seconds / 3600).rounded()))
+            return "after \(hours)h since last reset"
+        }
     }
 }

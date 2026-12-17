@@ -229,7 +229,8 @@ final class GalleryStore {
             }
             guard let lockID = item.lockID else { return forget() }
             let library = model.library
-            change("Removing \(item.name)…", subject: item.name, { try library.remove(lockID).video.id }) { _ in
+            change("Removing \(item.name)…", subject: item.name, { try library.remove(lockID).video.id }) { [weak self] _ in
+                self?.model.lockScreenRefresher.noteExternalReset()
                 forget()
             }
         }
@@ -543,6 +544,7 @@ final class GalleryStore {
             try library.chooseLockScreen(id, displays: ids, spacesByDisplay: spaces)
             return id
         }) { [weak self] id in
+            self?.model.lockScreenRefresher.noteExternalReset()
             if let path {
                 self?.save { settings in
                     settings.addToLibrary(path)
@@ -566,6 +568,7 @@ final class GalleryStore {
             let result = await Task.detached { Result { try library.removeUnused(removable) } }.value
             switch result {
             case .success(let removed) where !removed.isEmpty:
+                model.lockScreenRefresher.noteExternalReset()
                 let ids = Set(removed.map(\.id))
                 for video in removed { NSLog("removed unused lock screen copy %@", video.name) }
                 save { $0.lockScreen = $0.lockScreen.filter { !ids.contains($0.value) } }
@@ -585,6 +588,7 @@ final class GalleryStore {
             guard let self else { return }
             let library = model.library
             change("Removing \(item.name)…", subject: item.name, { try library.remove(lockID).video.id }) { _ in
+                self.model.lockScreenRefresher.noteExternalReset()
                 self.save { $0.lockScreen = $0.lockScreen.filter { $0.value != lockID } }
             }
         }
