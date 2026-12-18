@@ -456,4 +456,133 @@ struct NewCompanionsTests {
         }
         #expect(perched)
     }
+    @Test func jellyfishTentaclesAndDriftMatchAcrossFrameRates() {
+        let settings = InteractiveWallpaper(isOn: true, style: .jellyfish, strength: 1.0, size: 320)
+        var slow = JellyfishCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 1, seed: 7)
+        var fast = slow
+
+        // Mean root-to-tip chord: how far the filaments stream out versus hang and curl
+        func meanChord(_ sim: JellyfishCompanion) -> Double {
+            var sum = 0.0
+            var count = 0.0
+            for jelly in sim.jellies {
+                for t in jelly.tentacles {
+                    sum += hypot(t[t.count - 1].x - t[0].x, t[t.count - 1].y - t[0].y)
+                    count += 1
+                }
+            }
+            return sum / count
+        }
+
+        var slowChord = 0.0
+        var fastChord = 0.0
+        for _ in 0..<240 {
+            slow.step(dt: 1.0 / 60.0, settings: settings)
+            slowChord += meanChord(slow) / 240
+            fast.step(dt: 1.0 / 120.0, settings: settings)
+            fast.step(dt: 1.0 / 120.0, settings: settings)
+            fastChord += meanChord(fast) / 240
+        }
+        for (a, b) in zip(slow.jellies, fast.jellies) {
+            #expect(hypot(a.position.x - b.position.x, a.position.y - b.position.y) < 4)
+        }
+        #expect(abs(slowChord - fastChord) / fastChord < 0.05)
+    }
+
+    @Test func jellyfishJetWakeStreamsTentaclesBackward() {
+        let settings = InteractiveWallpaper(isOn: true, style: .jellyfish, strength: 1.0, size: 320)
+        var sim = JellyfishCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 0, seed: 31)
+        for _ in 0..<60 { sim.step(dt: 1.0 / 60.0, settings: settings) }
+
+        // How well each tentacle's root-to-tip chord lines up with the bell's backward axis
+        func alignment(_ jelly: JellyfishCompanion.Jelly) -> Double {
+            let backX = -cos(jelly.heading)
+            let backY = -sin(jelly.heading)
+            var sum = 0.0
+            for tentacle in jelly.tentacles {
+                let root = tentacle[0]
+                let tip = tentacle[tentacle.count - 1]
+                let len = max(0.0001, hypot(tip.x - root.x, tip.y - root.y))
+                sum += ((tip.x - root.x) * backX + (tip.y - root.y) * backY) / len
+            }
+            return sum / Double(jelly.tentacles.count)
+        }
+
+        var jetSum = 0.0
+        var jetCount = 0
+        var restSum = 0.0
+        var restCount = 0
+        for _ in 0..<900 {
+            sim.step(dt: 1.0 / 60.0, settings: settings)
+            for jelly in sim.jellies {
+                if jelly.bellContraction > 0.85 {
+                    jetSum += alignment(jelly)
+                    jetCount += 1
+                } else if jelly.bellContraction == 0 {
+                    restSum += alignment(jelly)
+                    restCount += 1
+                }
+            }
+        }
+        #expect(jetCount > 20 && restCount > 20)
+        #expect(jetSum / Double(jetCount) > restSum / Double(restCount) + 0.03)
+        #expect(jetSum / Double(jetCount) > 0.6)
+    }
+
+    @Test func jellyfishAmbientCurrentIsDivergenceFreeAndGentle() {
+        let sim = JellyfishCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 2, seed: 4)
+        let h = 0.01
+        for x in stride(from: 40.0, through: 1400.0, by: 137.0) {
+            for y in stride(from: 40.0, through: 860.0, by: 91.0) {
+                let du = sim.ambientCurrent(at: CGPoint(x: x + h, y: y)).x - sim.ambientCurrent(at: CGPoint(x: x - h, y: y)).x
+                let dv = sim.ambientCurrent(at: CGPoint(x: x, y: y + h)).y - sim.ambientCurrent(at: CGPoint(x: x, y: y - h)).y
+                #expect(abs((du + dv) / (2 * h)) < 1e-6)
+                let flow = sim.ambientCurrent(at: CGPoint(x: x, y: y))
+                #expect(hypot(flow.x, flow.y) < JellyfishCompanion.eddySpeed * 1.6 + JellyfishCompanion.driftSpeed)
+            }
+        }
+
+        // Plankton is carried by that water while it waits to be eaten
+        let settings = InteractiveWallpaper(isOn: true, style: .jellyfish, strength: 1.0, size: 320)
+        var pond = JellyfishCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 2, seed: 4)
+        let drop = CGPoint(x: 720, y: 450)
+        pond.handleClick(at: drop, settings: settings)
+        if pond.plankton.count == 1 {
+            let water = pond.ambientCurrent(at: drop)
+            pond.step(dt: 1.0 / 60.0, settings: settings)
+            if let mote = pond.plankton.first {
+                let moved = CGPoint(x: mote.position.x - drop.x, y: mote.position.y - drop.y)
+                #expect(abs(moved.x - water.x / 60.0) < 8.5 / 60.0)
+                #expect(abs(moved.y - water.y / 60.0) < 6.5 / 60.0)
+            }
+        }
+    }
+
+    @Test func jellyfishBellsBumpApartAndBounceOffTheGlass() {
+        let settings = InteractiveWallpaper(isOn: true, style: .jellyfish, strength: 1.0, size: 320)
+        let scale = CompanionMath.scaleFactor(for: settings.size)
+        var sim = JellyfishCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 0, seed: 11)
+        // Pile all three bells onto nearly the same spot
+        for i in sim.jellies.indices {
+            sim.jellies[i].position = CGPoint(x: 720 + Double(i) * 3, y: 450 + Double(i) * 2)
+        }
+        for _ in 0..<90 { sim.step(dt: 1.0 / 60.0, settings: settings) }
+        for a in 0..<sim.jellies.count {
+            for b in (a + 1)..<sim.jellies.count {
+                let d = hypot(sim.jellies[a].position.x - sim.jellies[b].position.x,
+                              sim.jellies[a].position.y - sim.jellies[b].position.y)
+                let contact = (sim.jellies[a].bellRadius + sim.jellies[b].bellRadius) * 1.05 * scale
+                #expect(d > contact * 0.9)
+            }
+        }
+
+        // A jelly driven into the left wall rebounds instead of sticking
+        var wall = JellyfishCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 0, seed: 11)
+        wall.jellies[0].position = CGPoint(x: 37, y: 450)
+        wall.jellies[0].heading = .pi
+        wall.jellies[0].velocity = CGPoint(x: -260, y: 0)
+        wall.step(dt: 1.0 / 60.0, settings: settings)
+        #expect(wall.jellies[0].position.x >= 35)
+        #expect(wall.jellies[0].velocity.x > 0)
+    }
 }
