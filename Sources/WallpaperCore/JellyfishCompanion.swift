@@ -50,6 +50,8 @@ public struct JellyfishCompanion: Equatable, Sendable {
         public var driftFreq: Double
         public var tentacles: [[CGPoint]]
         fileprivate var recoilHeading: Double?
+        /// Per-joint tentacle velocities (points/s) so filaments trail, sway, and settle with inertia.
+        fileprivate var tentacleVelocity: [[CGPoint]]
 
         public init(
             species: Species,
@@ -76,6 +78,10 @@ public struct JellyfishCompanion: Equatable, Sendable {
             self.driftFreq = driftFreq
             self.tentacles = Self.defaultTentacles(from: position, heading: heading, bellRadius: bellRadius, scale: 1)
             self.recoilHeading = nil
+            self.tentacleVelocity = Array(
+                repeating: Array(repeating: .zero, count: Self.tentacleJoints),
+                count: Self.tentacleCount
+            )
         }
 
         public static func tentacleSegmentLength(bellRadius: Double, scale: Double) -> Double {
@@ -105,10 +111,19 @@ public struct JellyfishCompanion: Equatable, Sendable {
     public private(set) var bounds: CGSize
     public let currentPattern: CurrentPattern
     public let orbitDirection: Double
-    public private(set) var jellies: [Jelly]
+    public internal(set) var jellies: [Jelly]
     public private(set) var plankton: [Plankton]
     public private(set) var ripples: [CompanionRipple]
     public private(set) var particles: [CompanionParticle]
+    /// Clock and per-monitor phases of the slowly drifting ambient current.
+    private var currentTime: Double = 0
+    private var currentPhases: [Double] = [0, 0, 0]
+
+    /// Gentle negative buoyancy: a resting jelly sinks a few points per second between pulses.
+    static let sinkAcceleration = 7.0
+    /// Peak speed (points/s) of the ambient current's cellular eddies, plus a slowly veering drift.
+    static let eddySpeed = 9.0
+    static let driftSpeed = 3.5
 
     public init(bounds: CGSize, monitorIndex: Int = 0, seed: UInt64 = 0) {
         let safe = CGSize(width: max(bounds.width, 320), height: max(bounds.height, 240))
@@ -161,6 +176,27 @@ public struct JellyfishCompanion: Equatable, Sendable {
         self.plankton = []
         self.ripples = []
         self.particles = []
+        self.currentPhases = [
+            rng.nextDouble(in: 0...(2.0 * .pi)),
+            rng.nextDouble(in: 0...(2.0 * .pi)),
+            rng.nextDouble(in: 0...(2.0 * .pi)),
+        ]
+    }
+
+    /// Divergence-free ambient current (points/s) at `point`: the curl of a drifting cellular
+    /// stream function plus a uniform drift that veers slowly. Jellies, plankton, motes, and
+    /// tentacles are all carried by the same water.
+    func ambientCurrent(at point: CGPoint) -> CGPoint {
+        let kx = 2.0 * .pi / max(200, bounds.width * 0.9)
+        let ky = 2.0 * .pi / max(200, bounds.height * 1.1)
+        let px = kx * point.x + currentPhases[0] + currentTime * 0.06
+        let py = ky * point.y + currentPhases[1] - currentTime * 0.045
+        // psi = A sin(px) sin(py), with A·ky = eddySpeed; u = dpsi/dy, v = -dpsi/dx
+        let amp = Self.eddySpeed / ky
+        let u = amp * ky * sin(px) * cos(py)
+        let v = -amp * kx * cos(px) * sin(py)
+        let veer = currentPhases[2] + sin(currentTime * 0.021) * 2.4
+        return CGPoint(x: u + cos(veer) * Self.driftSpeed, y: v + sin(veer) * Self.driftSpeed)
     }
 
     public mutating func resize(to newBounds: CGSize) {
@@ -179,6 +215,7 @@ public struct JellyfishCompanion: Equatable, Sendable {
                         jellies[i].tentacles[t][j].y += dy
                     }
                 }
+                jellies[i].velocity = .zero
             }
         }
         for i in plankton.indices {
@@ -239,11 +276,15 @@ public struct JellyfishCompanion: Equatable, Sendable {
 
         let scale = CompanionMath.scaleFactor(for: settings.size)
         let energy = min(1.5, max(0.4, settings.strength))
+        currentTime += dt
 
+        // Plankton ride the current with a little wobble of their own
         for i in plankton.indices {
             plankton[i].age += dt
-            plankton[i].position.x += cos(plankton[i].driftAngle + plankton[i].age * 1.2) * 8 * dt
-            plankton[i].position.y += sin(plankton[i].driftAngle + plankton[i].age * 0.9) * 6 * dt
+            let water = ambientCurrent(at: plankton[i].position)
+            plankton[i].position.x += (water.x + cos(plankton[i].driftAngle + plankton[i].age * 1.2) * 8) * dt
+            plankton[i].position.y += (water.y + sin(plankton[i].driftAngle + plankton[i].age * 0.9) * 6) * dt
+            plankton[i].position = clampToSafeArea(plankton[i].position)
         }
         plankton.removeAll { $0.age >= 18.0 }
 
@@ -252,6 +293,7 @@ public struct JellyfishCompanion: Equatable, Sendable {
         let marginX = max(90.0, bounds.width * 0.22)
         let marginY = max(90.0, bounds.height * 0.22)
         let minDim = min(bounds.width, bounds.height)
+        var jetPulses = [Double](repeating: 0, count: jellies.count)
 
         for i in jellies.indices {
             jellies[i].wanderPhase += dt
@@ -279,6 +321,10 @@ public struct JellyfishCompanion: Equatable, Sendable {
             }
             jellies[i].bellContraction = contraction
             let jetPulse = u < 0.34 ? pow(sin((u / 0.34) * .pi), 1.6) : 0.0
+            // Passive energy recapture: the stopping vortex under the refilling bell adds a second,
+            // weaker push as it relaxes
+            let refillPulse = (u >= 0.34 && u < 0.76) ? sin((u - 0.34) / 0.42 * .pi) : 0.0
+            jetPulses[i] = jetPulse
 
             var desiredHeading = jellies[i].heading
             if let recoilHeading = jellies[i].recoilHeading, jellies[i].recoilTimer > 0 {
@@ -357,28 +403,32 @@ public struct JellyfishCompanion: Equatable, Sendable {
             jellies[i].angularVelocity = min(maxOmega, max(-maxOmega, jellies[i].angularVelocity))
             jellies[i].heading += jellies[i].angularVelocity * dt
 
-            // Jet propulsion during squeeze + viscous forward glide & lateral water-drag damping
+            // Jet propulsion during squeeze (plus the weaker refill push), with drag acting on the
+            // jelly's motion relative to the surrounding water rather than to the screen
             let thrust = (jellies[i].recoilTimer > 0 ? 185.0 : (!plankton.isEmpty ? 120.0 : 85.0)) * energy
             let fwdX = cos(jellies[i].heading)
             let fwdY = sin(jellies[i].heading)
             let perpX = -fwdY
             let perpY = fwdX
 
-            jellies[i].velocity.x += fwdX * (jetPulse * thrust * 2.4 + 10.0 * energy) * dt
-            jellies[i].velocity.y += fwdY * (jetPulse * thrust * 2.4 + 10.0 * energy) * dt
+            let push = (jetPulse * 2.4 + refillPulse * 0.55) * thrust + 10.0 * energy
+            jellies[i].velocity.x += fwdX * push * dt
+            jellies[i].velocity.y += fwdY * push * dt + Self.sinkAcceleration * dt
 
-            let vFwd = jellies[i].velocity.x * fwdX + jellies[i].velocity.y * fwdY
-            let vLat = jellies[i].velocity.x * perpX + jellies[i].velocity.y * perpY
+            let water = ambientCurrent(at: jellies[i].position)
+            let relX = jellies[i].velocity.x - water.x
+            let relY = jellies[i].velocity.y - water.y
+            let vFwd = relX * fwdX + relY * fwdY
+            let vLat = relX * perpX + relY * perpY
             let dampedFwd = vFwd * exp(-1.65 * dt)
             let dampedLat = vLat * exp(-4.8 * dt)
             jellies[i].velocity = CGPoint(
-                x: fwdX * dampedFwd + perpX * dampedLat,
-                y: fwdY * dampedFwd + perpY * dampedLat
+                x: water.x + fwdX * dampedFwd + perpX * dampedLat,
+                y: water.y + fwdY * dampedFwd + perpY * dampedLat
             )
 
             jellies[i].position.x += jellies[i].velocity.x * dt
             jellies[i].position.y += jellies[i].velocity.y * dt
-            jellies[i].position = clampToOuterBounds(jellies[i].position)
 
             // Absorb nearby plankton
             let absorbRadius = jellies[i].bellRadius * 1.15 * scale
@@ -397,26 +447,91 @@ public struct JellyfishCompanion: Equatable, Sendable {
                     ))
                 }
             }
+        }
 
-            // Update 4 articulated trailing tentacles
-            updateTentacles(for: i, dt: dt, scale: scale)
+        resolveBellContacts(scale: scale, dt: dt)
+        for i in jellies.indices {
+            reboundFromWalls(i)
+            updateTentacles(for: i, dt: dt, scale: scale, jetPulse: jetPulses[i], energy: energy)
         }
 
         for i in ripples.indices { ripples[i].age += dt }
         ripples.removeAll { $0.age >= $0.duration }
 
+        // Motes relax toward the moving water; bubbles also rise
+        let relax = 1 - exp(-1.2 * dt)
         for i in particles.indices {
             particles[i].age += dt
             particles[i].position.x += particles[i].velocity.x * dt
             particles[i].position.y += particles[i].velocity.y * dt
-            particles[i].velocity.x *= (1.0 - 1.2 * dt)
-            particles[i].velocity.y *= (1.0 - 1.2 * dt)
+            let water = ambientCurrent(at: particles[i].position)
+            particles[i].velocity.x += (water.x - particles[i].velocity.x) * relax
+            particles[i].velocity.y += (water.y - particles[i].velocity.y) * relax
+            if particles[i].kind == .bubble { particles[i].velocity.y -= 26 * dt }
         }
         particles.removeAll { $0.age >= $0.duration }
         pruneLists()
     }
 
-    private mutating func updateTentacles(for index: Int, dt: Double, scale: Double) {
+    /// Bells that touch are eased apart and trade their closing speed, like soft gel bumping.
+    private mutating func resolveBellContacts(scale: Double, dt: Double) {
+        guard jellies.count > 1 else { return }
+        for a in 0..<(jellies.count - 1) {
+            for b in (a + 1)..<jellies.count {
+                let dx = jellies[a].position.x - jellies[b].position.x
+                let dy = jellies[a].position.y - jellies[b].position.y
+                let d = hypot(dx, dy)
+                let contact = (jellies[a].bellRadius + jellies[b].bellRadius) * 1.05 * scale
+                guard d < contact else { continue }
+                let nx = d > 0.0001 ? dx / d : cos(Double(a) * 2.4 + 0.5)
+                let ny = d > 0.0001 ? dy / d : sin(Double(a) * 2.4 + 0.5)
+                let push = (contact - d) * 0.5 * min(1, dt * 12)
+                jellies[a].position.x += nx * push
+                jellies[a].position.y += ny * push
+                jellies[b].position.x -= nx * push
+                jellies[b].position.y -= ny * push
+                let closing = (jellies[a].velocity.x - jellies[b].velocity.x) * nx
+                    + (jellies[a].velocity.y - jellies[b].velocity.y) * ny
+                if closing < 0 {
+                    // Restitution 0.3: mostly absorbed by the soft bells
+                    let impulse = -closing * (1.0 + 0.3) * 0.5
+                    jellies[a].velocity.x += nx * impulse
+                    jellies[a].velocity.y += ny * impulse
+                    jellies[b].velocity.x -= nx * impulse
+                    jellies[b].velocity.y -= ny * impulse
+                }
+            }
+        }
+    }
+
+    /// At the outer pad a jelly bounces softly off the glass instead of sticking to it.
+    private mutating func reboundFromWalls(_ i: Int) {
+        let pad = 35.0
+        let restitution = 0.4
+        var p = jellies[i].position
+        var v = jellies[i].velocity
+        if p.x < pad {
+            p.x = pad
+            if v.x < 0 { v.x = -v.x * restitution }
+        } else if p.x > bounds.width - pad {
+            p.x = bounds.width - pad
+            if v.x > 0 { v.x = -v.x * restitution }
+        }
+        if p.y < pad {
+            p.y = pad
+            if v.y < 0 { v.y = -v.y * restitution }
+        } else if p.y > bounds.height - pad {
+            p.y = bounds.height - pad
+            if v.y > 0 { v.y = -v.y * restitution }
+        }
+        jellies[i].position = p
+        jellies[i].velocity = v
+    }
+
+    /// Tentacles as inextensible chains with per-joint velocity, sub-stepped at 120 Hz or finer.
+    /// Each joint feels water drag (against the current plus the bell's backward jet wake), a light
+    /// sink, a straightening spring along its parent segment, and a travelling lateral wave.
+    private mutating func updateTentacles(for index: Int, dt: Double, scale: Double, jetPulse: Double, energy: Double) {
         let jelly = jellies[index]
         let r = jelly.bellRadius * scale
         let segLen = Jelly.tentacleSegmentLength(bellRadius: jelly.bellRadius, scale: scale)
@@ -428,75 +543,124 @@ public struct JellyfishCompanion: Equatable, Sendable {
         let perpY = fwdX
         let offsets: [Double] = [-0.68, -0.34, -0.14, 0.14, 0.34, 0.68]
         let rimFactor = 1.0 - 0.16 * jelly.bellContraction
+        let n = Jelly.tentacleJoints
 
         if jellies[index].tentacles.count != Jelly.tentacleCount {
             jellies[index].tentacles = Jelly.defaultTentacles(
                 from: jelly.position, heading: jelly.heading, bellRadius: jelly.bellRadius, scale: scale
             )
         }
+        if jellies[index].tentacleVelocity.count != Jelly.tentacleCount {
+            jellies[index].tentacleVelocity = Array(repeating: Array(repeating: .zero, count: n), count: Jelly.tentacleCount)
+        }
+
+        let drag = 5.0
+        let sink = 45.0 * scale
+        let wakeSpeed = 170.0 * scale * energy * jetPulse
+        let maxJointSpeed = 2500.0 * scale
+        let substeps = max(1, Int((dt * 120).rounded(.up)))
+        let h = dt / Double(substeps)
+        let dragFactor = exp(-drag * h)
 
         for t in 0..<Jelly.tentacleCount {
-            if jellies[index].tentacles[t].count != Jelly.tentacleJoints {
+            if jellies[index].tentacles[t].count != n {
                 jellies[index].tentacles[t] = Jelly.defaultTentacles(
                     from: jelly.position, heading: jelly.heading, bellRadius: jelly.bellRadius, scale: scale
                 )[t]
             }
+            if jellies[index].tentacleVelocity[t].count != n {
+                jellies[index].tentacleVelocity[t] = Array(repeating: .zero, count: n)
+            }
             let frac = offsets[t]
-            let root = CGPoint(
+            let newRoot = CGPoint(
                 x: jelly.position.x + backX * (r * 0.22) + perpX * (r * frac * rimFactor),
                 y: jelly.position.y + backY * (r * 0.22) + perpY * (r * frac * rimFactor)
             )
-            jellies[index].tentacles[t][0] = root
-
-            for joint in 1..<Jelly.tentacleJoints {
-                let prev = jellies[index].tentacles[t][joint - 1]
-                let cur = jellies[index].tentacles[t][joint]
-                var dx = cur.x - prev.x
-                var dy = cur.y - prev.y
-                let d = hypot(dx, dy)
-                if d < 0.0001 {
-                    dx = backX
-                    dy = backY
-                } else {
-                    dx /= d
-                    dy /= d
+            var oldRoot = jellies[index].tentacles[t][0]
+            if hypot(newRoot.x - oldRoot.x, newRoot.y - oldRoot.y) > segLen * 6 {
+                // Teleported (first frame, resize): carry the filament along without a whip
+                let sx = newRoot.x - oldRoot.x
+                let sy = newRoot.y - oldRoot.y
+                for j in 0..<n {
+                    jellies[index].tentacles[t][j].x += sx
+                    jellies[index].tentacles[t][j].y += sy
+                    jellies[index].tentacleVelocity[t][j] = .zero
                 }
+                oldRoot = newRoot
+            }
+            // Outer tentacles splay slightly away from the bell's axis
+            let splayX = backX + perpX * frac * 0.18
+            let splayY = backY + perpY * frac * 0.18
+            let splayLen = max(0.0001, hypot(splayX, splayY))
 
-                // Prevent joint 1 from clipping into the front of the bell dome
-                if joint == 1 {
-                    let fwdDot = dx * fwdX + dy * fwdY
-                    if fwdDot > -0.25 {
-                        dx += backX * (fwdDot + 0.45)
-                        dy += backY * (fwdDot + 0.45)
-                        let ld = max(0.0001, hypot(dx, dy))
-                        dx /= ld
-                        dy /= ld
+            for s in 1...substeps {
+                let u = Double(s) / Double(substeps)
+                jellies[index].tentacles[t][0] = CGPoint(x: oldRoot.x + (newRoot.x - oldRoot.x) * u,
+                                                         y: oldRoot.y + (newRoot.y - oldRoot.y) * u)
+                for joint in 1..<n {
+                    let prev = jellies[index].tentacles[t][joint - 1]
+                    let old = jellies[index].tentacles[t][joint]
+                    let jointFrac = Double(joint) / Double(n - 1)
+
+                    // Straightening spring: continue the parent segment (the splayed rim normal at the root)
+                    var dirX = splayX / splayLen
+                    var dirY = splayY / splayLen
+                    if joint >= 2 {
+                        let pp = jellies[index].tentacles[t][joint - 2]
+                        let pl = max(0.0001, hypot(prev.x - pp.x, prev.y - pp.y))
+                        dirX = (prev.x - pp.x) / pl
+                        dirY = (prev.y - pp.y) / pl
                     }
-                }
+                    let omega = 7.5 * (1.0 - 0.45 * jointFrac)
+                    let targetX = prev.x + dirX * segLen
+                    let targetY = prev.y + dirY * segLen
 
-                let localPerpX = -dy
-                let localPerpY = dx
-                let jointFrac = Double(joint) / Double(Jelly.tentacleJoints - 1)
-                let wave = sin(jelly.pulsePhase - jointFrac * 3.2 + Double(t) * 0.85) * (10.0 * jointFrac * scale)
-                let driftX = localPerpX * wave * dt
-                let driftY = localPerpY * wave * dt + (4.0 * scale * dt)
-                let candidate = CGPoint(
-                    x: prev.x + dx * segLen + driftX,
-                    y: prev.y + dy * segLen + driftY
-                )
-                let nx = candidate.x - prev.x
-                let ny = candidate.y - prev.y
-                let nd = hypot(nx, ny)
-                if nd < 0.0001 {
-                    jellies[index].tentacles[t][joint] = CGPoint(
-                        x: prev.x + backX * segLen,
-                        y: prev.y + backY * segLen
-                    )
-                } else {
-                    jellies[index].tentacles[t][joint] = CGPoint(
-                        x: prev.x + nx / nd * segLen,
-                        y: prev.y + ny / nd * segLen
-                    )
+                    // Water the joint sits in: ambient current plus the jet wake streaming backward
+                    let water = ambientCurrent(at: old)
+                    let wake = wakeSpeed * (1.0 - 0.5 * jointFrac)
+                    let flowX = water.x + backX * wake
+                    let flowY = water.y + backY * wake
+
+                    let wave = sin(jelly.pulsePhase - jointFrac * 3.2 + Double(t) * 0.85) * 380.0 * scale * jointFrac
+                    var v = jellies[index].tentacleVelocity[t][joint]
+                    v.x += (omega * omega * (targetX - old.x) - dirY * wave) * h
+                    v.y += (omega * omega * (targetY - old.y) + dirX * wave + sink) * h
+                    // Exact exponential relaxation toward the local flow (frame-rate independent drag)
+                    v.x = flowX + (v.x - flowX) * dragFactor
+                    v.y = flowY + (v.y - flowY) * dragFactor
+                    var next = CGPoint(x: old.x + v.x * h, y: old.y + v.y * h)
+
+                    var dx = next.x - prev.x
+                    var dy = next.y - prev.y
+                    let d = hypot(dx, dy)
+                    if d < 0.0001 {
+                        dx = backX
+                        dy = backY
+                    } else {
+                        dx /= d
+                        dy /= d
+                    }
+                    // Prevent joint 1 from clipping into the front of the bell dome
+                    if joint == 1 {
+                        let fwdDot = dx * fwdX + dy * fwdY
+                        if fwdDot > -0.25 {
+                            dx += backX * (fwdDot + 0.45)
+                            dy += backY * (fwdDot + 0.45)
+                            let ld = max(0.0001, hypot(dx, dy))
+                            dx /= ld
+                            dy /= ld
+                        }
+                    }
+                    next = CGPoint(x: prev.x + dx * segLen, y: prev.y + dy * segLen)
+
+                    var nv = CGPoint(x: (next.x - old.x) / h, y: (next.y - old.y) / h)
+                    let speed = hypot(nv.x, nv.y)
+                    if speed > maxJointSpeed {
+                        nv.x *= maxJointSpeed / speed
+                        nv.y *= maxJointSpeed / speed
+                    }
+                    jellies[index].tentacleVelocity[t][joint] = nv
+                    jellies[index].tentacles[t][joint] = next
                 }
             }
         }
@@ -525,14 +689,6 @@ public struct JellyfishCompanion: Equatable, Sendable {
         return CGPoint(
             x: min(maxX, max(minX, point.x)),
             y: min(maxY, max(minY, point.y))
-        )
-    }
-
-    private func clampToOuterBounds(_ point: CGPoint) -> CGPoint {
-        let pad = 35.0
-        return CGPoint(
-            x: min(max(pad, point.x), bounds.width - pad),
-            y: min(max(pad, point.y), bounds.height - pad)
         )
     }
 

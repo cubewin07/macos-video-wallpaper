@@ -456,4 +456,332 @@ struct NewCompanionsTests {
         }
         #expect(perched)
     }
+    @Test func jellyfishTentaclesAndDriftMatchAcrossFrameRates() {
+        let settings = InteractiveWallpaper(isOn: true, style: .jellyfish, strength: 1.0, size: 320)
+        var slow = JellyfishCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 1, seed: 7)
+        var fast = slow
+
+        // Mean root-to-tip chord: how far the filaments stream out versus hang and curl
+        func meanChord(_ sim: JellyfishCompanion) -> Double {
+            var sum = 0.0
+            var count = 0.0
+            for jelly in sim.jellies {
+                for t in jelly.tentacles {
+                    sum += hypot(t[t.count - 1].x - t[0].x, t[t.count - 1].y - t[0].y)
+                    count += 1
+                }
+            }
+            return sum / count
+        }
+
+        var slowChord = 0.0
+        var fastChord = 0.0
+        for _ in 0..<240 {
+            slow.step(dt: 1.0 / 60.0, settings: settings)
+            slowChord += meanChord(slow) / 240
+            fast.step(dt: 1.0 / 120.0, settings: settings)
+            fast.step(dt: 1.0 / 120.0, settings: settings)
+            fastChord += meanChord(fast) / 240
+        }
+        for (a, b) in zip(slow.jellies, fast.jellies) {
+            #expect(hypot(a.position.x - b.position.x, a.position.y - b.position.y) < 4)
+        }
+        #expect(abs(slowChord - fastChord) / fastChord < 0.05)
+    }
+
+    @Test func jellyfishJetWakeStreamsTentaclesBackward() {
+        let settings = InteractiveWallpaper(isOn: true, style: .jellyfish, strength: 1.0, size: 320)
+        var sim = JellyfishCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 0, seed: 31)
+        for _ in 0..<60 { sim.step(dt: 1.0 / 60.0, settings: settings) }
+
+        // How well each tentacle's root-to-tip chord lines up with the bell's backward axis
+        func alignment(_ jelly: JellyfishCompanion.Jelly) -> Double {
+            let backX = -cos(jelly.heading)
+            let backY = -sin(jelly.heading)
+            var sum = 0.0
+            for tentacle in jelly.tentacles {
+                let root = tentacle[0]
+                let tip = tentacle[tentacle.count - 1]
+                let len = max(0.0001, hypot(tip.x - root.x, tip.y - root.y))
+                sum += ((tip.x - root.x) * backX + (tip.y - root.y) * backY) / len
+            }
+            return sum / Double(jelly.tentacles.count)
+        }
+
+        var jetSum = 0.0
+        var jetCount = 0
+        var restSum = 0.0
+        var restCount = 0
+        for _ in 0..<900 {
+            sim.step(dt: 1.0 / 60.0, settings: settings)
+            for jelly in sim.jellies {
+                if jelly.bellContraction > 0.85 {
+                    jetSum += alignment(jelly)
+                    jetCount += 1
+                } else if jelly.bellContraction == 0 {
+                    restSum += alignment(jelly)
+                    restCount += 1
+                }
+            }
+        }
+        #expect(jetCount > 20 && restCount > 20)
+        #expect(jetSum / Double(jetCount) > restSum / Double(restCount) + 0.03)
+        #expect(jetSum / Double(jetCount) > 0.6)
+    }
+
+    @Test func jellyfishAmbientCurrentIsDivergenceFreeAndGentle() {
+        let sim = JellyfishCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 2, seed: 4)
+        let h = 0.01
+        for x in stride(from: 40.0, through: 1400.0, by: 137.0) {
+            for y in stride(from: 40.0, through: 860.0, by: 91.0) {
+                let du = sim.ambientCurrent(at: CGPoint(x: x + h, y: y)).x - sim.ambientCurrent(at: CGPoint(x: x - h, y: y)).x
+                let dv = sim.ambientCurrent(at: CGPoint(x: x, y: y + h)).y - sim.ambientCurrent(at: CGPoint(x: x, y: y - h)).y
+                #expect(abs((du + dv) / (2 * h)) < 1e-6)
+                let flow = sim.ambientCurrent(at: CGPoint(x: x, y: y))
+                #expect(hypot(flow.x, flow.y) < JellyfishCompanion.eddySpeed * 1.6 + JellyfishCompanion.driftSpeed)
+            }
+        }
+
+        // Plankton is carried by that water while it waits to be eaten
+        let settings = InteractiveWallpaper(isOn: true, style: .jellyfish, strength: 1.0, size: 320)
+        var pond = JellyfishCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 2, seed: 4)
+        let drop = CGPoint(x: 720, y: 450)
+        pond.handleClick(at: drop, settings: settings)
+        if pond.plankton.count == 1 {
+            let water = pond.ambientCurrent(at: drop)
+            pond.step(dt: 1.0 / 60.0, settings: settings)
+            if let mote = pond.plankton.first {
+                let moved = CGPoint(x: mote.position.x - drop.x, y: mote.position.y - drop.y)
+                #expect(abs(moved.x - water.x / 60.0) < 8.5 / 60.0)
+                #expect(abs(moved.y - water.y / 60.0) < 6.5 / 60.0)
+            }
+        }
+    }
+
+    @Test func jellyfishBellsBumpApartAndBounceOffTheGlass() {
+        let settings = InteractiveWallpaper(isOn: true, style: .jellyfish, strength: 1.0, size: 320)
+        let scale = CompanionMath.scaleFactor(for: settings.size)
+        var sim = JellyfishCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 0, seed: 11)
+        // Pile all three bells onto nearly the same spot
+        for i in sim.jellies.indices {
+            sim.jellies[i].position = CGPoint(x: 720 + Double(i) * 3, y: 450 + Double(i) * 2)
+        }
+        for _ in 0..<90 { sim.step(dt: 1.0 / 60.0, settings: settings) }
+        for a in 0..<sim.jellies.count {
+            for b in (a + 1)..<sim.jellies.count {
+                let d = hypot(sim.jellies[a].position.x - sim.jellies[b].position.x,
+                              sim.jellies[a].position.y - sim.jellies[b].position.y)
+                let contact = (sim.jellies[a].bellRadius + sim.jellies[b].bellRadius) * 1.05 * scale
+                #expect(d > contact * 0.9)
+            }
+        }
+
+        // A jelly driven into the left wall rebounds instead of sticking
+        var wall = JellyfishCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 0, seed: 11)
+        wall.jellies[0].position = CGPoint(x: 37, y: 450)
+        wall.jellies[0].heading = .pi
+        wall.jellies[0].velocity = CGPoint(x: -260, y: 0)
+        wall.step(dt: 1.0 / 60.0, settings: settings)
+        #expect(wall.jellies[0].position.x >= 35)
+        #expect(wall.jellies[0].velocity.x > 0)
+    }
+    @Test func butterflyBreezeGustsSweepDownwindAndCarryTheFlutter() {
+        let settings = InteractiveWallpaper(isOn: true, style: .butterflies, strength: 1.0, size: 320)
+        var sim = ButterflyCompanion(bounds: CGSize(width: 1600, height: 1000), monitorIndex: 0, seed: CompanionSeed.hash("breeze"))
+        let dt = 1.0 / 30.0
+        let center = CGPoint(x: 800, y: 500)
+
+        var speeds: [Double] = []
+        var downwindLagSamples: [(up: Double, down: Double)] = []
+        var driftSum = 0.0
+        var driftCount = 0.0
+        var lateralSignChanges = 0
+        var lastLateralSign = 0.0
+        for _ in 0..<900 {
+            sim.step(dt: dt, settings: settings)
+            let wind = sim.windVelocity(at: center)
+            let windSpeed = hypot(wind.x, wind.y)
+            speeds.append(windSpeed)
+            let dir = CGPoint(x: wind.x / windSpeed, y: wind.y / windSpeed)
+            let up = sim.windVelocity(at: CGPoint(x: center.x - dir.x * 330, y: center.y - dir.y * 330))
+            let down = sim.windVelocity(at: CGPoint(x: center.x + dir.x * 330, y: center.y + dir.y * 330))
+            downwindLagSamples.append((hypot(up.x, up.y), hypot(down.x, down.y)))
+
+            for (idx, b) in sim.butterflies.enumerated() where b.perchTimer == 0 && b.scatterTimer == 0 {
+                let bw = sim.windVelocity(at: b.position)
+                let bws = max(0.001, hypot(bw.x, bw.y))
+                // Ground velocity minus airspeed along the heading is the downwind drift
+                let slipX = b.velocity.x - cos(b.angle) * b.speed
+                let slipY = b.velocity.y - sin(b.angle) * b.speed
+                driftSum += (slipX * bw.x + slipY * bw.y) / bws
+                driftCount += 1
+                if idx == 0 {
+                    let lateral = (slipX - bw.x * 0.75) * -sin(b.angle) + (slipY - bw.y * 0.75) * cos(b.angle)
+                    let sign: Double = lateral > 1 ? 1 : (lateral < -1 ? -1 : 0)
+                    if sign != 0 && lastLateralSign != 0 && sign != lastLateralSign { lateralSignChanges += 1 }
+                    if sign != 0 { lastLateralSign = sign }
+                }
+            }
+        }
+        // Gusty: long calm stretches between sharp gusts
+        #expect((speeds.min() ?? 0) < ButterflyCompanion.baseBreeze + 3)
+        #expect((speeds.max() ?? 0) > ButterflyCompanion.baseBreeze + ButterflyCompanion.gustPeak * 0.75)
+
+        // The gust front reaches the downwind point about 660 / gustFrontSpeed seconds later
+        let expectedLag = Int((660.0 / ButterflyCompanion.gustFrontSpeed / dt).rounded())
+        func error(lag: Int) -> Double {
+            var sum = 0.0
+            for t in 0..<(downwindLagSamples.count - lag) {
+                sum += abs(downwindLagSamples[t].up - downwindLagSamples[t + lag].down)
+            }
+            return sum / Double(downwindLagSamples.count - lag)
+        }
+        #expect(error(lag: expectedLag) < error(lag: 0) * 0.5)
+
+        // Free fliers drift downwind, and every downstroke kicks them sideways in a zig-zag
+        #expect(driftSum / driftCount > 4)
+        #expect(lateralSignChanges > 40)
+    }
+
+    @Test func butterflyBlossomsSwayWithTheBreeze() {
+        let settings = InteractiveWallpaper(isOn: true, style: .butterflies, strength: 1.0, size: 320)
+        var sim = ButterflyCompanion(bounds: CGSize(width: 1600, height: 1000), monitorIndex: 2, seed: CompanionSeed.hash("sway"))
+        sim.handleClick(at: CGPoint(x: 800, y: 500), settings: settings)
+        sim.handleClick(at: CGPoint(x: 300, y: 260), settings: settings)
+        #expect(sim.blossoms.count == 2)
+        var correlation = 0.0
+        var maxSway = 0.0
+        for _ in 0..<450 {
+            sim.step(dt: 1.0 / 30.0, settings: settings)
+            for blossom in sim.blossoms {
+                let wind = sim.windVelocity(at: blossom.position)
+                correlation += blossom.swayAngle * wind.x
+                maxSway = max(maxSway, abs(blossom.swayAngle))
+            }
+        }
+        #expect(correlation > 0)
+        #expect(maxSway > 0.05)
+        #expect(maxSway <= 0.28)
+    }
+
+    @Test func butterflyFlutterKicksMostlyAlternateWithinRange() {
+        var alternations = 0
+        var previous = ButterflyCompanion.flutterSide(stroke: 0, index: 1)
+        for stroke in 1..<2000 {
+            let side = ButterflyCompanion.flutterSide(stroke: stroke, index: 1)
+            #expect(abs(side) <= 1 && abs(side) >= 0.4)
+            if side * previous < 0 { alternations += 1 }
+            previous = side
+        }
+        #expect(alternations > 1000)
+        #expect(alternations < 1900)
+    }
+    @Test func dragonUndulationMatchesAcrossFrameRates() {
+        let settings = InteractiveWallpaper(isOn: true, style: .dragon, strength: 1.0, size: 320)
+        var slow = DragonCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 2, seed: 5)
+        var fast = slow
+
+        func meanBend(_ d: DragonCompanion) -> Double {
+            var sum = 0.0
+            for idx in 2..<d.spine.count {
+                let a = atan2(d.spine[idx - 1].y - d.spine[idx - 2].y, d.spine[idx - 1].x - d.spine[idx - 2].x)
+                let b = atan2(d.spine[idx].y - d.spine[idx - 1].y, d.spine[idx].x - d.spine[idx - 1].x)
+                sum += abs(atan2(sin(b - a), cos(b - a)))
+            }
+            return sum / Double(d.spine.count - 2)
+        }
+
+        var slowBend = 0.0
+        var fastBend = 0.0
+        for _ in 0..<180 {
+            slow.step(dt: 1.0 / 60.0, settings: settings)
+            fast.step(dt: 1.0 / 120.0, settings: settings)
+            fast.step(dt: 1.0 / 120.0, settings: settings)
+            slowBend += meanBend(slow) / 180
+            fastBend += meanBend(fast) / 180
+        }
+        #expect(hypot(slow.position.x - fast.position.x, slow.position.y - fast.position.y) < 8)
+        #expect(abs(slowBend - fastBend) / fastBend < 0.08)
+        // The body visibly snakes: a travelling wave, not a straight rod
+        #expect(slowBend > 0.04)
+    }
+
+    @Test func dragonTradesSpeedWithHeightAndTurnsWiderWhenFast() {
+        let settings = InteractiveWallpaper(isOn: true, style: .dragon, strength: 1.0, size: 320)
+        let scale = CompanionMath.scaleFactor(for: settings.size)
+        var sim = DragonCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 0, seed: 17)
+        var diveSpeeds: [Double] = []
+        var climbSpeeds: [Double] = []
+        var worstGrip = 0.0
+        for tick in 0..<1500 {
+            if tick % 300 == 150 {
+                // Pearls and pokes push it into fast, tight manoeuvres too
+                sim.handleClick(at: CGPoint(x: 300 + Double(tick % 900), y: 250), settings: settings)
+            }
+            let speedBefore = sim.speed
+            sim.step(dt: 1.0 / 60.0, settings: settings)
+            if tick > 60 {
+                let climb = sin(sim.angle)
+                if climb > 0.6 && sim.pearls.isEmpty && sim.surgeTimer == 0 { diveSpeeds.append(sim.speed) }
+                if climb < -0.6 && sim.pearls.isEmpty && sim.surgeTimer == 0 { climbSpeeds.append(sim.speed) }
+            }
+            // Centripetal acceleration stays inside the grip limit (checked against the speed it turned at)
+            worstGrip = max(worstGrip, abs(sim.angularVelocity) * max(60 * scale, speedBefore) / (640 * scale))
+            #expect(sim.position.x.isFinite && sim.position.y.isFinite && sim.speed.isFinite)
+            #expect(sim.speed >= sim.baseSpeed * 0.45 - 1e-9)
+        }
+        let dive = diveSpeeds.reduce(0, +) / Double(max(1, diveSpeeds.count))
+        let climb = climbSpeeds.reduce(0, +) / Double(max(1, climbSpeeds.count))
+        #expect(diveSpeeds.count > 30 && climbSpeeds.count > 30)
+        #expect(dive > climb + 25)
+        #expect(worstGrip <= 1.0001)
+    }
+
+    @Test func dragonDrawsPearlsInAndShedsAnAlternatingWake() {
+        let settings = InteractiveWallpaper(isOn: true, style: .dragon, strength: 1.0, size: 320)
+        var sim = DragonCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 1, seed: 23)
+        sim.position = CGPoint(x: 500, y: 450)
+        sim.angle = 0
+        sim.angularVelocity = 0
+        sim.handleClick(at: CGPoint(x: 600, y: 450), settings: settings)
+        #expect(sim.pearls.count == 1)
+        sim.step(dt: 1.0 / 60.0, settings: settings)
+        sim.step(dt: 1.0 / 60.0, settings: settings)
+        // Pulled back toward the oncoming jaws
+        #expect(sim.pearls.first.map { $0.velocity.x < -5 } ?? true)
+
+        var ate = false
+        for _ in 0..<60 {
+            sim.step(dt: 1.0 / 60.0, settings: settings)
+            if sim.pearls.isEmpty { ate = true; break }
+        }
+        #expect(ate)
+
+        // Fresh wake motes leave the tail on alternating sides and slow down as they drift
+        for _ in 0..<40 { sim.step(dt: 1.0 / 60.0, settings: settings) }
+        let young = sim.trail.filter { $0.age < 0.12 }
+        #expect(young.count >= 3)
+        var flips = 0
+        for k in 1..<young.count {
+            let a = young[k - 1].velocity
+            let b = young[k].velocity
+            // Shed directions on opposite sides point in roughly opposite lateral directions
+            if a.x * b.x + a.y * b.y < 0 { flips += 1 }
+        }
+        #expect(flips >= young.count - 2)
+        let oldest = sim.trail.max { $0.age < $1.age }
+        let newest = sim.trail.min { $0.age < $1.age }
+        if let oldest, let newest {
+            #expect(hypot(oldest.velocity.x, oldest.velocity.y) < hypot(newest.velocity.x, newest.velocity.y))
+        }
+    }
+
+    @Test func dragonPearlNearTheEdgeIsPlacedInsideTheSky() {
+        let settings = InteractiveWallpaper(isOn: true, style: .dragon, strength: 1.0, size: 320)
+        var sim = DragonCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 0, seed: 3)
+        sim.position = CGPoint(x: 900, y: 600)
+        sim.handleClick(at: CGPoint(x: 4, y: 3), settings: settings)
+        #expect(sim.pearls.count == 1)
+        #expect(sim.pearls[0].position.x >= 75 && sim.pearls[0].position.y >= 75)
+    }
 }

@@ -24,11 +24,14 @@ public struct DragonCompanion: Equatable, Sendable {
         public var position: CGPoint
         public var age: Double
         public var orbitPhase: Double
+        /// Drift (points/s) once the dragon's draw pulls the pearl toward its jaws.
+        public var velocity: CGPoint
 
-        public init(position: CGPoint, age: Double = 0, orbitPhase: Double = 0) {
+        public init(position: CGPoint, age: Double = 0, orbitPhase: Double = 0, velocity: CGPoint = .zero) {
             self.position = position
             self.age = age
             self.orbitPhase = orbitPhase
+            self.velocity = velocity
         }
     }
 
@@ -36,11 +39,14 @@ public struct DragonCompanion: Equatable, Sendable {
         public var position: CGPoint
         public var age: Double
         public var duration: Double
+        /// Wake drift (points/s): shed sideways off the tail, slowed by air drag, rising as it cools.
+        public var velocity: CGPoint
 
-        public init(position: CGPoint, age: Double = 0, duration: Double = 0.55) {
+        public init(position: CGPoint, age: Double = 0, duration: Double = 0.55, velocity: CGPoint = .zero) {
             self.position = position
             self.age = age
             self.duration = duration
+            self.velocity = velocity
         }
     }
 
@@ -66,6 +72,17 @@ public struct DragonCompanion: Equatable, Sendable {
     private var pathPhase: Double
     private var surgeDuration: Double = 1.15
     private var trailAccumulator: Double = 0
+    /// Path the body follows; `spine` is this plus the travelling serpentine wave.
+    private var centerline: [CGPoint] = []
+    /// Side the next wake mote is shed to; alternates like a vortex street.
+    private var trailSide: Double = 1
+
+    /// Effective gravity (points/s² at scale 1): dives trade height for speed, climbs pay it back.
+    static let gravity = 130.0
+    /// Rate (1/s) at which thrust pulls speed back toward the cruise target.
+    static let speedResponse = 2.2
+    /// Reach (points at scale 1) of the dragon's draw on a pearl ahead of its jaws.
+    static let pearlDrawRadius = 150.0
 
     public init(bounds: CGSize, monitorIndex: Int = 0, seed: UInt64 = 0) {
         let safe = CGSize(width: max(bounds.width, 320), height: max(bounds.height, 240))
@@ -107,6 +124,7 @@ public struct DragonCompanion: Equatable, Sendable {
         self.trail = []
         self.ripples = []
         self.particles = []
+        self.centerline = spine
     }
 
     public mutating func resize(to newBounds: CGSize) {
@@ -120,6 +138,10 @@ public struct DragonCompanion: Equatable, Sendable {
             for i in spine.indices {
                 spine[i].x += dx
                 spine[i].y += dy
+            }
+            for i in centerline.indices {
+                centerline[i].x += dx
+                centerline[i].y += dy
             }
         }
         for i in pearls.indices {
@@ -150,7 +172,7 @@ public struct DragonCompanion: Equatable, Sendable {
                 ))
             }
         } else {
-            pearls.append(Pearl(position: point, age: 0, orbitPhase: Double(pearls.count) * 1.4))
+            pearls.append(Pearl(position: clampToSafeArea(point), age: 0, orbitPhase: Double(pearls.count) * 1.4))
             if pearls.count > 5 { pearls.removeFirst(pearls.count - 5) }
             ripples.append(CompanionRipple(center: point, duration: 0.95, maxRadius: 90 * scale, tint: tint))
             for i in 0..<4 {
@@ -177,6 +199,7 @@ public struct DragonCompanion: Equatable, Sendable {
 
         for i in pearls.indices { pearls[i].age += dt }
         pearls.removeAll { $0.age >= 20.0 }
+        drawPearls(dt: dt, scale: scale)
 
         let center = CGPoint(x: bounds.width * 0.5, y: bounds.height * 0.5)
         let marginX = max(95.0, bounds.width * 0.20)
@@ -196,30 +219,32 @@ public struct DragonCompanion: Equatable, Sendable {
             targetSpeed = baseSpeed * (1.0 + 0.95 * surgeEnv) * energy
             torqueGain = 9.0 * energy
             maxOmega = 2.25 * energy
+        } else if let eatIndex = pearls.firstIndex(where: {
+            hypot($0.position.x - position.x, $0.position.y - position.y) <= 30 * scale
+        }) {
+            let eaten = pearls.remove(at: eatIndex)
+            surgeDuration = 0.55
+            surgeTimer = 0.55
+            ripples.append(CompanionRipple(center: eaten.position, duration: 0.85, maxRadius: 100 * scale, tint: elementalRippleTint))
+            for p in 0..<8 {
+                let ang = Double(p) / 8.0 * 2.0 * .pi
+                let kind: CompanionParticle.Kind = p % 2 == 0 ? .star : .ember
+                particles.append(CompanionParticle(
+                    position: eaten.position,
+                    velocity: CGPoint(x: cos(ang) * 85 * scale, y: sin(ang) * 75 * scale - 18),
+                    age: 0, duration: 0.85, size: 10 * scale, kind: kind
+                ))
+            }
         } else if let pearl = pearls.first {
             let dx = pearl.position.x - position.x
             let dy = pearl.position.y - position.y
-            let dist = hypot(dx, dy)
-            if dist <= 30 * scale {
-                let eaten = pearls.removeFirst()
-                surgeDuration = 0.55
-                surgeTimer = 0.55
-                ripples.append(CompanionRipple(center: eaten.position, duration: 0.85, maxRadius: 100 * scale, tint: elementalRippleTint))
-                for p in 0..<8 {
-                    let ang = Double(p) / 8.0 * 2.0 * .pi
-                    let kind: CompanionParticle.Kind = p % 2 == 0 ? .star : .ember
-                    particles.append(CompanionParticle(
-                        position: eaten.position,
-                        velocity: CGPoint(x: cos(ang) * 85 * scale, y: sin(ang) * 75 * scale - 18),
-                        age: 0, duration: 0.85, size: 10 * scale, kind: kind
-                    ))
-                }
-            } else {
-                desiredAngle = atan2(dy, dx) + sin(wanderPhase * 2.5) * 0.14
-                targetSpeed = baseSpeed * 1.65 * energy
-                torqueGain = 9.5 * energy
-                maxOmega = 2.15 * energy
-            }
+            desiredAngle = atan2(dy, dx) + sin(wanderPhase * 2.5) * 0.14
+            targetSpeed = baseSpeed * 1.65 * energy
+            // Ease off to come about for a pearl behind rather than circling it at full tilt
+            let offAxis = atan2(sin(desiredAngle - angle), cos(desiredAngle - angle))
+            targetSpeed *= max(0.55, 0.6 + 0.4 * cos(offAxis))
+            torqueGain = 9.5 * energy
+            maxOmega = 2.15 * energy
         } else {
             let lookAheadMin = min(200.0, minDim * 0.28)
             switch skyPattern {
@@ -266,8 +291,8 @@ public struct DragonCompanion: Equatable, Sendable {
                     )
                 }
                 desiredAngle = atan2(target.y - position.y, target.x - position.x)
-                // Ease on climbs (sin(angle) < 0), accelerate gracefully through dives (sin(angle) > 0)
-                targetSpeed = baseSpeed * (0.92 + 0.32 * sin(angle)) * energy
+                // Beats harder into climbs on top of the gravity exchange every pattern now has
+                targetSpeed = baseSpeed * (0.95 - 0.10 * sin(angle)) * energy
             case .serpentFigureEight:
                 let rx = bounds.width * 0.35
                 let ry = bounds.height * 0.26
@@ -298,6 +323,11 @@ public struct DragonCompanion: Equatable, Sendable {
             desiredAngle = CompanionMath.blendAngle(desiredAngle, inward, weight: edgeFactor * edgeFactor * 0.85)
         }
 
+        // Lateral grip: yaw rate is capped by the centripetal acceleration the body can sustain,
+        // so the faster the dragon flies, the wider it has to turn
+        let gripAccel = (surgeTimer > 0 ? 640.0 : 400.0) * energy * scale
+        maxOmega = min(maxOmega, gripAccel / max(60.0 * scale, speed))
+
         // Subtle head-led sinusoidal S-wave carve + damped angular inertia
         let headSlither = sin(wavePhase) * 0.28
         let targetWithSlither = desiredAngle + headSlither
@@ -306,71 +336,47 @@ public struct DragonCompanion: Equatable, Sendable {
         angularVelocity *= exp(-4.8 * dt)
         angularVelocity = min(maxOmega, max(-maxOmega, angularVelocity))
         angle += angularVelocity * dt
-        speed += (targetSpeed - speed) * min(1, dt * 5)
+        if abs(angle) > 64 * .pi { angle = atan2(sin(angle), cos(angle)) }
+
+        // Energy exchange: thrust relaxes speed toward the target while gravity speeds dives
+        // (heading down the screen) and slows climbs; integrated exactly for any frame rate
+        let response = Self.speedResponse
+        let equilibrium = targetSpeed + Self.gravity * scale * sin(angle) / response
+        speed = equilibrium + (speed - equilibrium) * exp(-response * dt)
+        speed = max(baseSpeed * 0.45 * energy, speed)
 
         position.x += cos(angle) * speed * dt
         position.y += sin(angle) * speed * dt
         position = clampToOuterBounds(position)
 
-        // Constrain 20-joint sinuous dragon spine with per-joint max bend limit (zero kinks)
-        let segLen = segmentSpacing * scale
-        if spine.count != Self.segmentCount {
-            spine = (0..<Self.segmentCount).map { idx in
-                CGPoint(x: position.x - cos(angle) * segLen * Double(idx),
-                        y: position.y - sin(angle) * segLen * Double(idx))
-            }
-        }
-        spine[0] = position
-        let maxJointBend = 0.28
-        for j in 1..<Self.segmentCount {
-            let prev = spine[j - 1]
-            let cur = spine[j]
-            var dx = cur.x - prev.x
-            var dy = cur.y - prev.y
-            let d = hypot(dx, dy)
-            if d < 0.0001 {
-                dx = -cos(angle)
-                dy = -sin(angle)
-            } else {
-                dx /= d
-                dy /= d
-            }
-            let perpX = -dy
-            let perpY = dx
-            let frac = Double(j) / Double(Self.segmentCount - 1)
-            let wave = sin(wavePhase - frac * 5.2) * (1.8 + 4.4 * frac) * scale
-            let candidate = CGPoint(
-                x: prev.x + dx * segLen + perpX * wave * dt * 11,
-                y: prev.y + dy * segLen + perpY * wave * dt * 11
-            )
+        updateSpine(scale: scale)
 
-            let refAngle: Double
-            if j == 1 {
-                refAngle = angle + .pi
-            } else {
-                let prevPrev = spine[j - 2]
-                refAngle = atan2(prev.y - prevPrev.y, prev.x - prevPrev.x)
-            }
-            let candAngle = atan2(candidate.y - prev.y, candidate.x - prev.x)
-            let rawBend = atan2(sin(candAngle - refAngle), cos(candAngle - refAngle))
-            let clampedBend = min(maxJointBend, max(-maxJointBend, rawBend))
-            let finalAngle = refAngle + clampedBend
-
-            spine[j] = CGPoint(
-                x: prev.x + cos(finalAngle) * segLen,
-                y: prev.y + sin(finalAngle) * segLen
-            )
-        }
-
-        // Emit luminous starlight mist trail from tail tip at ~30Hz
+        // Emit luminous starlight mist from the tail tip at ~30 Hz, shed to alternate sides
         trailAccumulator += dt
-        if trailAccumulator >= 0.032, let tip = spine.last {
+        if trailAccumulator >= 0.032, spine.count >= 2 {
             trailAccumulator = 0
-            trail.append(TrailMote(position: tip))
+            let tip = spine[spine.count - 1]
+            let pre = spine[spine.count - 2]
+            let tl = max(0.0001, hypot(tip.x - pre.x, tip.y - pre.y))
+            let backX = (tip.x - pre.x) / tl
+            let backY = (tip.y - pre.y) / tl
+            let shed = 22.0 * scale * trailSide
+            trailSide = -trailSide
+            trail.append(TrailMote(position: tip, velocity: CGPoint(
+                x: -backY * shed + backX * 12 * scale,
+                y: backX * shed + backY * 12 * scale
+            )))
             if trail.count > 32 { trail.removeFirst(trail.count - 32) }
         }
 
-        for i in trail.indices { trail[i].age += dt }
+        let moteDrag = exp(-2.4 * dt)
+        for i in trail.indices {
+            trail[i].age += dt
+            trail[i].position.x += trail[i].velocity.x * dt
+            trail[i].position.y += trail[i].velocity.y * dt
+            trail[i].velocity.x *= moteDrag
+            trail[i].velocity.y = trail[i].velocity.y * moteDrag - 10 * scale * dt
+        }
         trail.removeAll { $0.age >= $0.duration }
 
         for i in ripples.indices { ripples[i].age += dt }
@@ -385,6 +391,97 @@ public struct DragonCompanion: Equatable, Sendable {
         }
         particles.removeAll { $0.age >= $0.duration }
         pruneLists()
+    }
+
+    /// A pearl ahead of the jaws within reach is drawn in, faster the closer it gets; any pearl
+    /// coasts on that drift under air drag and stays inside the safe area.
+    private mutating func drawPearls(dt: Double, scale: Double) {
+        let fwdX = cos(angle)
+        let fwdY = sin(angle)
+        let mouth = CGPoint(x: position.x + fwdX * 14 * scale, y: position.y + fwdY * 14 * scale)
+        let reach = Self.pearlDrawRadius * scale
+        let drag = exp(-3.0 * dt)
+        for i in pearls.indices {
+            let dx = mouth.x - pearls[i].position.x
+            let dy = mouth.y - pearls[i].position.y
+            let d = hypot(dx, dy)
+            if d > 1, d < reach {
+                let ahead = -(dx * fwdX + dy * fwdY) / d
+                if ahead > 0.1 {
+                    let pull = 900.0 * scale * (1.0 - d / reach) * ahead
+                    pearls[i].velocity.x += dx / d * pull * dt
+                    pearls[i].velocity.y += dy / d * pull * dt
+                }
+            }
+            pearls[i].velocity.x *= drag
+            pearls[i].velocity.y *= drag
+            pearls[i].position.x += pearls[i].velocity.x * dt
+            pearls[i].position.y += pearls[i].velocity.y * dt
+            let clamped = clampToSafeArea(pearls[i].position)
+            if clamped != pearls[i].position {
+                pearls[i].position = clamped
+                pearls[i].velocity = .zero
+            }
+        }
+    }
+
+    /// The centerline follows the head's path with a per-joint bend limit; the spine lays a
+    /// travelling serpentine wave over it (growing toward the tail) derived from state each
+    /// frame, so the undulation is the same at any frame rate. Segments keep their exact length
+    /// and no joint bends more than `maxJointBend`.
+    private mutating func updateSpine(scale: Double) {
+        let n = Self.segmentCount
+        let segLen = segmentSpacing * scale
+        if spine.count != n {
+            spine = (0..<n).map { idx in
+                CGPoint(x: position.x - cos(angle) * segLen * Double(idx),
+                        y: position.y - sin(angle) * segLen * Double(idx))
+            }
+        }
+        if centerline.count != n { centerline = spine }
+        let maxJointBend = 0.28
+
+        func follow(_ chain: inout [CGPoint], toward targets: [CGPoint]?) {
+            chain[0] = position
+            for j in 1..<n {
+                let prev = chain[j - 1]
+                let aim = targets?[j] ?? chain[j]
+                var dx = aim.x - prev.x
+                var dy = aim.y - prev.y
+                let d = hypot(dx, dy)
+                if d < 0.0001 {
+                    dx = -cos(angle)
+                    dy = -sin(angle)
+                }
+                let refAngle: Double
+                if j == 1 {
+                    refAngle = angle + .pi
+                } else {
+                    let prevPrev = chain[j - 2]
+                    refAngle = atan2(prev.y - prevPrev.y, prev.x - prevPrev.x)
+                }
+                let candAngle = atan2(dy, dx)
+                let rawBend = atan2(sin(candAngle - refAngle), cos(candAngle - refAngle))
+                let finalAngle = refAngle + min(maxJointBend, max(-maxJointBend, rawBend))
+                chain[j] = CGPoint(x: prev.x + cos(finalAngle) * segLen, y: prev.y + sin(finalAngle) * segLen)
+            }
+        }
+
+        follow(&centerline, toward: nil)
+
+        var targets = centerline
+        for j in 1..<n {
+            let frac = Double(j) / Double(n - 1)
+            let c = centerline[j]
+            let ahead = centerline[j - 1]
+            let tl = max(0.0001, hypot(ahead.x - c.x, ahead.y - c.y))
+            let normalX = -(ahead.y - c.y) / tl
+            let normalY = (ahead.x - c.x) / tl
+            let amp = (2.0 + 10.0 * frac) * min(1.0, frac * 4.0) * scale
+            let offset = sin(wavePhase - frac * 5.2) * amp
+            targets[j] = CGPoint(x: c.x + normalX * offset, y: c.y + normalY * offset)
+        }
+        follow(&spine, toward: targets)
     }
 
     private var elementalRippleTint: CompanionRipple.Tint {
