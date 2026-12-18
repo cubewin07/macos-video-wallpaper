@@ -152,6 +152,16 @@ public struct FoxCompanion: Equatable, Sendable {
     private var dustAccumulator: Double = 0
     private var trailAccumulator: Double = 0
     private var sleepZAccumulator: Double = 0
+    /// Spring-damped body compression (`+` squashes, `-` stretches) and its rate, excited by landing impacts.
+    private var squashDeflection: Double = 0
+    private var squashVelocity: Double = 0
+    /// Per-joint tail velocities (points/s) so the plume keeps momentum, overshoots, and settles.
+    private var tailVelocity: [CGPoint] = []
+    /// True while the tail is curled for sleep; the first awake update starts the chain from rest.
+    private var tailCurled = false
+
+    /// Gravity for every leap, in points/s² at scale 1: one constant, so apex height sets airtime.
+    static let leapGravity = 2000.0
 
     public init(bounds: CGSize, monitorIndex: Int = 0, seed: UInt64 = 0) {
         let safe = CGSize(width: max(bounds.width, 320), height: max(bounds.height, 240))
@@ -337,6 +347,7 @@ public struct FoxCompanion: Equatable, Sendable {
 
         let scale = Self.scaleFactor(for: settings.size)
         let energy = min(1.5, max(0.4, settings.strength))
+        let previousTime = activityTime
 
         activityTime += dt
         recentPetTimer = max(0, recentPetTimer - dt)
@@ -370,21 +381,24 @@ public struct FoxCompanion: Equatable, Sendable {
         for i in lures.indices { lures[i].age += dt }
         advanceEffects(dt: dt)
 
-        // Ease squash/stretch and pitch back toward neutral unless driven below
-        squashX += (1.0 - squashX) * min(1, dt * 10)
-        squashY += (1.0 - squashY) * min(1, dt * 10)
-
         var targetPitch = 0.0
+        // Rest compression the squash spring settles toward, plus a rhythmic gait term layered on top
+        var squashTarget = 0.0
+        var gaitSquash = 0.0
 
         switch activity {
         case .waking:
-            velocity = .zero
-            let progress = min(1, activityTime / 0.70)
-            jumpHeight = sin(progress * .pi) * 28 * scale
-            targetPitch = -0.15 * sin(progress * .pi * 2)
+            // Small ballistic hop out of the nap
+            slide(dt: dt, friction: 12, scale: scale)
+            let leap = Self.leap(apex: 26, scale: scale)
+            let t = min(activityTime, leap.duration)
+            jumpHeight = Self.leapHeight(at: t, leap: leap, scale: scale)
+            targetPitch = -0.15 * sin(t / leap.duration * .pi * 2)
+            squashTarget = -0.05
             flipAngle = 0
-            if progress >= 1 {
+            if activityTime >= leap.duration {
                 jumpHeight = 0
+                land(impactSpeed: leap.launchSpeed, scale: scale)
                 if !lures.isEmpty {
                     enter(.running)
                 } else {
@@ -393,16 +407,14 @@ public struct FoxCompanion: Equatable, Sendable {
             }
 
         case .alert:
-            velocity = .zero
+            // Crouch in anticipation while any leftover momentum skids out
+            slide(dt: dt, friction: 7, scale: scale)
             let duration = lures.count > 1 ? 0.10 : 0.20
-            squashX = 1.12
-            squashY = 0.88
+            squashTarget = 0.12
             jumpHeight = 0
             targetPitch = 0.10
             flipAngle = 0
             if activityTime >= duration {
-                squashX = 1.0
-                squashY = 1.0
                 if !lures.isEmpty {
                     enter(.running)
                 } else {
@@ -431,7 +443,7 @@ public struct FoxCompanion: Equatable, Sendable {
             let speed = 420 * energy
             let desiredVx = (dx / dist) * speed
             let desiredVy = (dy / dist) * speed
-            let steerBlend = min(1, dt * 10.5)
+            let steerBlend = 1 - exp(-dt * 10.5)
             velocity.x += (desiredVx - velocity.x) * steerBlend
             velocity.y += (desiredVy - velocity.y) * steerBlend
 
@@ -449,8 +461,7 @@ public struct FoxCompanion: Equatable, Sendable {
             stridePhase += dt * 16.0 * energy
             jumpHeight = pow(sin(stridePhase), 2) * 16 * scale
             targetPitch = min(0.28, max(-0.28, cos(stridePhase) * 0.18 + (velocity.y / speed) * 0.22))
-            squashX = 1.0 + 0.09 * sin(stridePhase * 2.0)
-            squashY = 1.0 - 0.08 * sin(stridePhase * 2.0)
+            gaitSquash = 0.085 * sin(stridePhase * 2.0)
 
             dustAccumulator += dt
             if dustAccumulator >= 0.085 {
@@ -462,22 +473,26 @@ public struct FoxCompanion: Equatable, Sendable {
             }
 
         case .pouncing:
-            velocity = .zero
-            let progress = min(1, activityTime / 0.36)
-            let eased = 1.0 - (1.0 - progress) * (1.0 - progress)
+            // Ballistic mousing leap: constant ground speed under one gravity, nose tracking the arc
+            let leap = Self.leap(apex: 50, scale: scale)
+            let t = min(activityTime, leap.duration)
+            let progress = t / leap.duration
+            velocity = CGPoint(x: (pounceTarget.x - pounceStart.x) / leap.duration,
+                               y: (pounceTarget.y - pounceStart.y) / leap.duration)
             position = CGPoint(
-                x: pounceStart.x + (pounceTarget.x - pounceStart.x) * eased,
-                y: pounceStart.y + (pounceTarget.y - pounceStart.y) * eased
+                x: pounceStart.x + (pounceTarget.x - pounceStart.x) * progress,
+                y: pounceStart.y + (pounceTarget.y - pounceStart.y) * progress
             )
-            jumpHeight = sin(progress * .pi) * 56 * scale
-            targetPitch = -0.34 * cos(progress * .pi)
-            squashX = 0.90 + 0.22 * progress
-            squashY = 1.12 - 0.24 * progress
+            jumpHeight = Self.leapHeight(at: t, leap: leap, scale: scale)
+            targetPitch = -0.34 * (1.0 - 2.0 * progress)
+            squashTarget = -0.12 + 0.24 * progress
             flipAngle = 0
-            if progress >= 1 {
+            if activityTime >= leap.duration {
                 jumpHeight = 0
-                squashX = 1.18
-                squashY = 0.82
+                // Paws plant: most ground speed is lost on touchdown, the rest skids out
+                velocity.x *= 0.35
+                velocity.y *= 0.35
+                land(impactSpeed: leap.launchSpeed, scale: scale)
                 if !lures.isEmpty {
                     let caught = lures.removeFirst()
                     ripples.append(CompanionRipple(center: caught.position, duration: 0.75, maxRadius: 85 * scale, tint: .gold))
@@ -492,21 +507,34 @@ public struct FoxCompanion: Equatable, Sendable {
             }
 
         case .celebrating:
-            velocity = .zero
-            let progress = min(1, activityTime / 1.15)
-            jumpHeight = abs(sin(progress * .pi * 3.0)) * 20 * scale
-            targetPitch = -0.10 * sin(progress * .pi * 6.0)
+            // Three quick ballistic hops, each landing compressing the body, then a short settle
+            slide(dt: dt, friction: 9, scale: scale)
+            let hop = Self.leap(apex: 20, scale: scale)
+            let hops = 3
+            let hopsEnd = hop.duration * Double(hops)
+            if activityTime < hopsEnd {
+                let t = activityTime.truncatingRemainder(dividingBy: hop.duration)
+                jumpHeight = Self.leapHeight(at: t, leap: hop, scale: scale)
+                targetPitch = -0.10 * (1.0 - 2.0 * t / hop.duration)
+            } else {
+                jumpHeight = 0
+            }
+            let landedBefore = min(hops, Int(previousTime / hop.duration))
+            let landedNow = min(hops, Int(activityTime / hop.duration))
+            if landedNow > landedBefore {
+                land(impactSpeed: hop.launchSpeed, scale: scale)
+            }
             flipAngle = 0
-            if progress >= 1 {
+            if activityTime >= hopsEnd + 0.25 {
                 jumpHeight = 0
                 enter(.idle)
             }
 
         case .petted:
-            velocity = .zero
+            slide(dt: dt, friction: 9, scale: scale)
             let progress = min(1, activityTime / 1.25)
-            squashX = 1.08 + 0.05 * sin(progress * .pi * 6.0)
-            squashY = 0.92 - 0.05 * sin(progress * .pi * 6.0)
+            squashTarget = 0.08
+            gaitSquash = 0.05 * sin(progress * .pi * 6.0)
             jumpHeight = 0
             flipAngle = 0
             if progress >= 1 {
@@ -514,16 +542,19 @@ public struct FoxCompanion: Equatable, Sendable {
             }
 
         case .flipping:
-            velocity = .zero
-            let progress = min(1, activityTime / 0.80)
+            slide(dt: dt, friction: 6, scale: scale)
+            let leap = Self.leap(apex: 95, scale: scale)
+            let t = min(activityTime, leap.duration)
+            let progress = t / leap.duration
             let eased = progress * progress * (3.0 - 2.0 * progress)
-            jumpHeight = sin(progress * .pi) * 95 * scale
+            jumpHeight = Self.leapHeight(at: t, leap: leap, scale: scale)
             flipAngle = eased * 2.0 * .pi * flipDirection
-            if progress >= 1 {
+            // Tuck tight through the rotation, open up again for the landing
+            squashTarget = 0.10 * sin(progress * .pi)
+            if activityTime >= leap.duration {
                 jumpHeight = 0
                 flipAngle = 0
-                squashX = 1.20
-                squashY = 0.80
+                land(impactSpeed: leap.launchSpeed, scale: scale)
                 ripples.append(CompanionRipple(center: position, duration: 0.70, maxRadius: 72 * scale, tint: .gold))
                 spawnBurst(at: position, count: 6, kind: .sparkle, speed: 75 * scale, size: 10 * scale)
                 enter(.idle)
@@ -547,9 +578,13 @@ public struct FoxCompanion: Equatable, Sendable {
             stridePhase += dt * 20.0 * energy
             jumpHeight = pow(sin(stridePhase), 2) * 18 * scale
             targetPitch = min(0.28, max(-0.28, (dy / max(1, abs(dx) + abs(dy))) * 0.35))
+            gaitSquash = 0.07 * sin(stridePhase * 2.0)
             if progress >= 1 {
-                velocity = .zero
+                // Brake hard out of the last lap and skid into the celebration
+                velocity.x *= 0.45
+                velocity.y *= 0.45
                 jumpHeight = 0
+                squashVelocity += 1.2
                 spawnBurst(at: position, count: 8, kind: .star, speed: 90 * scale, size: 11 * scale)
                 if !lures.isEmpty {
                     enter(.running)
@@ -572,7 +607,6 @@ public struct FoxCompanion: Equatable, Sendable {
             let dist = hypot(dx, dy)
             if abs(dx) > 2 { facing = dx >= 0 ? 1 : -1 }
             if dist <= 6 {
-                velocity = .zero
                 jumpHeight = 0
                 enter(.idle)
                 break
@@ -581,7 +615,7 @@ public struct FoxCompanion: Equatable, Sendable {
             let desiredSpeed = 135 * energy * speedFactor
             let desiredVx = (dx / dist) * desiredSpeed
             let desiredVy = (dy / dist) * desiredSpeed
-            let steerBlend = min(1, dt * 8.0)
+            let steerBlend = 1 - exp(-dt * 8.0)
             velocity.x += (desiredVx - velocity.x) * steerBlend
             velocity.y += (desiredVy - velocity.y) * steerBlend
             let stepMag = hypot(velocity.x, velocity.y) * dt
@@ -597,7 +631,7 @@ public struct FoxCompanion: Equatable, Sendable {
             idleSinceClick += dt
 
         case .idle:
-            velocity = .zero
+            slide(dt: dt, friction: 8, scale: scale)
             jumpHeight = 0
             flipAngle = 0
             idleSinceClick += dt
@@ -633,7 +667,8 @@ public struct FoxCompanion: Equatable, Sendable {
             }
         }
 
-        bodyPitch += (targetPitch - bodyPitch) * min(1, dt * 12)
+        advanceSquashSpring(target: squashTarget, gait: gaitSquash, dt: dt)
+        bodyPitch += (targetPitch - bodyPitch) * (1 - exp(-dt * 12))
         updateTailSpine(dt: dt, scale: scale)
 
         // Emit spirit trail ribbon from the tail tip during high-energy motion
@@ -652,6 +687,72 @@ public struct FoxCompanion: Equatable, Sendable {
         pruneLists()
     }
 
+    /// Launch speed and airtime of a leap reaching `apex` points (at scale 1) under `leapGravity`.
+    static func leap(apex: Double, scale: Double) -> (duration: Double, launchSpeed: Double) {
+        let gravity = leapGravity * scale
+        let launch = (2.0 * gravity * apex * scale).squareRoot()
+        return (2.0 * launch / gravity, launch)
+    }
+
+    /// Height of a leap `t` seconds after takeoff: `v0·t − g·t²/2`, never below the ground.
+    static func leapHeight(at t: Double, leap: (duration: Double, launchSpeed: Double), scale: Double) -> Double {
+        max(0, leap.launchSpeed * t - 0.5 * leapGravity * scale * t * t)
+    }
+
+    /// Touchdown: vertical impact speed kicks the squash spring, so harder landings compress more.
+    private mutating func land(impactSpeed: Double, scale: Double) {
+        squashVelocity += min(6.0, impactSpeed / (150.0 * scale))
+    }
+
+    /// Under-damped mass-spring body squash (about 2.7 Hz) with a rhythmic gait term layered on top.
+    private mutating func advanceSquashSpring(target: Double, gait: Double, dt: Double) {
+        let omega = 17.0
+        let zeta = 0.32
+        let steps = max(1, Int((dt * 240).rounded(.up)))
+        let h = dt / Double(steps)
+        for _ in 0..<steps {
+            let accel = omega * omega * (target - squashDeflection) - 2.0 * zeta * omega * squashVelocity
+            squashVelocity += accel * h
+            squashDeflection += squashVelocity * h
+        }
+        if squashDeflection > 0.30 || squashDeflection < -0.22 {
+            squashDeflection = min(0.30, max(-0.22, squashDeflection))
+            squashVelocity = 0
+        }
+        let total = min(0.34, max(-0.26, squashDeflection + gait))
+        squashY = 1.0 - total
+        // Roughly volume preserving: what is lost in height bulges out sideways
+        squashX = 1.0 + total * 0.85
+    }
+
+    /// Coasts on leftover momentum under exponential ground friction, stopping at the safe-area walls.
+    private mutating func slide(dt: Double, friction: Double, scale: Double) {
+        let speed = hypot(velocity.x, velocity.y)
+        guard speed > 1.5 else {
+            velocity = .zero
+            return
+        }
+        let decay = exp(-friction * dt)
+        // Exact distance covered while decaying, so the skid length does not depend on frame rate
+        let travel = (1.0 - decay) / friction
+        let raw = CGPoint(x: position.x + velocity.x * travel, y: position.y + velocity.y * travel)
+        let clamped = clampToSafeArea(raw)
+        velocity.x = abs(clamped.x - raw.x) > 0.001 ? 0 : velocity.x * decay
+        velocity.y = abs(clamped.y - raw.y) > 0.001 ? 0 : velocity.y * decay
+        position = clamped
+
+        if speed > 110 * scale {
+            dustAccumulator += dt
+            if dustAccumulator >= 0.06 {
+                dustAccumulator = 0
+                spawnParticle(
+                    at: CGPoint(x: position.x - facing * 10 * scale, y: position.y + 18 * scale),
+                    vx: -velocity.x * 0.15, vy: -18, duration: 0.40, size: 9 * scale, kind: .dust
+                )
+            }
+        }
+    }
+
     private mutating func enter(_ next: Activity) {
         activity = next
         activityTime = 0
@@ -659,12 +760,17 @@ public struct FoxCompanion: Equatable, Sendable {
         if next == .flipping { flipDirection = facing }
         if next != .pouncing && next != .flipping { flipAngle = 0 }
         if next != .sleeping { sleepZAccumulator = 0 }
-        if next != .running { dustAccumulator = 0 }
+        dustAccumulator = 0
     }
 
     private mutating func updateTailSpine(dt: Double, scale: Double) {
-        if tailSpine.count != Self.tailJointCount {
+        let n = Self.tailJointCount
+        if tailSpine.count != n {
             tailSpine = Self.defaultTailSpine(from: position, facing: facingSmooth, scale: scale)
+            tailVelocity = []
+        }
+        if tailVelocity.count != n {
+            tailVelocity = Array(repeating: .zero, count: n)
         }
         let segLen = 9.5 * scale
 
@@ -672,8 +778,8 @@ public struct FoxCompanion: Equatable, Sendable {
             // Curl the segmented tail gracefully around the loafing fox toward the front nose
             let hip = CGPoint(x: position.x - 24 * facing * scale, y: position.y + 8 * scale)
             tailSpine[0] = hip
-            for j in 1..<Self.tailJointCount {
-                let t = Double(j) / Double(Self.tailJointCount - 1)
+            for j in 1..<n {
+                let t = Double(j) / Double(n - 1)
                 let arcAngle = .pi * 0.92 - t * 2.35
                 let sway = sin(tailPhase + t * 2.0) * 1.8 * scale
                 let desired = CGPoint(
@@ -685,61 +791,104 @@ public struct FoxCompanion: Equatable, Sendable {
                     x: cur.x + (desired.x - cur.x) * min(1, dt * 7),
                     y: cur.y + (desired.y - cur.y) * min(1, dt * 7)
                 )
+                tailVelocity[j] = .zero
             }
+            tailCurled = true
             return
         }
 
         let isMobile = activity == .running || activity == .pouncing || activity == .flipping || activity == .zoomies || activity == .wandering
         let hx = -21 * facingSmooth * scale
         let hy = (isMobile ? 3.0 : 6.0) * scale
+        let newRoot: CGPoint
         if abs(flipAngle) > 0.001 {
             let cosF = cos(flipAngle)
             let sinF = sin(flipAngle)
             let rx = hx * cosF - hy * sinF
             let ry = hx * sinF + hy * cosF
-            tailSpine[0] = CGPoint(x: position.x + rx, y: position.y - jumpHeight + ry)
+            newRoot = CGPoint(x: position.x + rx, y: position.y - jumpHeight + ry)
         } else {
-            tailSpine[0] = CGPoint(x: position.x + hx, y: position.y - jumpHeight + hy)
+            newRoot = CGPoint(x: position.x + hx, y: position.y - jumpHeight + hy)
+        }
+
+        var oldRoot = tailSpine[0]
+        // A teleport (resize, wake from the sleep curl) carries the tail along instead of whipping it
+        if tailCurled || hypot(newRoot.x - oldRoot.x, newRoot.y - oldRoot.y) > segLen * 6 {
+            let shiftX = newRoot.x - oldRoot.x
+            let shiftY = newRoot.y - oldRoot.y
+            for j in 0..<n {
+                tailSpine[j].x += shiftX
+                tailSpine[j].y += shiftY
+                tailVelocity[j] = .zero
+            }
+            oldRoot = newRoot
         }
 
         let dirX = -facingSmooth
         let liftY = isMobile ? -0.18 : -0.45
+        let restX = dirX * (isMobile ? 0.90 : 0.92)
+        let restY = isMobile ? liftY * 0.45 : liftY
+        let wagAmp = activity == .petted || activity == .celebrating ? 0.30 : 0.14
+        // Thick root is stiff, the fluffy tip is loose and lags; light damping lets the plume overshoot
+        let rootOmega = isMobile ? 15.0 : 24.0
+        let damping = isMobile ? 4.5 : 7.5
+        let maxJointSpeed = 3200.0 * scale
 
-        for j in 1..<Self.tailJointCount {
-            let prev = tailSpine[j - 1]
-            var cur = tailSpine[j]
-            let frac = Double(j) / Double(Self.tailJointCount - 1)
+        let substeps = max(1, Int((dt * 180).rounded(.up)))
+        let h = dt / Double(substeps)
+        let dampingFactor = exp(-damping * h)
+        for s in 1...substeps {
+            let u = Double(s) / Double(substeps)
+            tailSpine[0] = CGPoint(x: oldRoot.x + (newRoot.x - oldRoot.x) * u,
+                                   y: oldRoot.y + (newRoot.y - oldRoot.y) * u)
+            for j in 1..<n {
+                let frac = Double(j) / Double(n - 1)
+                let parent = tailSpine[j - 1]
+                // Rest direction swung by the wag (seated) or the travelling whip (on the move)
+                let swing = isMobile
+                    ? sin(tailPhase - frac * 2.8) * 0.30 * frac
+                    : sin(tailPhase - frac * 2.4) * wagAmp
+                let cosS = cos(swing)
+                let sinS = sin(swing)
+                var rx = restX * cosS - restY * sinS
+                var ry = restX * sinS + restY * cosS
+                let rl = max(0.0001, hypot(rx, ry))
+                rx /= rl
+                ry /= rl
+                let target = CGPoint(x: parent.x + rx * segLen, y: parent.y + ry * segLen)
 
-            if !isMobile {
-                // Seated/celebrating: gently float plume upward-and-back with silk sinusoidal wag
-                let wag = sin(tailPhase - frac * 2.4) * (activity == .petted || activity == .celebrating ? 10.5 : 5.5) * scale
-                let desired = CGPoint(
-                    x: prev.x + dirX * segLen * 0.92,
-                    y: prev.y + liftY * segLen + wag * dt * 10
-                )
-                cur.x += (desired.x - cur.x) * min(1, dt * 11)
-                cur.y += (desired.y - cur.y) * min(1, dt * 11)
-            } else {
-                // Moving: follow-the-leader drag behind hip with subtle buoyant wave and inertia damping
-                let whip = sin(tailPhase - frac * 2.8) * (3.8 * frac * scale)
-                let trailTargetX = prev.x + dirX * segLen * 0.90
-                let trailTargetY = prev.y + liftY * segLen * 0.45 + whip
-                cur.x += (trailTargetX - cur.x) * min(1, dt * 4.2)
-                cur.y += (trailTargetY - cur.y) * min(1, dt * 4.2)
+                let omega = rootOmega * (1.0 - 0.4 * frac)
+                let old = tailSpine[j]
+                var v = tailVelocity[j]
+                v.x = (v.x + omega * omega * (target.x - old.x) * h) * dampingFactor
+                v.y = (v.y + omega * omega * (target.y - old.y) * h) * dampingFactor
+                var next = CGPoint(x: old.x + v.x * h, y: old.y + v.y * h)
+
+                // Inextensible segment: project back onto the circle around the parent joint
+                var ddx = next.x - parent.x
+                var ddy = next.y - parent.y
+                let d = hypot(ddx, ddy)
+                if d < 0.0001 {
+                    ddx = rx
+                    ddy = ry
+                } else {
+                    ddx /= d
+                    ddy /= d
+                }
+                next = CGPoint(x: parent.x + ddx * segLen, y: parent.y + ddy * segLen)
+
+                // Velocity includes the constraint correction (position-based dynamics), capped for safety
+                var nv = CGPoint(x: (next.x - old.x) / h, y: (next.y - old.y) / h)
+                let speed = hypot(nv.x, nv.y)
+                if speed > maxJointSpeed {
+                    nv.x *= maxJointSpeed / speed
+                    nv.y *= maxJointSpeed / speed
+                }
+                tailVelocity[j] = nv
+                tailSpine[j] = next
             }
-
-            var dx = cur.x - prev.x
-            var dy = cur.y - prev.y
-            let d = hypot(dx, dy)
-            if d < 0.0001 {
-                dx = dirX
-                dy = liftY
-            } else {
-                dx /= d
-                dy /= d
-            }
-            tailSpine[j] = CGPoint(x: prev.x + dx * segLen, y: prev.y + dy * segLen)
         }
+        tailCurled = false
     }
 
     private mutating func advanceEffects(dt: Double) {
