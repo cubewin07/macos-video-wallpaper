@@ -131,6 +131,8 @@ public struct ButterflyCompanion: Equatable, Sendable {
         fileprivate var scatterHeading: Double?
         fileprivate var wanderTarget: CGPoint
         fileprivate var wanderStepCount: Int
+        /// Downstrokes taken so far; each one throws a small sideways kick (erratic flutter).
+        fileprivate var strokeCount: Int
 
         public init(
             species: Species,
@@ -191,6 +193,7 @@ public struct ButterflyCompanion: Equatable, Sendable {
             self.scatterHeading = nil
             self.wanderTarget = wanderTarget ?? CGPoint(x: position.x + cos(angle) * 260, y: position.y + sin(angle) * 180)
             self.wanderStepCount = wanderStepCount
+            self.strokeCount = 0
         }
     }
 
@@ -202,6 +205,15 @@ public struct ButterflyCompanion: Equatable, Sendable {
     public private(set) var ripples: [CompanionRipple]
     public private(set) var particles: [CompanionParticle]
     private var nextBlossomID: Int = 1
+    /// Breeze clock and per-monitor phases (base direction, veer, gust timing).
+    private var breezeTime: Double = 0
+    private var breezePhases: [Double] = [0, 0, 0]
+
+    /// Steady breeze and gust peak (points/s); gust fronts sweep across the screen at `gustFrontSpeed`.
+    static let baseBreeze = 6.0
+    static let gustPeak = 42.0
+    static let gustFrontSpeed = 220.0
+    static let gustPeriod = 7.5
 
     public init(bounds: CGSize, monitorIndex: Int = 0, seed: UInt64 = 0) {
         let safe = CGSize(width: max(bounds.width, 320), height: max(bounds.height, 240))
@@ -263,6 +275,26 @@ public struct ButterflyCompanion: Equatable, Sendable {
         self.blossoms = []
         self.ripples = []
         self.particles = []
+        self.breezePhases = [
+            rng.nextDouble(in: 0...(2.0 * .pi)),
+            rng.nextDouble(in: 0...(2.0 * .pi)),
+            rng.nextDouble(in: 0...(2.0 * .pi)),
+        ]
+    }
+
+    /// Breeze (points/s) at `point`: a steady draught that veers slowly, plus sharp periodic gusts
+    /// whose front travels downwind, so flowers upwind sway before those downwind.
+    func windVelocity(at point: CGPoint) -> CGPoint {
+        let heading = breezePhases[0] + sin(breezeTime * 0.035 + breezePhases[1]) * 0.9
+        let dirX = cos(heading)
+        let dirY = sin(heading)
+        let along = point.x * dirX + point.y * dirY
+        let tau = breezeTime - along / Self.gustFrontSpeed
+        let wave = 0.5 + 0.5 * sin(tau * 2.0 * .pi / Self.gustPeriod + breezePhases[2])
+        let gust = pow(wave, 6)
+        let flutter = sin(tau * 3.1 + breezePhases[1]) * 2.0
+        let speed = Self.baseBreeze + Self.gustPeak * gust + flutter
+        return CGPoint(x: dirX * speed, y: dirY * speed)
     }
 
     public mutating func resize(to newBounds: CGSize) {
@@ -368,6 +400,7 @@ public struct ButterflyCompanion: Equatable, Sendable {
 
         let scale = CompanionMath.scaleFactor(for: settings.size)
         let energy = min(1.5, max(0.4, settings.strength))
+        breezeTime += dt
 
         // 1. Advance blossoms: static natural orientation + damped spring recoil/sway
         for i in blossoms.indices {
@@ -378,7 +411,9 @@ public struct ButterflyCompanion: Equatable, Sendable {
             blossoms[i].recoil += blossoms[i].recoilVelocity * dt
             blossoms[i].recoil = min(1.0, max(-0.30, blossoms[i].recoil))
 
-            let swayAcc = -26.0 * blossoms[i].swayAngle - 5.8 * blossoms[i].swayVelocity
+            // Crosswind bends the stem; gust onsets set the flower nodding on its spring
+            let wind = windVelocity(at: blossoms[i].position)
+            let swayAcc = -26.0 * blossoms[i].swayAngle - 5.8 * blossoms[i].swayVelocity + 0.065 * wind.x
             blossoms[i].swayVelocity += swayAcc * dt
             blossoms[i].swayAngle += blossoms[i].swayVelocity * dt
             blossoms[i].swayAngle = min(0.28, max(-0.28, blossoms[i].swayAngle))
@@ -637,6 +672,12 @@ public struct ButterflyCompanion: Equatable, Sendable {
                     butterflies[i].sippingPulse += (0.0 - butterflies[i].sippingPulse) * min(1, dt * 10)
                 }
 
+                // Strong gusts: fold the wings up to cut drag and hold on
+                let perchWind = windVelocity(at: blossoms[bIdx].position)
+                let gustFold = min(0.14, max(0, hypot(perchWind.x, perchWind.y) - 18) * 0.005)
+                targetFore = max(0.14, targetFore - gustFold)
+                targetHind = max(0.14, targetHind - gustFold * 0.9)
+
                 butterflies[i].perchTilt += (targetTilt - butterflies[i].perchTilt) * min(1, dt * 5.2)
                 butterflies[i].perchTilt = min(1.0, max(-1.0, butterflies[i].perchTilt))
 
@@ -767,8 +808,15 @@ public struct ButterflyCompanion: Equatable, Sendable {
                     butterflies[i].wingSpeed = 0
                     butterflies[i].sippingPulse = 0
                     butterflies[i].glideTimer = 0
-                    blossoms[bIdx].recoilVelocity += 3.8
-                    blossoms[bIdx].swayVelocity += (butterflies[i].turnBias >= 0 ? 1.0 : -1.0) * 1.15
+                    // Touchdown momentum: the inward part presses the flower down, the tangential
+                    // part sets it swaying
+                    let rimX = cos(orbitAng)
+                    let rimY = sin(orbitAng)
+                    let vIn = -(butterflies[i].velocity.x * rimX + butterflies[i].velocity.y * rimY)
+                    let vTan = -butterflies[i].velocity.x * rimY + butterflies[i].velocity.y * rimX
+                    blossoms[bIdx].recoilVelocity += 2.6 + max(0, vIn) * 0.035
+                    blossoms[bIdx].swayVelocity += min(1.8, max(-1.8, vTan * 0.03))
+                        + (butterflies[i].turnBias >= 0 ? 1.0 : -1.0) * 0.45
                     blossoms[bIdx].bendAngle = orbitAng
                     blossoms[bIdx].isOccupied = true
                     for p in 0..<3 {
@@ -910,7 +958,9 @@ public struct ButterflyCompanion: Equatable, Sendable {
             butterflies[i].angularVelocity = min(maxOmega, max(-maxOmega, butterflies[i].angularVelocity))
             butterflies[i].angle += butterflies[i].angularVelocity * dt
 
-            let rawBank = min(1.0, max(-1.0, butterflies[i].angularVelocity / 1.8))
+            // Coordinated turn: bank follows lateral acceleration (speed x yaw rate), not yaw rate alone
+            let lateralAccel = butterflies[i].speed * butterflies[i].angularVelocity
+            let rawBank = min(1.0, max(-1.0, lateralAccel / (150.0 * max(0.5, scale))))
             let targetBank = approachingBlossom ? rawBank * 0.25 : rawBank
             butterflies[i].bankAngle += (targetBank - butterflies[i].bankAngle) * min(1, dt * 7)
 
@@ -948,7 +998,12 @@ public struct ButterflyCompanion: Equatable, Sendable {
                 }
                 let baseFlap = approachingBlossom ? 42.0 : (butterflies[i].takeoffTimer > 0 ? 42.0 : speciesRate)
                 let flapRate = (butterflies[i].scatterTimer > 0 ? 46.0 : baseFlap) * energy
+                let previousWingPhase = butterflies[i].wingPhase
                 butterflies[i].wingPhase += dt * flapRate
+                // A new downstroke starts each time the phase passes pi/2 (mod 2 pi)
+                let beatsBefore = floor((previousWingPhase - .pi * 0.5) / (2.0 * .pi))
+                let beatsNow = floor((butterflies[i].wingPhase - .pi * 0.5) / (2.0 * .pi))
+                if beatsNow > beatsBefore { butterflies[i].strokeCount &+= 1 }
                 let foreWave = sin(butterflies[i].wingPhase) - 0.22 * sin(butterflies[i].wingPhase * 2.0)
                 let hindWave = sin(butterflies[i].wingPhase - 0.26) - 0.22 * sin((butterflies[i].wingPhase - 0.26) * 2.0)
                 let amp = approachingBlossom ? 0.28 : 0.44
@@ -968,13 +1023,25 @@ public struct ButterflyCompanion: Equatable, Sendable {
                     butterflies[i].verticalBob += (targetBob - butterflies[i].verticalBob) * min(1, dt * 14)
                 }
                 targetSpeed *= (0.72 + 0.52 * downstroke)
+                // Erratic flutter: every downstroke throws a sideways kick of varying size and side
+                if !approachingBlossom && butterflies[i].takeoffTimer <= 0 {
+                    let side = Self.flutterSide(stroke: butterflies[i].strokeCount, index: i)
+                    let kick = side * downstroke * 520.0 * energy * scale * dt
+                    butterflies[i].velocity.x += -sin(butterflies[i].angle) * kick
+                    butterflies[i].velocity.y += cos(butterflies[i].angle) * kick
+                }
             }
 
             butterflies[i].speed += (targetSpeed - butterflies[i].speed) * min(1, dt * 6)
-            let desiredVx = cos(butterflies[i].angle) * butterflies[i].speed
-            let desiredVy = sin(butterflies[i].angle) * butterflies[i].speed
-            butterflies[i].velocity.x += (desiredVx - butterflies[i].velocity.x) * min(1, dt * 8)
-            butterflies[i].velocity.y += (desiredVy - butterflies[i].velocity.y) * min(1, dt * 8)
+            // Airspeed along the heading plus the breeze: light wings drift downwind, but a butterfly
+            // lining up to land crabs into the wind to hold its line
+            let wind = windVelocity(at: butterflies[i].position)
+            let drift = approachingBlossom ? 0.2 : (butterflies[i].scatterTimer > 0 || butterflies[i].takeoffTimer > 0 ? 0.5 : 0.75)
+            let desiredVx = cos(butterflies[i].angle) * butterflies[i].speed + wind.x * drift
+            let desiredVy = sin(butterflies[i].angle) * butterflies[i].speed + wind.y * drift
+            let follow = 1 - exp(-dt * 8)
+            butterflies[i].velocity.x += (desiredVx - butterflies[i].velocity.x) * follow
+            butterflies[i].velocity.y += (desiredVy - butterflies[i].velocity.y) * follow
 
             butterflies[i].position.x += butterflies[i].velocity.x * dt
             butterflies[i].position.y += butterflies[i].velocity.y * dt
@@ -988,11 +1055,30 @@ public struct ButterflyCompanion: Equatable, Sendable {
             particles[i].age += dt
             particles[i].position.x += particles[i].velocity.x * dt
             particles[i].position.y += particles[i].velocity.y * dt
-            particles[i].velocity.y += 28 * dt
-            particles[i].velocity.x *= (1.0 - 1.4 * dt)
+            let wind = windVelocity(at: particles[i].position)
+            if particles[i].kind == .petal {
+                // Petals are all drag: they ride the breeze and flutter down slowly
+                let catchUp = 1 - exp(-dt * 1.8)
+                particles[i].velocity.x += (wind.x - particles[i].velocity.x) * catchUp
+                particles[i].velocity.y += (wind.y - particles[i].velocity.y) * catchUp + 16 * dt
+            } else {
+                particles[i].velocity.y += 28 * dt
+                particles[i].velocity.x += (wind.x * 0.5 - particles[i].velocity.x) * (1 - exp(-dt * 1.4))
+            }
         }
         particles.removeAll { $0.age >= $0.duration }
         pruneLists()
+    }
+
+    /// Deterministic side and size, in `-1...1`, of the sideways kick for one downstroke.
+    static func flutterSide(stroke: Int, index: Int) -> Double {
+        var z = UInt64(bitPattern: Int64(stroke)) &* 0x9E3779B97F4A7C15 ^ UInt64(bitPattern: Int64(index &+ 1)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 31)) &* 0x94D049BB133111EB
+        z ^= z >> 29
+        let unit = Double(z >> 11) / Double(1 << 53)
+        // Mostly alternate sides, with some repeats and a varied magnitude
+        let alternate = stroke % 2 == 0 ? 1.0 : -1.0
+        return unit < 0.75 ? alternate * (0.45 + 0.55 * unit / 0.75) : -alternate * 0.5
     }
 
     private func nextWaypoint(from current: CGPoint, step: Int, index: Int) -> CGPoint {

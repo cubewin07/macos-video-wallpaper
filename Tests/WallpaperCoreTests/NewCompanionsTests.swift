@@ -585,4 +585,95 @@ struct NewCompanionsTests {
         #expect(wall.jellies[0].position.x >= 35)
         #expect(wall.jellies[0].velocity.x > 0)
     }
+    @Test func butterflyBreezeGustsSweepDownwindAndCarryTheFlutter() {
+        let settings = InteractiveWallpaper(isOn: true, style: .butterflies, strength: 1.0, size: 320)
+        var sim = ButterflyCompanion(bounds: CGSize(width: 1600, height: 1000), monitorIndex: 0, seed: CompanionSeed.hash("breeze"))
+        let dt = 1.0 / 30.0
+        let center = CGPoint(x: 800, y: 500)
+
+        var speeds: [Double] = []
+        var downwindLagSamples: [(up: Double, down: Double)] = []
+        var driftSum = 0.0
+        var driftCount = 0.0
+        var lateralSignChanges = 0
+        var lastLateralSign = 0.0
+        for _ in 0..<900 {
+            sim.step(dt: dt, settings: settings)
+            let wind = sim.windVelocity(at: center)
+            let windSpeed = hypot(wind.x, wind.y)
+            speeds.append(windSpeed)
+            let dir = CGPoint(x: wind.x / windSpeed, y: wind.y / windSpeed)
+            let up = sim.windVelocity(at: CGPoint(x: center.x - dir.x * 330, y: center.y - dir.y * 330))
+            let down = sim.windVelocity(at: CGPoint(x: center.x + dir.x * 330, y: center.y + dir.y * 330))
+            downwindLagSamples.append((hypot(up.x, up.y), hypot(down.x, down.y)))
+
+            for (idx, b) in sim.butterflies.enumerated() where b.perchTimer == 0 && b.scatterTimer == 0 {
+                let bw = sim.windVelocity(at: b.position)
+                let bws = max(0.001, hypot(bw.x, bw.y))
+                // Ground velocity minus airspeed along the heading is the downwind drift
+                let slipX = b.velocity.x - cos(b.angle) * b.speed
+                let slipY = b.velocity.y - sin(b.angle) * b.speed
+                driftSum += (slipX * bw.x + slipY * bw.y) / bws
+                driftCount += 1
+                if idx == 0 {
+                    let lateral = (slipX - bw.x * 0.75) * -sin(b.angle) + (slipY - bw.y * 0.75) * cos(b.angle)
+                    let sign: Double = lateral > 1 ? 1 : (lateral < -1 ? -1 : 0)
+                    if sign != 0 && lastLateralSign != 0 && sign != lastLateralSign { lateralSignChanges += 1 }
+                    if sign != 0 { lastLateralSign = sign }
+                }
+            }
+        }
+        // Gusty: long calm stretches between sharp gusts
+        #expect((speeds.min() ?? 0) < ButterflyCompanion.baseBreeze + 3)
+        #expect((speeds.max() ?? 0) > ButterflyCompanion.baseBreeze + ButterflyCompanion.gustPeak * 0.75)
+
+        // The gust front reaches the downwind point about 660 / gustFrontSpeed seconds later
+        let expectedLag = Int((660.0 / ButterflyCompanion.gustFrontSpeed / dt).rounded())
+        func error(lag: Int) -> Double {
+            var sum = 0.0
+            for t in 0..<(downwindLagSamples.count - lag) {
+                sum += abs(downwindLagSamples[t].up - downwindLagSamples[t + lag].down)
+            }
+            return sum / Double(downwindLagSamples.count - lag)
+        }
+        #expect(error(lag: expectedLag) < error(lag: 0) * 0.5)
+
+        // Free fliers drift downwind, and every downstroke kicks them sideways in a zig-zag
+        #expect(driftSum / driftCount > 4)
+        #expect(lateralSignChanges > 40)
+    }
+
+    @Test func butterflyBlossomsSwayWithTheBreeze() {
+        let settings = InteractiveWallpaper(isOn: true, style: .butterflies, strength: 1.0, size: 320)
+        var sim = ButterflyCompanion(bounds: CGSize(width: 1600, height: 1000), monitorIndex: 2, seed: CompanionSeed.hash("sway"))
+        sim.handleClick(at: CGPoint(x: 800, y: 500), settings: settings)
+        sim.handleClick(at: CGPoint(x: 300, y: 260), settings: settings)
+        #expect(sim.blossoms.count == 2)
+        var correlation = 0.0
+        var maxSway = 0.0
+        for _ in 0..<450 {
+            sim.step(dt: 1.0 / 30.0, settings: settings)
+            for blossom in sim.blossoms {
+                let wind = sim.windVelocity(at: blossom.position)
+                correlation += blossom.swayAngle * wind.x
+                maxSway = max(maxSway, abs(blossom.swayAngle))
+            }
+        }
+        #expect(correlation > 0)
+        #expect(maxSway > 0.05)
+        #expect(maxSway <= 0.28)
+    }
+
+    @Test func butterflyFlutterKicksMostlyAlternateWithinRange() {
+        var alternations = 0
+        var previous = ButterflyCompanion.flutterSide(stroke: 0, index: 1)
+        for stroke in 1..<2000 {
+            let side = ButterflyCompanion.flutterSide(stroke: stroke, index: 1)
+            #expect(abs(side) <= 1 && abs(side) >= 0.4)
+            if side * previous < 0 { alternations += 1 }
+            previous = side
+        }
+        #expect(alternations > 1000)
+        #expect(alternations < 1900)
+    }
 }
