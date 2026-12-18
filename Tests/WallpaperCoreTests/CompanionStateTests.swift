@@ -525,4 +525,47 @@ struct CompanionStateTests {
         }
         #expect(closest > 12)
     }
+    @Test func foxTailWakesFromTheCurlWithoutAWhip() {
+        let settings = InteractiveWallpaper(isOn: true, style: .fox, strength: 0.8, size: 320)
+        var fox = FoxCompanion(bounds: CGSize(width: 1200, height: 800))
+        for _ in 0..<400 { fox.step(dt: 0.05, settings: settings) }
+        #expect(fox.activity == .sleeping)
+        fox.handleClick(at: fox.position, settings: settings)
+        #expect(fox.activity == .waking)
+
+        // Before the hop lands, the tail should ease out of the curl rather than jolt
+        fox.step(dt: 1.0 / 60.0, settings: settings)
+        var prevTip = fox.tailSpine[FoxCompanion.tailJointCount - 1]
+        var maxTipJump = 0.0
+        for _ in 0..<8 {
+            fox.step(dt: 1.0 / 60.0, settings: settings)
+            let tip = fox.tailSpine[FoxCompanion.tailJointCount - 1]
+            maxTipJump = max(maxTipJump, hypot(tip.x - prevTip.x, tip.y - prevTip.y))
+            prevTip = tip
+        }
+        #expect(fox.activity == .waking)
+        #expect(maxTipJump < 10)
+    }
+
+    @Test func koiBrakeHardWhenChasingFoodAboveTargetSpeed() {
+        let settings = InteractiveWallpaper(isOn: true, style: .koi, strength: 1.0, size: 320)
+        var koi = KoiCompanion(bounds: CGSize(width: 1440, height: 900))
+        for _ in 0..<30 { koi.step(dt: 1.0 / 60.0, settings: settings) }
+        let base = koi.fish[1].baseSpeed
+        // Sprint first (startle), then drop food behind it once the sprint has ended
+        koi.handleClick(at: koi.fish[1].position, settings: settings)
+        for _ in 0..<46 { koi.step(dt: 1.0 / 60.0, settings: settings) }
+        let g = koi.fish[1]
+        #expect(g.splashTimer == 0)
+        let sprintSpeed = g.speed
+        #expect(sprintSpeed > base * 1.6)
+        let behind = CGPoint(x: min(1300, max(140, g.position.x - cos(g.angle) * 170)),
+                             y: min(760, max(140, g.position.y - sin(g.angle) * 170)))
+        koi.handleClick(at: behind, settings: settings)
+
+        // Coming about sheds some speed through lateral drag anyway; flaring the fins sheds it
+        // fast enough to turn tight (coasting alone is still near 65% of the sprint here)
+        for _ in 0..<24 { koi.step(dt: 1.0 / 60.0, settings: settings) }
+        #expect(koi.fish[1].speed < sprintSpeed * 0.5)
+    }
 }

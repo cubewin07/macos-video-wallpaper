@@ -812,6 +812,7 @@ public struct FoxCompanion: Equatable, Sendable {
         }
 
         var oldRoot = tailSpine[0]
+        let wakingFromCurl = tailCurled
         // A teleport (resize, wake from the sleep curl) carries the tail along instead of whipping it
         if tailCurled || hypot(newRoot.x - oldRoot.x, newRoot.y - oldRoot.y) > segLen * 6 {
             let shiftX = newRoot.x - oldRoot.x
@@ -887,6 +888,11 @@ public struct FoxCompanion: Equatable, Sendable {
                 tailVelocity[j] = nv
                 tailSpine[j] = next
             }
+        }
+        if wakingFromCurl {
+            // The curl is not length-consistent, so the first projection above moved joints a long
+            // way in one substep; start the awake chain from rest instead of from that jolt
+            for j in 0..<n { tailVelocity[j] = .zero }
         }
         tailCurled = false
     }
@@ -1371,7 +1377,13 @@ public struct KoiCompanion: Equatable, Sendable {
             }
             if fish[i].cStartTimer > 0 { thrust *= 0.25 }
             vFwd += thrust * dt + escapeKick
-            vFwd *= exp(-Self.forwardDrag * dt)
+            // Chasing food, a koi over its target speed flares its fins to brake (cruising glides
+            // and the escape sprint are left to coast)
+            var brakeDrag = 0.0
+            if !cruising && fish[i].splashTimer == 0 && targetSpeed > 1 && vFwd > targetSpeed {
+                brakeDrag = 2.5 * min(1.0, (vFwd - targetSpeed) / targetSpeed)
+            }
+            vFwd *= exp(-(Self.forwardDrag + brakeDrag) * dt)
             vLat *= exp(-Self.lateralDrag * dt)
             fish[i].velocity = CGPoint(x: fwdX * vFwd + perpX * vLat, y: fwdY * vFwd + perpY * vLat)
             fish[i].speed = hypot(fish[i].velocity.x, fish[i].velocity.y)
