@@ -676,4 +676,112 @@ struct NewCompanionsTests {
         #expect(alternations > 1000)
         #expect(alternations < 1900)
     }
+    @Test func dragonUndulationMatchesAcrossFrameRates() {
+        let settings = InteractiveWallpaper(isOn: true, style: .dragon, strength: 1.0, size: 320)
+        var slow = DragonCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 2, seed: 5)
+        var fast = slow
+
+        func meanBend(_ d: DragonCompanion) -> Double {
+            var sum = 0.0
+            for idx in 2..<d.spine.count {
+                let a = atan2(d.spine[idx - 1].y - d.spine[idx - 2].y, d.spine[idx - 1].x - d.spine[idx - 2].x)
+                let b = atan2(d.spine[idx].y - d.spine[idx - 1].y, d.spine[idx].x - d.spine[idx - 1].x)
+                sum += abs(atan2(sin(b - a), cos(b - a)))
+            }
+            return sum / Double(d.spine.count - 2)
+        }
+
+        var slowBend = 0.0
+        var fastBend = 0.0
+        for _ in 0..<180 {
+            slow.step(dt: 1.0 / 60.0, settings: settings)
+            fast.step(dt: 1.0 / 120.0, settings: settings)
+            fast.step(dt: 1.0 / 120.0, settings: settings)
+            slowBend += meanBend(slow) / 180
+            fastBend += meanBend(fast) / 180
+        }
+        #expect(hypot(slow.position.x - fast.position.x, slow.position.y - fast.position.y) < 8)
+        #expect(abs(slowBend - fastBend) / fastBend < 0.08)
+        // The body visibly snakes: a travelling wave, not a straight rod
+        #expect(slowBend > 0.04)
+    }
+
+    @Test func dragonTradesSpeedWithHeightAndTurnsWiderWhenFast() {
+        let settings = InteractiveWallpaper(isOn: true, style: .dragon, strength: 1.0, size: 320)
+        let scale = CompanionMath.scaleFactor(for: settings.size)
+        var sim = DragonCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 0, seed: 17)
+        var diveSpeeds: [Double] = []
+        var climbSpeeds: [Double] = []
+        var worstGrip = 0.0
+        for tick in 0..<1500 {
+            if tick % 300 == 150 {
+                // Pearls and pokes push it into fast, tight manoeuvres too
+                sim.handleClick(at: CGPoint(x: 300 + Double(tick % 900), y: 250), settings: settings)
+            }
+            let speedBefore = sim.speed
+            sim.step(dt: 1.0 / 60.0, settings: settings)
+            if tick > 60 {
+                let climb = sin(sim.angle)
+                if climb > 0.6 && sim.pearls.isEmpty && sim.surgeTimer == 0 { diveSpeeds.append(sim.speed) }
+                if climb < -0.6 && sim.pearls.isEmpty && sim.surgeTimer == 0 { climbSpeeds.append(sim.speed) }
+            }
+            // Centripetal acceleration stays inside the grip limit (checked against the speed it turned at)
+            worstGrip = max(worstGrip, abs(sim.angularVelocity) * max(60 * scale, speedBefore) / (640 * scale))
+            #expect(sim.position.x.isFinite && sim.position.y.isFinite && sim.speed.isFinite)
+            #expect(sim.speed >= sim.baseSpeed * 0.45 - 1e-9)
+        }
+        let dive = diveSpeeds.reduce(0, +) / Double(max(1, diveSpeeds.count))
+        let climb = climbSpeeds.reduce(0, +) / Double(max(1, climbSpeeds.count))
+        #expect(diveSpeeds.count > 30 && climbSpeeds.count > 30)
+        #expect(dive > climb + 25)
+        #expect(worstGrip <= 1.0001)
+    }
+
+    @Test func dragonDrawsPearlsInAndShedsAnAlternatingWake() {
+        let settings = InteractiveWallpaper(isOn: true, style: .dragon, strength: 1.0, size: 320)
+        var sim = DragonCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 1, seed: 23)
+        sim.position = CGPoint(x: 500, y: 450)
+        sim.angle = 0
+        sim.angularVelocity = 0
+        sim.handleClick(at: CGPoint(x: 600, y: 450), settings: settings)
+        #expect(sim.pearls.count == 1)
+        sim.step(dt: 1.0 / 60.0, settings: settings)
+        sim.step(dt: 1.0 / 60.0, settings: settings)
+        // Pulled back toward the oncoming jaws
+        #expect(sim.pearls.first.map { $0.velocity.x < -5 } ?? true)
+
+        var ate = false
+        for _ in 0..<60 {
+            sim.step(dt: 1.0 / 60.0, settings: settings)
+            if sim.pearls.isEmpty { ate = true; break }
+        }
+        #expect(ate)
+
+        // Fresh wake motes leave the tail on alternating sides and slow down as they drift
+        for _ in 0..<40 { sim.step(dt: 1.0 / 60.0, settings: settings) }
+        let young = sim.trail.filter { $0.age < 0.12 }
+        #expect(young.count >= 3)
+        var flips = 0
+        for k in 1..<young.count {
+            let a = young[k - 1].velocity
+            let b = young[k].velocity
+            // Shed directions on opposite sides point in roughly opposite lateral directions
+            if a.x * b.x + a.y * b.y < 0 { flips += 1 }
+        }
+        #expect(flips >= young.count - 2)
+        let oldest = sim.trail.max { $0.age < $1.age }
+        let newest = sim.trail.min { $0.age < $1.age }
+        if let oldest, let newest {
+            #expect(hypot(oldest.velocity.x, oldest.velocity.y) < hypot(newest.velocity.x, newest.velocity.y))
+        }
+    }
+
+    @Test func dragonPearlNearTheEdgeIsPlacedInsideTheSky() {
+        let settings = InteractiveWallpaper(isOn: true, style: .dragon, strength: 1.0, size: 320)
+        var sim = DragonCompanion(bounds: CGSize(width: 1440, height: 900), monitorIndex: 0, seed: 3)
+        sim.position = CGPoint(x: 900, y: 600)
+        sim.handleClick(at: CGPoint(x: 4, y: 3), settings: settings)
+        #expect(sim.pearls.count == 1)
+        #expect(sim.pearls[0].position.x >= 75 && sim.pearls[0].position.y >= 75)
+    }
 }
