@@ -62,7 +62,7 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
     public var bodyPitch: Double
     public internal(set) var activity: Activity
     public private(set) var activityTime: Double
-    public private(set) var idleSinceClick: Double
+    public internal(set) var idleSinceClick: Double
     public var jumpHeight: Double
     public var flipAngle: Double
     public var squashX: Double
@@ -78,6 +78,9 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
     public private(set) var trail: [TrailPoint]
     public internal(set) var ripples: [CompanionRipple]
     public private(set) var particles: [CompanionParticle]
+    public var hold: CompanionHold?
+    /// Seconds before it minds the pointer again.
+    var pointerCooldown = 0.0
 
     var wanderTarget: CGPoint?
     private var pounceStart: CGPoint = .zero
@@ -342,10 +345,10 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
 
         if world.isSolid {
             holdFooting(dt: dt, scale: scale)
-        } else if activity == .airborne {
+        } else {
             footing = nil
-            enter(.idle)
         }
+        noticePointer(dt: dt, scale: scale)
 
         switch activity {
         case .airborne:

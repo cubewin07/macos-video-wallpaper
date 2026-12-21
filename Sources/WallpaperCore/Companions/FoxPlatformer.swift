@@ -85,13 +85,26 @@ extension FoxCompanion {
         enter(.airborne)
     }
 
+    /// Airborne: held by the pointer, or leaping, falling or thrown.
     mutating func fly(dt: Double, scale: Double) {
+        if let hold {
+            hold.follow(&position, &velocity, dt: dt)
+            if abs(velocity.x) > 60 { facing = velocity.x >= 0 ? 1 : -1 }
+            stridePhase += dt * 14
+            return
+        }
+        if !world.isSolid {
+            skid(dt: dt, scale: scale)
+            return
+        }
         velocity.y += Self.leapGravity * scale * dt
         let before = foot(scale)
         position.x += velocity.x * dt
         position.y += velocity.y * dt
         let kept = clampToSafeArea(position)
-        if kept.x != position.x { velocity.x = 0 }
+        // Bounces off the walls when thrown hard
+        if kept.x != position.x { velocity.x = abs(velocity.x) > 500 ? -velocity.x * 0.45 : 0 }
+        if kept.y > position.y && velocity.y < 0 { velocity.y = 0 }
         position.x = kept.x
 
         if let index = lures.firstIndex(where: {
@@ -118,6 +131,80 @@ extension FoxCompanion {
         let happy = caughtInAir
         caughtInAir = false
         enter(!lures.isEmpty ? .running : (happy ? .celebrating : .idle))
+    }
+
+    /// Thrown on a flat desk, seen from above: it slides to a stop, bouncing off the edges.
+    private mutating func skid(dt: Double, scale: Double) {
+        let keep = exp(-2.6 * dt)
+        velocity = CGPoint(x: velocity.x * keep, y: velocity.y * keep)
+        position.x += velocity.x * dt
+        position.y += velocity.y * dt
+        let kept = clampToSafeArea(position)
+        if kept.x != position.x { velocity.x *= -0.5 }
+        if kept.y != position.y { velocity.y *= -0.5 }
+        position = kept
+        if hypot(velocity.x, velocity.y) < 70 {
+            land(impactSpeed: 300, scale: scale)
+            enter(.idle)
+        }
+    }
+
+    public func grabbable(at point: CGPoint, scale: Double) -> Int? {
+        hypot(point.x - position.x, point.y - (position.y - 12 * scale)) <= 58 * scale ? 0 : nil
+    }
+
+    public mutating func release(velocity hand: CGPoint) {
+        guard hold != nil else { return }
+        hold = nil
+        velocity = CompanionHold.clamped(hand)
+        idleSinceClick = 0
+    }
+
+    /// Picks it up: from here it hangs in the air until let go.
+    mutating func liftOff() {
+        footing = nil
+        carry = .zero
+        lures = []
+        idleSinceClick = 0
+        enter(.airborne)
+    }
+
+    /// Looks at the pointer, hops away from a rushing one and pads over to a slow one.
+    mutating func noticePointer(dt: Double, scale: Double) {
+        pointerCooldown = max(0, pointerCooldown - dt)
+        if hold != nil {
+            if activity != .airborne { liftOff() }
+            return
+        }
+        guard let pointer = world.pointer, activity != .sleeping, activity != .waking else { return }
+        let distance = pointer.distance(to: position)
+        guard distance < 380 else { return }
+        lookTarget = pointer.position
+        if pointer.speed > 20 { idleSinceClick = min(idleSinceClick, 6) }
+        let free = activity == .idle || activity == .wandering || activity == .celebrating
+        guard free, pointerCooldown == 0 else { return }
+        let away: Double = position.x >= pointer.position.x ? 1 : -1
+        if pointer.speed > 1200 && distance < 130 * scale {
+            pointerCooldown = 2.5
+            if world.isSolid, let ground = footing {
+                let x = min(max(position.x + away * 220, ground.minX + 30), max(ground.minX + 30, ground.maxX - 30))
+                jump(to: CGPoint(x: x, y: ground.y), scale: scale)
+            } else {
+                velocity = CGPoint(x: away * 520, y: (position.y >= pointer.position.y ? 1 : -1) * 260)
+                enter(.airborne)
+            }
+        } else if activity == .idle && activityTime > 0.8 && pointer.speed < 500
+                    && abs(pointer.position.x - position.x) > 110 * scale {
+            pointerCooldown = 1.5
+            facing = -away
+            var target = CGPoint(x: pointer.position.x + away * 80 * scale, y: pointer.position.y)
+            if world.isSolid, let ground = footing {
+                target = CGPoint(x: min(max(target.x, ground.minX + 30), max(ground.minX + 30, ground.maxX - 30)),
+                                 y: position.y)
+            }
+            wanderTarget = clampToSafeArea(target)
+            enter(.wandering)
+        }
     }
 
     private mutating func caught(_ lure: Lure, scale: Double) {

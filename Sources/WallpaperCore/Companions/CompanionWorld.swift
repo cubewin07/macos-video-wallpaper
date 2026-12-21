@@ -48,6 +48,8 @@ public struct CompanionWorld: Equatable, Sendable {
     public var isSolid = false
     public var ledges: [CompanionLedge] = []
     public var obstacles: [CGRect] = []
+    /// Set while the pointer is over bare desktop and companions notice it.
+    public var pointer: CompanionPointer?
 
     public init(screens: [Screen]) {
         self.screens = screens

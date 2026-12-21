@@ -78,6 +78,8 @@ public struct ButterflyCompanion: Equatable, DesktopCompanion {
     }
 
     public struct LedgeRest: Equatable, Sendable {
+        /// Stands for a resting pointer rather than a ledge.
+        public static let pointer = UInt32.max
         public var ledge: UInt32
         /// From the window's (or screen's) left edge, so it stays put as the window moves.
         public var offset: CGFloat
@@ -147,6 +149,7 @@ public struct ButterflyCompanion: Equatable, DesktopCompanion {
         /// A spot on a window top or floor it is heading for or sitting on.
         public fileprivate(set) var rest: LedgeRest?
         fileprivate var restCooldown = 7.0
+        fileprivate var thrown = 0.0
 
         public init(
             species: Species,
@@ -219,6 +222,7 @@ public struct ButterflyCompanion: Equatable, DesktopCompanion {
     public private(set) var blossoms: [Blossom]
     public private(set) var ripples: [CompanionRipple]
     public private(set) var particles: [CompanionParticle]
+    public var hold: CompanionHold?
     private var nextBlossomID: Int = 1
     /// Breeze clock and per-monitor phases (base direction, veer, gust timing).
     private var breezeTime: Double = 0
@@ -350,31 +354,7 @@ public struct ButterflyCompanion: Equatable, DesktopCompanion {
         for i in butterflies.indices {
             let dist = hypot(point.x - butterflies[i].position.x, point.y - butterflies[i].position.y)
             if dist <= hitRadius {
-                if let bid = butterflies[i].perchBlossomID ?? butterflies[i].claimedBlossomID {
-                    if butterflies[i].perchBlossomID == bid,
-                       let bIdx = blossoms.firstIndex(where: { $0.id == bid }) {
-                        blossoms[bIdx].recoilVelocity += 3.0
-                    }
-                    butterflies[i].lastVisitedBlossomID = bid
-                    butterflies[i].revisitCooldown = 2.5
-                }
-                butterflies[i].scatterTimer = 0.90
-                butterflies[i].rest = nil
-                butterflies[i].restCooldown = 12
-                butterflies[i].glideTimer = 0
-                butterflies[i].perchTimer = 0
-                butterflies[i].perchBlossomID = nil
-                butterflies[i].claimedBlossomID = nil
-                butterflies[i].takeoffTimer = 0
-                butterflies[i].sippingPulse = 0
-                butterflies[i].perchTilt = 0
-                butterflies[i].wingSpeed = 1.0
-                butterflies[i].settleBeatsRemaining = 0
-                butterflies[i].baskPhase = 0
-                butterflies[i].perchActivity = .settling
-                let away = atan2(butterflies[i].position.y - point.y, butterflies[i].position.x - point.x)
-                butterflies[i].scatterHeading = away + (i % 2 == 0 ? 0.45 : -0.45)
-                butterflies[i].angularVelocity += (i % 2 == 0 ? 2.4 : -2.4)
+                scatter(i, from: point)
                 scatteredAny = true
             }
         }
@@ -427,6 +407,84 @@ public struct ButterflyCompanion: Equatable, DesktopCompanion {
             }
         }
         pruneLists()
+    }
+
+    /// Sends a butterfly off whatever it sits on and away from `point`.
+    private mutating func scatter(_ i: Int, from point: CGPoint) {
+        if let bid = butterflies[i].perchBlossomID ?? butterflies[i].claimedBlossomID {
+            if butterflies[i].perchBlossomID == bid,
+               let bIdx = blossoms.firstIndex(where: { $0.id == bid }) {
+                blossoms[bIdx].recoilVelocity += 3.0
+            }
+            butterflies[i].lastVisitedBlossomID = bid
+            butterflies[i].revisitCooldown = 2.5
+        }
+        butterflies[i].scatterTimer = 0.90
+        butterflies[i].rest = nil
+        butterflies[i].restCooldown = 12
+        butterflies[i].glideTimer = 0
+        butterflies[i].perchTimer = 0
+        butterflies[i].perchBlossomID = nil
+        butterflies[i].claimedBlossomID = nil
+        butterflies[i].takeoffTimer = 0
+        butterflies[i].sippingPulse = 0
+        butterflies[i].perchTilt = 0
+        butterflies[i].wingSpeed = 1.0
+        butterflies[i].settleBeatsRemaining = 0
+        butterflies[i].baskPhase = 0
+        butterflies[i].perchActivity = .settling
+        let away = atan2(butterflies[i].position.y - point.y, butterflies[i].position.x - point.x)
+        butterflies[i].scatterHeading = away + (i % 2 == 0 ? 0.45 : -0.45)
+        butterflies[i].angularVelocity += (i % 2 == 0 ? 2.4 : -2.4)
+    }
+
+    public func grabbable(at point: CGPoint, scale: Double) -> Int? {
+        butterflies.indices.first {
+            hypot(point.x - butterflies[$0].position.x, point.y - butterflies[$0].position.y) <= 44 * scale
+        }
+    }
+
+    public mutating func release(velocity: CGPoint) {
+        guard let held = hold?.index, butterflies.indices.contains(held) else { return }
+        hold = nil
+        butterflies[held].velocity = CompanionHold.clamped(velocity)
+        butterflies[held].thrown = 0.8
+    }
+
+    /// The held or thrown butterfly: carried by the hand, then tumbling until its wings catch it.
+    private mutating func tossed(_ i: Int, dt: Double) -> Bool {
+        var butterfly = butterflies[i]
+        if let hold, hold.index == i {
+            // Taking it off a flower or a ledge
+            butterfly.perchTimer = 0
+            butterfly.perchBlossomID = nil
+            butterfly.claimedBlossomID = nil
+            butterfly.rest = nil
+            butterfly.restCooldown = 10
+            butterfly.perchTilt = 0
+            hold.follow(&butterfly.position, &butterfly.velocity, dt: dt)
+        } else if butterfly.thrown > 0 {
+            butterfly.thrown = max(0, butterfly.thrown - dt)
+            let keep = exp(-2.2 * dt)
+            butterfly.velocity = CGPoint(x: butterfly.velocity.x * keep, y: butterfly.velocity.y * keep)
+            butterfly.position.x += butterfly.velocity.x * dt
+            butterfly.position.y += butterfly.velocity.y * dt
+            let kept = clampToSafeArea(butterfly.position)
+            if kept.x != butterfly.position.x { butterfly.velocity.x *= -0.5 }
+            if kept.y != butterfly.position.y { butterfly.velocity.y *= -0.5 }
+            butterfly.position = kept
+        } else {
+            return false
+        }
+        let speed = hypot(butterfly.velocity.x, butterfly.velocity.y)
+        if speed > 40 { butterfly.angle = atan2(butterfly.velocity.y, butterfly.velocity.x) }
+        butterfly.speed = min(speed, butterfly.baseSpeed * 2)
+        butterfly.wingPhase += dt * 44
+        butterfly.wingOpenness = 0.56 + 0.42 * sin(butterfly.wingPhase)
+        butterfly.hindWingOpenness = 0.56 + 0.42 * sin(butterfly.wingPhase - 0.26)
+        butterfly.wingSpeed = abs(cos(butterfly.wingPhase))
+        butterflies[i] = butterfly
+        return true
     }
 
     public mutating func step(dt rawDt: Double, world: CompanionWorld, settings: InteractiveWallpaper) {
@@ -551,6 +609,11 @@ public struct ButterflyCompanion: Equatable, DesktopCompanion {
             let minDim = min(region.width, region.height)
             butterflies[i].wanderPhase += dt
             butterflies[i].sparkleTimer += dt
+            if tossed(i, dt: dt) { continue }
+            if let pointer = world.pointer, pointer.speed > 700, butterflies[i].scatterTimer == 0,
+               pointer.distance(to: butterflies[i].position) < 90 * scale {
+                scatter(i, from: pointer.position)
+            }
 
             // 5. On-flower perch physics: settling -> sipping -> basking -> stepping -> preparingTakeoff
             if butterflies[i].perchTimer > 0,
@@ -766,7 +829,8 @@ public struct ButterflyCompanion: Equatable, DesktopCompanion {
                 continue
             }
 
-            if world.isSolid, restOnLedge(i, dt: dt, scale: scale) { continue }
+            if world.isSolid || world.pointer != nil || butterflies[i].rest != nil,
+               restOnLedge(i, dt: dt, scale: scale) { continue }
 
             butterflies[i].perchTilt += (0.0 - butterflies[i].perchTilt) * min(1, dt * 10)
 
@@ -1134,6 +1198,11 @@ public struct ButterflyCompanion: Equatable, DesktopCompanion {
             butterfly.rest = nil
             return false
         }
+        if butterfly.rest == nil, let pointer = world.pointer, pointer.still > 1.5,
+           pointer.distance(to: butterfly.position) < 420,
+           !butterflies.contains(where: { $0.rest?.ledge == LedgeRest.pointer }) {
+            butterfly.rest = LedgeRest(ledge: LedgeRest.pointer, offset: 0, timer: 9)
+        }
         if butterfly.rest == nil {
             guard butterfly.restCooldown == 0 else { return false }
             let here = butterfly.position
@@ -1152,10 +1221,15 @@ public struct ButterflyCompanion: Equatable, DesktopCompanion {
                                        timer: 5 + Double((i * 7) % 5))
         }
         guard var rest = butterfly.rest else { return false }
-        let ledge = world.ledges.first {
-            $0.id == rest.ledge && $0.spans($0.anchor.x + rest.offset)
+        let spot: CGPoint?
+        if rest.ledge == LedgeRest.pointer {
+            spot = world.pointer.flatMap {
+                $0.speed < 120 ? CGPoint(x: $0.position.x, y: $0.position.y - 9 * scale) : nil
+            }
+        } else {
+            spot = world.ledges.first { $0.id == rest.ledge && $0.spans($0.anchor.x + rest.offset) }
+                .map { CGPoint(x: $0.anchor.x + rest.offset, y: $0.y - 9 * scale) }
         }
-        let spot = ledge.map { CGPoint(x: $0.anchor.x + rest.offset, y: $0.y - 9 * scale) }
         let distance = spot.map { hypot($0.x - butterfly.position.x, $0.y - butterfly.position.y) } ?? 0
         // The window went, or jumped away from under it, or it has sat long enough
         guard let spot, rest.timer > 0, !(rest.isDown && distance > 40) else {

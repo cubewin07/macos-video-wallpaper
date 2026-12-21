@@ -53,6 +53,7 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
         fileprivate var pattern = CurrentPattern.risingCurrent
         fileprivate var orbit = 1.0
         fileprivate var roaming = CompanionRoaming()
+        fileprivate var thrown = 0.0
         /// Per-joint tentacle velocities (points/s) so filaments trail, sway, and settle with inertia.
         fileprivate var tentacleVelocity: [[CGPoint]]
 
@@ -119,6 +120,7 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
     public private(set) var plankton: [Plankton]
     public private(set) var ripples: [CompanionRipple]
     public private(set) var particles: [CompanionParticle]
+    public var hold: CompanionHold?
     /// Clock and per-monitor phases of the slowly drifting ambient current.
     private var currentTime: Double = 0
     private var currentPhases: [Double] = [0, 0, 0]
@@ -283,6 +285,20 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
         pruneLists()
     }
 
+    public func grabbable(at point: CGPoint, scale: Double) -> Int? {
+        jellies.indices.first {
+            hypot(point.x - jellies[$0].position.x, point.y - jellies[$0].position.y) <= jellies[$0].bellRadius * 1.35 * scale
+        }
+    }
+
+    public mutating func release(velocity: CGPoint) {
+        guard let held = hold?.index, jellies.indices.contains(held) else { return }
+        hold = nil
+        jellies[held].velocity = CompanionHold.clamped(velocity)
+        jellies[held].thrown = 1.2
+        jellies[held].glowBoost = 1
+    }
+
     public mutating func step(dt rawDt: Double, world: CompanionWorld, settings: InteractiveWallpaper) {
         self.world = world
         let dt = min(max(rawDt, 0), 0.05)
@@ -312,6 +328,15 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
             let center = CGPoint(x: region.midX, y: region.midY)
             let minDim = min(region.width, region.height)
             jellies[i].wanderPhase += dt
+            jellies[i].thrown = max(0, jellies[i].thrown - dt)
+            if let hold, hold.index == i {
+                var held = jellies[i]
+                hold.follow(&held.position, &held.velocity, dt: dt)
+                jellies[i] = held
+                jellies[i].pulsePhase += dt * jellies[i].pulseSpeed * 2
+                jellies[i].glowBoost = 1
+                continue
+            }
             jellies[i].glowBoost = max(0, jellies[i].glowBoost - dt * 0.85)
             if jellies[i].recoilTimer > 0 {
                 jellies[i].recoilTimer = max(0, jellies[i].recoilTimer - dt)
@@ -448,12 +473,23 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
             let relY = jellies[i].velocity.y - water.y
             let vFwd = relX * fwdX + relY * fwdY
             let vLat = relX * perpX + relY * perpY
-            let dampedFwd = vFwd * exp(-1.65 * dt)
-            let dampedLat = vLat * exp(-4.8 * dt)
+            // A thrown jelly coasts further than one that swims
+            let thrown = jellies[i].thrown > 0
+            let dampedFwd = vFwd * exp(-(thrown ? 0.9 : 1.65) * dt)
+            let dampedLat = vLat * exp(-(thrown ? 0.9 : 4.8) * dt)
             jellies[i].velocity = CGPoint(
                 x: water.x + fwdX * dampedFwd + perpX * dampedLat,
                 y: water.y + fwdY * dampedFwd + perpY * dampedLat
             )
+
+            // The pointer drags water with it
+            if let pointer = world.pointer {
+                let near = 1 - pointer.distance(to: jellies[i].position) / (150 * scale)
+                if near > 0 {
+                    jellies[i].velocity.x += pointer.velocity.x * near * 1.6 * dt
+                    jellies[i].velocity.y += pointer.velocity.y * near * 1.6 * dt
+                }
+            }
 
             jellies[i].position.x += jellies[i].velocity.x * dt
             jellies[i].position.y += jellies[i].velocity.y * dt

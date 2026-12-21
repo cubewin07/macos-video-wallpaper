@@ -70,6 +70,9 @@ public struct DragonCompanion: Equatable, DesktopCompanion {
     public private(set) var trail: [TrailMote]
     public private(set) var ripples: [CompanionRipple]
     public private(set) var particles: [CompanionParticle]
+    public var hold: CompanionHold?
+    private var thrown = 0.0
+    private var heldVelocity = CGPoint.zero
 
     private var pathPhase: Double
     private var surgeDuration: Double = 1.15
@@ -184,6 +187,23 @@ public struct DragonCompanion: Equatable, DesktopCompanion {
             }
         }
         pruneLists()
+    }
+
+    public func grabbable(at point: CGPoint, scale: Double) -> Int? {
+        spine.prefix(7).contains { hypot(point.x - $0.x, point.y - $0.y) <= 48 * scale } ? 0 : nil
+    }
+
+    public mutating func release(velocity: CGPoint) {
+        guard hold != nil else { return }
+        hold = nil
+        let away = CompanionHold.clamped(velocity)
+        let flung = hypot(away.x, away.y)
+        if flung > 60 {
+            angle = atan2(away.y, away.x)
+            speed = max(baseSpeed, flung)
+        }
+        angularVelocity = 0
+        thrown = 1.0
     }
 
     public mutating func step(dt rawDt: Double, world: CompanionWorld, settings: InteractiveWallpaper) {
@@ -312,6 +332,19 @@ public struct DragonCompanion: Equatable, DesktopCompanion {
             }
         }
 
+        // It circles a pointer that rests
+        if let pointer = world.pointer, pointer.still > 1.0, surgeTimer == 0, pearls.isEmpty {
+            let dx = position.x - pointer.position.x, dy = position.y - pointer.position.y
+            let distance = hypot(dx, dy)
+            if distance < 600 {
+                let radial = atan2(dy, dx)
+                let pull = min(0.55, max(-0.35, (distance - 140 * scale) / 320))
+                desiredAngle = CompanionMath.blendAngle(radial + orbitDirection * .pi * 0.5,
+                                                        pull >= 0 ? radial + .pi : radial, weight: abs(pull))
+                maxOmega = 2.2 * energy
+            }
+        }
+
         // Now and then the dragon sails off to another screen
         if surgeTimer == 0, pearls.isEmpty,
            let waypoint = roaming.update(dt: dt, position: position, world: world) {
@@ -356,9 +389,27 @@ public struct DragonCompanion: Equatable, DesktopCompanion {
         speed = equilibrium + (speed - equilibrium) * exp(-response * dt)
         speed = max(baseSpeed * 0.45 * energy, speed)
 
-        position.x += cos(angle) * speed * dt
-        position.y += sin(angle) * speed * dt
-        position = clampToOuterBounds(position)
+        thrown = max(0, thrown - dt)
+        if let hold {
+            // Held by the head: the body swings and trails behind it
+            hold.follow(&position, &heldVelocity, dt: dt)
+            speed = max(baseSpeed * 0.5, hypot(heldVelocity.x, heldVelocity.y))
+            if hypot(heldVelocity.x, heldVelocity.y) > 30 {
+                let heading = atan2(heldVelocity.y, heldVelocity.x)
+                angle += atan2(sin(heading - angle), cos(heading - angle)) * min(1, dt * 9)
+            }
+            angularVelocity = 0
+        } else {
+            heldVelocity = .zero
+            position.x += cos(angle) * speed * dt
+            position.y += sin(angle) * speed * dt
+            let kept = clampToOuterBounds(position)
+            if thrown > 0 {
+                if kept.x != position.x { angle = .pi - angle }
+                if kept.y != position.y { angle = -angle }
+            }
+            position = kept
+        }
 
         updateSpine(scale: scale)
 

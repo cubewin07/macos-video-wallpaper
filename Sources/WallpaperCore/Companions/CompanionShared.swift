@@ -87,9 +87,22 @@ public protocol DesktopCompanion: Sendable {
     var creaturePositions: [CGPoint] { get }
     /// Moves everything, to place a companion built for a screen at the origin onto its screen.
     mutating func translate(by offset: CGPoint)
+    /// The creature under `point`, if one can be picked up there.
+    func grabbable(at point: CGPoint, scale: Double) -> Int?
+    var hold: CompanionHold? { get set }
+    /// Lets go of the held creature with the hand's velocity.
+    mutating func release(velocity: CGPoint)
 }
 
 extension DesktopCompanion {
+    public mutating func grab(_ index: Int, at point: CGPoint) {
+        hold = CompanionHold(index: index, target: point)
+    }
+
+    public mutating func drag(to point: CGPoint) {
+        hold?.target = point
+    }
+
     public func distance(to point: CGPoint) -> Double {
         creaturePositions.map { hypot($0.x - point.x, $0.y - point.y) }.min() ?? .greatestFiniteMagnitude
     }

@@ -54,6 +54,76 @@ public struct CompanionPopulation: Equatable, Sendable {
         }
     }
 
+    private enum Kind: Equatable, Sendable {
+        case fox, koi, jellyfish, butterflies, dragon
+    }
+
+    /// Which companion is in the hand.
+    private var holding: (kind: Kind, companion: Int)?
+
+    public var isHolding: Bool { holding != nil }
+
+    /// The creature that would be picked up at `point`.
+    private func target(at point: CGPoint, scale: Double) -> (kind: Kind, companion: Int, creature: Int)? {
+        for (n, fox) in foxes.enumerated() {
+            if let i = fox.grabbable(at: point, scale: scale) { return (.fox, n, i) }
+        }
+        for (n, dragon) in dragons.enumerated() {
+            if let i = dragon.grabbable(at: point, scale: scale) { return (.dragon, n, i) }
+        }
+        if let i = koi?.grabbable(at: point, scale: scale) { return (.koi, 0, i) }
+        if let i = jellyfish?.grabbable(at: point, scale: scale) { return (.jellyfish, 0, i) }
+        if let i = butterflies?.grabbable(at: point, scale: scale) { return (.butterflies, 0, i) }
+        return nil
+    }
+
+    public func canGrab(at point: CGPoint, settings: InteractiveWallpaper) -> Bool {
+        target(at: point, scale: CompanionMath.scaleFactor(for: settings.size)) != nil
+    }
+
+    /// Picks up the creature under `point`. False when there is none.
+    @discardableResult
+    public mutating func grab(at point: CGPoint, settings: InteractiveWallpaper) -> Bool {
+        guard let found = target(at: point, scale: CompanionMath.scaleFactor(for: settings.size)) else { return false }
+        holding = (found.kind, found.companion)
+        switch found.kind {
+        case .fox: foxes[found.companion].grab(found.creature, at: point)
+        case .dragon: dragons[found.companion].grab(found.creature, at: point)
+        case .koi: koi?.grab(found.creature, at: point)
+        case .jellyfish: jellyfish?.grab(found.creature, at: point)
+        case .butterflies: butterflies?.grab(found.creature, at: point)
+        }
+        return true
+    }
+
+    public mutating func drag(to point: CGPoint) {
+        guard let holding else { return }
+        switch holding.kind {
+        case .fox: foxes[holding.companion].drag(to: point)
+        case .dragon: dragons[holding.companion].drag(to: point)
+        case .koi: koi?.drag(to: point)
+        case .jellyfish: jellyfish?.drag(to: point)
+        case .butterflies: butterflies?.drag(to: point)
+        }
+    }
+
+    public mutating func release(velocity: CGPoint) {
+        guard let holding else { return }
+        switch holding.kind {
+        case .fox: foxes[holding.companion].release(velocity: velocity)
+        case .dragon: dragons[holding.companion].release(velocity: velocity)
+        case .koi: koi?.release(velocity: velocity)
+        case .jellyfish: jellyfish?.release(velocity: velocity)
+        case .butterflies: butterflies?.release(velocity: velocity)
+        }
+        self.holding = nil
+    }
+
+    public static func == (a: CompanionPopulation, b: CompanionPopulation) -> Bool {
+        a.foxes == b.foxes && a.koi == b.koi && a.jellyfish == b.jellyfish
+            && a.butterflies == b.butterflies && a.dragons == b.dragons
+    }
+
     public mutating func step(dt: Double, world: CompanionWorld, settings: InteractiveWallpaper) {
         for i in foxes.indices { foxes[i].step(dt: dt, world: world, settings: settings) }
         for i in dragons.indices { dragons[i].step(dt: dt, world: world, settings: settings) }

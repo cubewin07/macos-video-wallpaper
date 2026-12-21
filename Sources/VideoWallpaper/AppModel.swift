@@ -112,7 +112,9 @@ final class AppModel {
     /// Reads windows only while it can matter: full-screen pause or window-aware effects are on,
     /// a desktop has a video, and playback is active (stops polling while locked, sleeping or paused).
     private func applyWindowWatching() {
-        let companionsNeedWindows = companionEffectsActive && settings.interactive.usesWindows
+        // Also to tell bare desktop from windows under the pointer
+        let companionsNeedWindows = companionEffectsActive
+            && (settings.interactive.usesWindows || settings.interactive.followsCursor)
         let needed = (settings.pausesWhenCovered || windowEffectsActive || companionsNeedWindows)
             && settings.hasDesktopVideo && player.isPlaying
         windows.interval = windowEffectsActive ? 0.15 : companionsNeedWindows ? 0.25 : 1.0

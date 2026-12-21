@@ -69,6 +69,8 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
         fileprivate var pattern = SwimPattern.figureEight
         fileprivate var orbit = 1.0
         fileprivate var roaming = CompanionRoaming()
+        /// Seconds left of a throw, during which it bounces off the pond walls.
+        fileprivate var thrown = 0.0
 
         public init(variant: Variant, position: CGPoint, angle: Double, baseSpeed: Double, length: Double,
                     wanderPhase: Double, wanderFreqA: Double = 0.65, wanderFreqB: Double = 0.27,
@@ -119,6 +121,7 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
     public private(set) var pellets: [Pellet]
     public private(set) var ripples: [CompanionRipple]
     public private(set) var particles: [CompanionParticle]
+    public var hold: CompanionHold?
 
     public init(bounds: CGSize, monitorIndex: Int = 0, seed: UInt64 = 0, variant: Int? = nil) {
         let safe = CGSize(width: max(bounds.width, 320), height: max(bounds.height, 240))
@@ -237,16 +240,7 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
             let mid = fish[i].spine.count > 3 ? fish[i].spine[3] : head
             if hypot(point.x - head.x, point.y - head.y) <= hitRadius
                 || hypot(point.x - mid.x, point.y - mid.y) <= hitRadius {
-                fish[i].splashTimer = 0.75
-                // C-start escape: a yaw impulse whips the body into a C, then the tail kicks it away
-                let away = atan2(fish[i].position.y - point.y, fish[i].position.x - point.x)
-                var turn = atan2(sin(away - fish[i].angle), cos(away - fish[i].angle))
-                if abs(turn) < 0.35 { turn = (i % 2 == 0 ? 0.85 : -0.85) }
-                fish[i].escapeHeading = fish[i].angle + turn
-                fish[i].cStartSide = turn >= 0 ? 1 : -1
-                fish[i].cStartTimer = 0.22
-                fish[i].angularVelocity = fish[i].cStartSide * min(9.0, 3.5 + abs(turn) * 3.2)
-                fish[i].tailBeat = 1.6
+                startle(i, from: point)
                 splashedAny = true
             }
         }
@@ -273,6 +267,38 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
             if pellets.count > 15 { pellets.removeFirst(pellets.count - 15) }
         }
         pruneLists()
+    }
+
+    /// C-start escape: a yaw impulse whips the body into a C, then the tail kicks it away.
+    private mutating func startle(_ i: Int, from point: CGPoint) {
+        fish[i].splashTimer = 0.75
+        let away = atan2(fish[i].position.y - point.y, fish[i].position.x - point.x)
+        var turn = atan2(sin(away - fish[i].angle), cos(away - fish[i].angle))
+        if abs(turn) < 0.35 { turn = (i % 2 == 0 ? 0.85 : -0.85) }
+        fish[i].escapeHeading = fish[i].angle + turn
+        fish[i].cStartSide = turn >= 0 ? 1 : -1
+        fish[i].cStartTimer = 0.22
+        fish[i].angularVelocity = fish[i].cStartSide * min(9.0, 3.5 + abs(turn) * 3.2)
+        fish[i].tailBeat = 1.6
+    }
+
+    public func grabbable(at point: CGPoint, scale: Double) -> Int? {
+        fish.indices.first { i in
+            let mid = fish[i].spine.count > 3 ? fish[i].spine[3] : fish[i].position
+            return min(hypot(point.x - fish[i].position.x, point.y - fish[i].position.y),
+                       hypot(point.x - mid.x, point.y - mid.y)) <= 46 * scale
+        }
+    }
+
+    public mutating func release(velocity: CGPoint) {
+        guard let held = hold?.index, fish.indices.contains(held) else { return }
+        hold = nil
+        let thrown = CompanionHold.clamped(velocity)
+        fish[held].velocity = thrown
+        fish[held].speed = hypot(thrown.x, thrown.y)
+        if fish[held].speed > 60 { fish[held].angle = atan2(thrown.y, thrown.x) }
+        fish[held].angularVelocity = 0
+        fish[held].thrown = 1.2
     }
 
     public mutating func step(dt rawDt: Double, world: CompanionWorld, settings: InteractiveWallpaper) {
@@ -305,6 +331,22 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
             let minDim = min(region.width, region.height)
             fish[i].wanderPhase += dt
             fish[i].wakeTimer += dt
+            fish[i].thrown = max(0, fish[i].thrown - dt)
+            if let hold, hold.index == i {
+                // Held: it thrashes after the hand, head first
+                var held = fish[i]
+                hold.follow(&held.position, &held.velocity, dt: dt)
+                fish[i] = held
+                fish[i].speed = hypot(fish[i].velocity.x, fish[i].velocity.y)
+                if fish[i].speed > 40 {
+                    let heading = atan2(fish[i].velocity.y, fish[i].velocity.x)
+                    fish[i].angle += atan2(sin(heading - fish[i].angle), cos(heading - fish[i].angle)) * min(1, dt * 7)
+                }
+                fish[i].angularVelocity = 0
+                fish[i].tailBeat += (1.6 - fish[i].tailBeat) * min(1, dt * 8)
+                fish[i].swimPhase += dt * 15
+                continue
+            }
 
             var desiredAngle = fish[i].angle
             var targetSpeed = fish[i].baseSpeed * energy
@@ -372,6 +414,20 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
                 if d > 1 && d < avoidDist {
                     let away = atan2(dy, dx)
                     desiredAngle = CompanionMath.blendAngle(desiredAngle, away, weight: (avoidDist - d) / avoidDist * 0.55)
+                }
+            }
+
+            // A pointer rushing past scares it; one that rests draws it over to look
+            if let pointer = world.pointer, fish[i].splashTimer == 0 {
+                let dx = pointer.position.x - fish[i].position.x, dy = pointer.position.y - fish[i].position.y
+                let distance = hypot(dx, dy)
+                if pointer.speed > 900 && distance < 170 * scale {
+                    startle(i, from: pointer.position)
+                } else if cruising && pointer.still > 1.2 && distance < 420 {
+                    let toward = atan2(dy, dx)
+                    // Up close it circles rather than bumping into it
+                    desiredAngle = distance < 110 * scale ? toward + fish[i].orbit * .pi * 0.55 : toward
+                    targetSpeed *= 0.85
                 }
             }
 
@@ -462,8 +518,15 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
             fish[i].position.y += fish[i].velocity.y * dt
             // Pond walls stop motion into them rather than letting it pile up
             let walled = keptInPond(fish[i].position)
-            if walled.x != fish[i].position.x { fish[i].velocity.x = 0 }
-            if walled.y != fish[i].position.y { fish[i].velocity.y = 0 }
+            let bounce = fish[i].thrown > 0 ? -0.5 : 0.0
+            if walled.x != fish[i].position.x {
+                fish[i].velocity.x *= bounce
+                if bounce != 0 { fish[i].angle = .pi - fish[i].angle }
+            }
+            if walled.y != fish[i].position.y {
+                fish[i].velocity.y *= bounce
+                if bounce != 0 { fish[i].angle = -fish[i].angle }
+            }
             fish[i].position = walled
 
             // Suction feeding: food just ahead of an approaching mouth is drawn in
