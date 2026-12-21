@@ -27,61 +27,8 @@ struct InteractiveControls: View {
                 }
             }
 
-            if store.interactive.style.isCompanion {
-                HStack(spacing: 8) {
-                    Text("Energy").font(.caption).frame(width: 64, alignment: .leading)
-                    Slider(value: liveBinding(\.strength, in: 0.4...1.5), in: 0.4...1.5) { editing in
-                        if !editing { store.commitInteractive() }
-                    }
-                    .controlSize(.mini)
-                    Text("\(Int((min(1.5, max(0.4, store.interactive.strength)) * 100).rounded()))%")
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, alignment: .trailing)
-                }
-
-                HStack(spacing: 8) {
-                    Text("Scale").font(.caption).frame(width: 64, alignment: .leading)
-                    Slider(value: liveBinding(\.size, in: 140...600), in: 140...600) { editing in
-                        if !editing { store.commitInteractive() }
-                    }
-                    .controlSize(.mini)
-                    Text(String(format: "%.2fx", FoxCompanion.scaleFactor(for: store.interactive.size)))
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, alignment: .trailing)
-                }
-
-                CompanionOptions(store: store)
-            } else {
-                HStack(spacing: 8) {
-                    Text("Strength").font(.caption).frame(width: 64, alignment: .leading)
-                    Slider(value: liveBinding(\.strength, in: 0.2...1.5), in: 0.2...1.5) { editing in
-                        if !editing { store.commitInteractive() }
-                    }
-                    .controlSize(.mini)
-                    Text("\(Int((store.interactive.strength * 100).rounded()))%")
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, alignment: .trailing)
-                }
-
-                HStack(spacing: 8) {
-                    Text("Radius").font(.caption).frame(width: 64, alignment: .leading)
-                    Slider(value: liveBinding(\.size, in: 140...600), in: 140...600) { editing in
-                        if !editing { store.commitInteractive() }
-                    }
-                    .controlSize(.mini)
-                    Text("\(Int(store.interactive.size.rounded())) pt")
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, alignment: .trailing)
-                }
-            }
+            InteractiveSliders(store: store)
+            if store.interactive.style.isCompanion { CompanionOptions(store: store) }
 
             Text(caption)
                 .font(.caption)
@@ -135,13 +82,41 @@ struct InteractiveControls: View {
         }
         .buttonStyle(.plain)
     }
+}
 
-    private func liveBinding(_ key: WritableKeyPath<InteractiveWallpaper, Double>,
-                             in range: ClosedRange<Double>) -> Binding<Double> {
-        Binding(
-            get: { min(range.upperBound, max(range.lowerBound, store.interactive[keyPath: key])) },
-            set: { value in store.previewInteractive { $0[keyPath: key] = value } }
-        )
+/// Energy and scale for a companion, strength and radius for a click effect.
+struct InteractiveSliders: View {
+    let store: GalleryStore
+
+    var body: some View {
+        let isCompanion = store.interactive.style.isCompanion
+        VStack(alignment: .leading, spacing: 8) {
+            row(isCompanion ? "Energy" : "Strength", \.strength, in: isCompanion ? 0.4...1.5 : 0.2...1.5) {
+                "\(Int(($0 * 100).rounded()))%"
+            }
+            row(isCompanion ? "Scale" : "Radius", \.size, in: 140...600) {
+                isCompanion ? String(format: "%.2fx", FoxCompanion.scaleFactor(for: $0)) : "\(Int($0.rounded())) pt"
+            }
+        }
+    }
+
+    private func row(_ title: String, _ key: WritableKeyPath<InteractiveWallpaper, Double>,
+                     in range: ClosedRange<Double>, text: (Double) -> String) -> some View {
+        let value = min(range.upperBound, max(range.lowerBound, store.interactive[keyPath: key]))
+        return HStack(spacing: 8) {
+            Text(title).font(.caption).frame(width: 64, alignment: .leading)
+            Slider(value: Binding(get: { value },
+                                  set: { new in store.previewInteractive { $0[keyPath: key] = new } }),
+                   in: range) { editing in
+                if !editing { store.commitInteractive() }
+            }
+            .controlSize(.mini)
+            Text(text(value))
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .frame(width: 44, alignment: .trailing)
+        }
     }
 }
 

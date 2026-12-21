@@ -4,7 +4,7 @@ import WallpaperCore
 
 /// Development aid: with `VWALL_SNAPSHOT_DIR` set, draws companion scenes to PNG files and quits,
 /// so their look can be checked without touching the desktop. With `VWALL_ROOT` set too, it also
-/// draws the popover as that folder's settings would fill it.
+/// draws the popover and gallery as that folder's settings would fill it.
 @MainActor
 enum Snapshots {
     static func runIfAsked() {
@@ -28,6 +28,14 @@ enum Snapshots {
             }
             popover(nil)
             if scheme == .dark { MenuBarView.Page.allCases.forEach(popover) }
+            func gallery(_ name: String, _ view: GalleryView) {
+                render(view, scheme: scheme, size: CGSize(width: 980, height: 720),
+                       to: folder.appendingPathComponent("gallery-\(name)-\(suffix).png"))
+            }
+            store.selectedID = store.items.first?.id
+            gallery("videos", GalleryView(store: store))
+            gallery("companions", GalleryView(store: store, shelf: .companions))
+            gallery("effects", GalleryView(store: store, shelf: .effects, effect: .windows))
         }
     }
 
