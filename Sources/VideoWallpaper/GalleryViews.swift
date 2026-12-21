@@ -730,7 +730,7 @@ private struct ActionBar: View {
 
 // MARK: - Settings
 
-/// The switches shared by the gallery's gear popover and the menu bar popover.
+/// The app switches shared by the gallery's gear popover and the menu bar popover.
 struct SettingsControls: View {
     let store: GalleryStore
 
@@ -750,43 +750,9 @@ struct SettingsControls: View {
             row("Pause behind full-screen apps",
                 isOn: Binding(get: { store.pausesWhenCovered }, set: { store.setPausesWhenCovered($0) }))
             row("Show in Dock", isOn: Binding(get: { store.showsInDock }, set: { store.setShowsInDock($0) }))
-            row("React to windows", isOn: Binding(
-                get: { store.windowAwareness.isOn },
-                set: { on in store.setWindowAwareness { $0.isOn = on } }))
-                .help("Frames the active window with a blurred backdrop or halo, and subtly reveals uncovered desktop")
-            if store.windowAwareness.isOn {
-                HStack(spacing: 6) {
-                    Text(store.windowAwarenessStatus).font(.caption).foregroundStyle(.secondary)
-                    Spacer(minLength: 4)
-                    Button(showsWindowAware ? "Hide" : "Adjust") { showsWindowAware.toggle() }
-                        .buttonStyle(.link)
-                        .font(.caption)
-                }
-                if showsWindowAware {
-                    WindowAwareControls(store: store)
-                }
-            }
-            row("Interactive desktop", isOn: Binding(
-                get: { store.interactive.isOn },
-                set: { on in store.setInteractive { $0.isOn = on } }))
-                .help("Click bare desktop for ripples, light pulses, sparks, or interactive desktop companions")
-            if store.interactive.isOn {
-                HStack(spacing: 6) {
-                    Text(store.interactiveStatus).font(.caption).foregroundStyle(.secondary)
-                    Spacer(minLength: 4)
-                    Button(showsInteractive ? "Hide" : "Adjust") { showsInteractive.toggle() }
-                        .buttonStyle(.link)
-                        .font(.caption)
-                }
-                if showsInteractive {
-                    InteractiveControls(store: store)
-                }
-            }
         }
     }
 
-    @State private var showsWindowAware = false
-    @State private var showsInteractive = false
     /// Label on the left, switch on the right edge.
     private func row(_ title: String, isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {

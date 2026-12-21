@@ -1,8 +1,10 @@
 import AppKit
+import SwiftUI
 import WallpaperCore
 
 /// Development aid: with `VWALL_SNAPSHOT_DIR` set, draws companion scenes to PNG files and quits,
-/// so their look can be checked without touching the desktop.
+/// so their look can be checked without touching the desktop. With `VWALL_ROOT` set too, it also
+/// draws the popover as that folder's settings would fill it.
 @MainActor
 enum Snapshots {
     static func runIfAsked() {
@@ -10,7 +12,43 @@ enum Snapshots {
         let folder = URL(fileURLWithPath: path)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         companions(into: folder)
+        // Only from a test folder, never from the user's own settings
+        if ProcessInfo.processInfo.environment["VWALL_ROOT"] != nil { interface(into: folder) }
         exit(0)
+    }
+
+    private static func interface(into folder: URL) {
+        let store = GalleryStore(model: AppModel())
+        store.refresh()
+        for scheme in [ColorScheme.dark, .light] {
+            let suffix = scheme == .dark ? "dark" : "light"
+            func popover(_ page: MenuBarView.Page?) {
+                render(MenuBarView(store: store, page: page) {}, scheme: scheme,
+                       to: folder.appendingPathComponent("popover-\(page?.rawValue ?? "home")-\(suffix).png"))
+            }
+            popover(nil)
+            if scheme == .dark { MenuBarView.Page.allCases.forEach(popover) }
+        }
+    }
+
+    /// Lays a view out in an unshown window, waits for its thumbnails, and saves what it draws.
+    private static func render(_ view: some View, scheme: ColorScheme, size: CGSize? = nil, to file: URL) {
+        let host = NSHostingView(rootView: view
+            .background(Color(nsColor: .windowBackgroundColor))
+            .environment(\.controlActiveState, .key))
+        let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        for _ in 0..<2 {
+            window.setContentSize(size ?? host.fittingSize)
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+        }
+        guard let drawn = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: drawn)
+        try? drawn.representation(using: .png, properties: [:])?.write(to: file)
+        window.close()
     }
 
     /// Each companion after a while on a desk with two windows, drawn over grey stand-ins.
