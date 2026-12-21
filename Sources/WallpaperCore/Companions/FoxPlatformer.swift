@@ -1,0 +1,267 @@
+import CoreGraphics
+import Foundation
+
+/// The fox on a desk with solid windows: seen from the side, it stands on ledges under real
+/// gravity, leaps between them, rides a moving window and falls when one closes.
+extension FoxCompanion {
+    /// How far below `position` the paws are, at scale 1.
+    static let footDrop = 24.0
+    /// Highest ledge and widest gap one leap covers, at scale 1.
+    static let maxRise = 430.0
+    static let maxLeap = 620.0
+
+    private func foot(_ scale: Double) -> CGFloat { position.y + Self.footDrop * scale }
+
+    /// On the floor behind a window, where nobody can see it. Window ledges are already cut to
+    /// their visible parts.
+    var isHidden: Bool {
+        footing?.id == 0 && world.obstacles.contains { $0.contains(CGPoint(x: position.x, y: position.y - 8)) }
+    }
+
+    /// Keeps the fox on its surface, following a window that moves and dropping it when it goes.
+    mutating func holdFooting(dt: Double, scale: Double) {
+        guard activity != .airborne else { return }
+        guard let standing = footing else {
+            if let ledge = world.ledge(under: CGPoint(x: position.x, y: foot(scale)), tolerance: 6),
+               ledge.y - foot(scale) <= 6 {
+                footing = ledge
+            } else {
+                fall()
+            }
+            return
+        }
+        // Where the window that carried the fox is now
+        let moved = standing.id == 0 ? nil : world.ledges.first { $0.id == standing.id }
+        if let moved {
+            let dx = moved.anchor.x - standing.anchor.x, dy = moved.anchor.y - standing.anchor.y
+            if hypot(dx, dy) > 400 {
+                fall()
+                return
+            }
+            carry.x += dx
+            carry.y += dy
+        }
+        // Windows are only read a few times a second, so ride the move out smoothly
+        let share = 1 - exp(-dt * 25)
+        position.x += carry.x * share
+        carry.x -= carry.x * share
+        carry.y -= carry.y * share
+        let here = world.ledges.filter { $0.id == standing.id && $0.spans(position.x) }
+            .min { abs($0.y - standing.y) < abs($1.y - standing.y) }
+        guard let here else {
+            fall()
+            return
+        }
+        let floorStep = here.y - standing.y
+        if standing.id == 0 && abs(floorStep) > 40 {
+            // The next screen's floor: drop down to it, or hop up
+            if floorStep > 0 { fall() } else { jump(to: CGPoint(x: position.x + facing * 40, y: here.y), scale: scale) }
+            return
+        }
+        footing = here
+        position.y = here.y - carry.y - Self.footDrop * scale
+    }
+
+    mutating func fall() {
+        footing = nil
+        carry = .zero
+        velocity.y = 0
+        enter(.airborne)
+    }
+
+    /// Leaps so the paws come down on `landing`.
+    mutating func jump(to landing: CGPoint, scale: Double) {
+        let gravity = Self.leapGravity * scale
+        let from = foot(scale)
+        let apex = min(from, landing.y) - 50 * scale
+        let rise = (2 * gravity * (from - apex)).squareRoot()
+        let airtime = rise / gravity + (2 * (landing.y - apex) / gravity).squareRoot()
+        let dx = landing.x - position.x
+        if abs(dx) > 3 { facing = dx >= 0 ? 1 : -1 }
+        footing = nil
+        carry = .zero
+        velocity = CGPoint(x: dx / airtime, y: -rise)
+        squashVelocity -= 1.4
+        enter(.airborne)
+    }
+
+    mutating func fly(dt: Double, scale: Double) {
+        velocity.y += Self.leapGravity * scale * dt
+        let before = foot(scale)
+        position.x += velocity.x * dt
+        position.y += velocity.y * dt
+        let kept = clampToSafeArea(position)
+        if kept.x != position.x { velocity.x = 0 }
+        position.x = kept.x
+
+        if let index = lures.firstIndex(where: {
+            hypot($0.position.x - position.x, $0.position.y - position.y) <= 36 * scale
+        }) {
+            caught(lures.remove(at: index), scale: scale)
+            caughtInAir = true
+        }
+
+        guard velocity.y > 0 else { return }
+        let after = foot(scale)
+        let crossed = world.ledges.filter { $0.spans(position.x) && before <= $0.y + 1 && after >= $0.y }
+            .min { $0.y < $1.y }
+        let region = world.region(of: position)
+        let floor = world.screens.first { $0.frame == region }?.floorY ?? region.maxY
+        guard crossed != nil || after >= floor else { return }
+        let ground = crossed ?? CompanionLedge(id: 0, minX: region.minX, maxX: region.maxX, y: floor,
+                                               anchor: region.origin)
+        let impact = velocity.y
+        footing = ground
+        position.y = ground.y - Self.footDrop * scale
+        velocity = CGPoint(x: velocity.x * 0.35, y: 0)
+        land(impactSpeed: impact, scale: scale)
+        let happy = caughtInAir
+        caughtInAir = false
+        enter(!lures.isEmpty ? .running : (happy ? .celebrating : .idle))
+    }
+
+    private mutating func caught(_ lure: Lure, scale: Double) {
+        ripples.append(CompanionRipple(center: lure.position, duration: 0.75, maxRadius: 85 * scale, tint: .gold))
+        spawnBurst(at: lure.position, count: 8, kind: .sparkle, speed: 100 * scale, size: 11 * scale)
+        spawnBurst(at: lure.position, count: 4, kind: .star, speed: 70 * scale, size: 11 * scale)
+    }
+
+    /// Chases the first firefly along ledges, leaping up or down as needed.
+    mutating func chaseOnLedges(dt: Double, scale: Double, energy: Double) {
+        guard let lure = lures.first, let standing = footing else {
+            enter(.idle)
+            return
+        }
+        let target = lure.position
+        let feet = foot(scale)
+        let goal = world.ledge(under: target) ?? standing
+        let dx = target.x - position.x
+        let height = feet - target.y
+        let sameGround = goal.id == standing.id && abs(goal.y - standing.y) < 3
+
+        if abs(dx) <= 46 * scale && sameGround {
+            if height <= 60 * scale {
+                caught(lures.removeFirst(), scale: scale)
+                enter(lures.isEmpty ? .celebrating : .running)
+            } else if height <= Self.maxRise * scale {
+                // Snatch it out of the air
+                let gravity = Self.leapGravity * scale
+                let rise = (2 * gravity * height).squareRoot()
+                velocity = CGPoint(x: dx / (rise / gravity), y: -rise)
+                footing = nil
+                squashVelocity -= 1.4
+                enter(.airborne)
+            } else {
+                // Out of reach: sit under it, then give up
+                velocity = .zero
+                lookTarget = target
+                if lure.age > 6 {
+                    lures.removeFirst()
+                    enter(.idle)
+                }
+            }
+            return
+        }
+
+        var heading = target.x
+        if !sameGround {
+            let landX = min(max(target.x, goal.minX + 30), max(goal.minX + 30, goal.maxX - 30))
+            let rise = feet - goal.y
+            if rise <= Self.maxRise * scale {
+                if abs(landX - position.x) <= Self.maxLeap * scale {
+                    jump(to: CGPoint(x: landX, y: goal.y), scale: scale)
+                    return
+                }
+                heading = landX
+            } else if let step = world.ledges
+                .filter({ $0.y < feet - 20 && feet - $0.y <= Self.maxRise * scale })
+                .min(by: { stepCost($0, target: target) < stepCost($1, target: target) }) {
+                // Too high for one leap: climb by way of another ledge
+                let x = min(max(target.x, step.minX + 30), max(step.minX + 30, step.maxX - 30))
+                if abs(x - position.x) <= Self.maxLeap * scale {
+                    jump(to: CGPoint(x: x, y: step.y), scale: scale)
+                    return
+                }
+                heading = x
+            } else if lure.age > 6 {
+                lures.removeFirst()
+                enter(.idle)
+                return
+            }
+        }
+        run(towards: heading, speed: 420 * energy, dt: dt, scale: scale)
+        stridePhase += dt * 16.0 * energy
+        jumpHeight = pow(sin(stridePhase), 2) * 10 * scale
+    }
+
+    private func stepCost(_ ledge: CompanionLedge, target: CGPoint) -> Double {
+        abs((ledge.minX + ledge.maxX) / 2 - target.x) + max(0, ledge.y - target.y)
+    }
+
+    private mutating func run(towards x: CGFloat, speed: Double, dt: Double, scale: Double) {
+        let dx = x - position.x
+        if abs(dx) > 3 { facing = dx >= 0 ? 1 : -1 }
+        let wish = max(-speed, min(speed, dx * 6))
+        velocity.x += (wish - velocity.x) * (1 - exp(-dt * 10.5))
+        velocity.y = 0
+        position.x = clampToSafeArea(CGPoint(x: position.x + velocity.x * dt, y: position.y)).x
+    }
+
+    mutating func strollOnLedge(dt: Double, scale: Double, energy: Double) {
+        guard let target = wanderTarget, footing != nil else {
+            enter(.idle)
+            return
+        }
+        if !lures.isEmpty {
+            enter(.alert)
+            return
+        }
+        let distance = abs(target.x - position.x)
+        if distance <= 8 {
+            jumpHeight = 0
+            velocity = .zero
+            enter(.idle)
+            return
+        }
+        let pace = min(1.0, max(0.25, distance / (70.0 * scale)))
+        run(towards: target.x, speed: 135 * energy * pace, dt: dt, scale: scale)
+        stridePhase += dt * (4.5 + 3.5 * pace)
+        jumpHeight = pow(sin(stridePhase), 2) * 4 * scale * pace
+        if enteredLongAgo { enter(.idle) }
+    }
+
+    /// Picks the next outing: a leap to another ledge every other time, else a stroll along this one.
+    mutating func setOffOnLedges(scale: Double) {
+        guard let standing = footing else { return }
+        wanderCounter += 1
+        let feet = foot(scale)
+        let reachable = world.ledges.filter { ledge in
+            let x = min(max(position.x, ledge.minX), ledge.maxX)
+            return (ledge.id != standing.id || abs(ledge.y - standing.y) > 3)
+                && feet - ledge.y <= Self.maxRise * scale
+                && abs(x - position.x) <= Self.maxLeap * scale * 0.8
+        }
+        let inView = isHidden ? reachable.filter { $0.id != 0 } : reachable
+        if (isHidden || wanderCounter % 2 == 1) && !inView.isEmpty {
+            let ledge = inView[(wanderCounter / 2) % inView.count]
+            let span = max(0, ledge.maxX - ledge.minX - 60)
+            let x = ledge.minX + 30 + span * (0.5 + 0.4 * sin(Double(wanderCounter) * wanderAngleStep))
+            jump(to: CGPoint(x: x, y: ledge.y), scale: scale)
+            return
+        }
+        var reach = cos(wanderAngleOffset + Double(wanderCounter) * wanderAngleStep) * 280
+        if isHidden, let cover = world.obstacles.first(where: {
+            $0.contains(CGPoint(x: position.x, y: position.y - 8))
+        }) {
+            // Nowhere to leap: walk out past the nearer side of the window
+            let region = world.region(of: position)
+            let exits = [cover.minX - 70, cover.maxX + 70].filter { $0 > region.minX && $0 < region.maxX }
+            if let exit = exits.min(by: { abs($0 - position.x) < abs($1 - position.x) }) {
+                reach = exit - position.x
+            }
+        }
+        let low = standing.minX + 30, high = max(low, standing.maxX - 30)
+        wanderTarget = CGPoint(x: min(high, max(low, position.x + reach)), y: position.y)
+        enter(.wandering)
+    }
+}

@@ -523,14 +523,16 @@ final class CompanionCanvasView: NSView {
     private func drawAwakeFox(_ fox: FoxCompanion, palette: FoxPalette, scale: Double, in ctx: CGContext) {
         let breath = sin(fox.breathePhase) * 1.2
         let isMobile = fox.activity == .running || fox.activity == .pouncing || fox.activity == .zoomies || fox.activity == .wandering
+            || fox.activity == .airborne
         let speedMag = hypot(fox.velocity.x, fox.velocity.y)
-        let motionFactor = fox.activity == .pouncing ? 1.0 : min(1.0, speedMag / 140.0)
+        let isLeaping = fox.activity == .pouncing || fox.activity == .airborne
+        let motionFactor = isLeaping ? 1.0 : min(1.0, speedMag / 140.0)
         let bodyBob = isMobile ? sin(fox.stridePhase * 2) * 1.4 * motionFactor : breath * 0.65
 
-        let hindFarPose = fox.activity == .pouncing ? 0.55 : (isMobile ? sin(fox.stridePhase + 2.65) * 0.62 * motionFactor : -0.15)
-        let frontFarPose = fox.activity == .pouncing ? -0.58 : (isMobile ? sin(fox.stridePhase) * 0.62 * motionFactor : 0.06)
-        let hindNearPose = fox.activity == .pouncing ? 0.42 : (isMobile ? sin(fox.stridePhase + 3.20) * 0.62 * motionFactor : 0.12)
-        let frontNearPose = fox.activity == .pouncing ? -0.45 : (isMobile ? sin(fox.stridePhase + 0.55) * 0.62 * motionFactor : -0.05)
+        let hindFarPose = isLeaping ? 0.55 : (isMobile ? sin(fox.stridePhase + 2.65) * 0.62 * motionFactor : -0.15)
+        let frontFarPose = isLeaping ? -0.58 : (isMobile ? sin(fox.stridePhase) * 0.62 * motionFactor : 0.06)
+        let hindNearPose = isLeaping ? 0.42 : (isMobile ? sin(fox.stridePhase + 3.20) * 0.62 * motionFactor : 0.12)
+        let frontNearPose = isLeaping ? -0.45 : (isMobile ? sin(fox.stridePhase + 0.55) * 0.62 * motionFactor : -0.05)
 
         // 1. Far legs
         drawTaperedFoxLeg(at: CGPoint(x: -18, y: 9 + bodyBob), thighAngle: hindFarPose, isHind: true, darker: true, palette: palette, in: ctx)

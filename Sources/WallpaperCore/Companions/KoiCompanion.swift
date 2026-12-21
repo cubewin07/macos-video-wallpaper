@@ -390,6 +390,14 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
                 desiredAngle = CompanionMath.blendAngle(desiredAngle, centerAngle, weight: 0.8)
             }
 
+            // Keep out of windows, and dart clear of one dragged over the pond
+            if let push = world.obstaclePush(at: pos, margin: 40 * scale) {
+                desiredAngle = CompanionMath.blendAngle(desiredAngle, atan2(push.direction.dy, push.direction.dx),
+                                                        weight: min(0.95, push.strength * 2))
+                fish[i].velocity.x += push.direction.dx * 160 * push.strength * dt
+                fish[i].velocity.y += push.direction.dy * 160 * push.strength * dt
+            }
+
             // Yaw: heading error sets a wished turn rate; the body's yaw inertia eases toward it
             let turnRate = (fish[i].splashTimer > 0 ? 5.2 : (!pellets.isEmpty ? 3.8 : 1.9)) * energy
             let angleErr = atan2(sin(desiredAngle - fish[i].angle), cos(desiredAngle - fish[i].angle))

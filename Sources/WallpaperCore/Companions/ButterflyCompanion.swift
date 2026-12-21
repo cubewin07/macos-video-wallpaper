@@ -77,6 +77,14 @@ public struct ButterflyCompanion: Equatable, DesktopCompanion {
         }
     }
 
+    public struct LedgeRest: Equatable, Sendable {
+        public var ledge: UInt32
+        /// From the window's (or screen's) left edge, so it stays put as the window moves.
+        public var offset: CGFloat
+        public var timer: Double
+        public var isDown = false
+    }
+
     public struct Butterfly: Equatable, Sendable {
         public enum PerchActivity: String, Equatable, Sendable {
             case settling
@@ -136,6 +144,9 @@ public struct ButterflyCompanion: Equatable, DesktopCompanion {
         fileprivate var pattern = FlightPattern.meadowSwoop
         fileprivate var orbit = 1.0
         fileprivate var roaming = CompanionRoaming()
+        /// A spot on a window top or floor it is heading for or sitting on.
+        public fileprivate(set) var rest: LedgeRest?
+        fileprivate var restCooldown = 7.0
 
         public init(
             species: Species,
@@ -289,6 +300,7 @@ public struct ButterflyCompanion: Equatable, DesktopCompanion {
             butterflies[i].pattern = flightPattern
             butterflies[i].orbit = orbitDirection
             butterflies[i].roaming = CompanionRoaming(number: slot * 4 + i)
+            butterflies[i].restCooldown = 7 + Double(i) * 3
         }
     }
 
@@ -347,6 +359,8 @@ public struct ButterflyCompanion: Equatable, DesktopCompanion {
                     butterflies[i].revisitCooldown = 2.5
                 }
                 butterflies[i].scatterTimer = 0.90
+                butterflies[i].rest = nil
+                butterflies[i].restCooldown = 12
                 butterflies[i].glideTimer = 0
                 butterflies[i].perchTimer = 0
                 butterflies[i].perchBlossomID = nil
@@ -752,6 +766,8 @@ public struct ButterflyCompanion: Equatable, DesktopCompanion {
                 continue
             }
 
+            if world.isSolid, restOnLedge(i, dt: dt, scale: scale) { continue }
+
             butterflies[i].perchTilt += (0.0 - butterflies[i].perchTilt) * min(1, dt * 10)
 
             var desiredAngle = butterflies[i].angle
@@ -1106,6 +1122,86 @@ public struct ButterflyCompanion: Equatable, DesktopCompanion {
         // Mostly alternate sides, with some repeats and a varied magnitude
         let alternate = stroke % 2 == 0 ? 1.0 : -1.0
         return unit < 0.75 ? alternate * (0.45 + 0.55 * unit / 0.75) : -alternate * 0.5
+    }
+
+    /// Flies to a free spot on a ledge and sits there a while. True while it is sitting.
+    private mutating func restOnLedge(_ i: Int, dt: Double, scale: Double) -> Bool {
+        var butterfly = butterflies[i]
+        defer { butterflies[i] = butterfly }
+        butterfly.restCooldown = max(0, butterfly.restCooldown - dt)
+        // A flower or a scare comes first
+        guard butterfly.claimedBlossomID == nil, butterfly.scatterTimer == 0, butterfly.takeoffTimer == 0 else {
+            butterfly.rest = nil
+            return false
+        }
+        if butterfly.rest == nil {
+            guard butterfly.restCooldown == 0 else { return false }
+            let here = butterfly.position
+            func spot(_ ledge: CompanionLedge) -> CGPoint {
+                let low = ledge.minX + 24, high = max(low, ledge.maxX - 24)
+                return CGPoint(x: min(high, max(low, here.x + CGFloat(i - 2) * 46)), y: ledge.y)
+            }
+            guard let ledge = world.ledges.filter({ $0.id != 0 })
+                .min(by: { hypot(spot($0).x - here.x, spot($0).y - here.y) < hypot(spot($1).x - here.x, spot($1).y - here.y) }),
+                  hypot(spot(ledge).x - here.x, spot(ledge).y - here.y) < 620
+            else {
+                butterfly.restCooldown = 4
+                return false
+            }
+            butterfly.rest = LedgeRest(ledge: ledge.id, offset: spot(ledge).x - ledge.anchor.x,
+                                       timer: 5 + Double((i * 7) % 5))
+        }
+        guard var rest = butterfly.rest else { return false }
+        let ledge = world.ledges.first {
+            $0.id == rest.ledge && $0.spans($0.anchor.x + rest.offset)
+        }
+        let spot = ledge.map { CGPoint(x: $0.anchor.x + rest.offset, y: $0.y - 9 * scale) }
+        let distance = spot.map { hypot($0.x - butterfly.position.x, $0.y - butterfly.position.y) } ?? 0
+        // The window went, or jumped away from under it, or it has sat long enough
+        guard let spot, rest.timer > 0, !(rest.isDown && distance > 40) else {
+            butterfly.rest = nil
+            butterfly.restCooldown = 14 + Double(i) * 3
+            if rest.isDown {
+                butterfly.takeoffTimer = 0.6
+                butterfly.speed = butterfly.baseSpeed * 0.8
+                butterfly.velocity = CGPoint(x: cos(butterfly.angle) * butterfly.speed, y: -butterfly.speed)
+            }
+            return false
+        }
+        if !rest.isDown && distance > 12 * scale {
+            // Fly there, easing off on the way in
+            let wish = atan2(spot.y - butterfly.position.y, spot.x - butterfly.position.x)
+            let turn = atan2(sin(wish - butterfly.angle), cos(wish - butterfly.angle))
+            butterfly.angle += turn * min(1, dt * 6)
+            butterfly.speed = butterfly.baseSpeed * 1.3 * min(1, max(0.2, distance / (120 * scale)))
+            butterfly.velocity = CGPoint(x: cos(butterfly.angle) * butterfly.speed, y: sin(butterfly.angle) * butterfly.speed)
+            butterfly.position.x += butterfly.velocity.x * dt
+            butterfly.position.y += butterfly.velocity.y * dt
+            butterfly.wingPhase += dt * 36
+            butterfly.wingOpenness = 0.56 + 0.4 * sin(butterfly.wingPhase)
+            butterfly.hindWingOpenness = 0.56 + 0.4 * sin(butterfly.wingPhase - 0.26)
+            rest.timer -= dt * 0.25
+            butterfly.rest = rest
+            return true
+        }
+        rest.isDown = true
+        rest.timer -= dt
+        butterfly.rest = rest
+        butterfly.position.x += (spot.x - butterfly.position.x) * min(1, dt * 14)
+        butterfly.position.y += (spot.y - butterfly.position.y) * min(1, dt * 14)
+        butterfly.velocity = .zero
+        butterfly.speed = 0
+        butterfly.angularVelocity = 0
+        butterfly.wingSpeed = 0
+        butterfly.altitude *= exp(-dt * 10)
+        butterfly.verticalBob *= exp(-dt * 10)
+        butterfly.bankAngle *= exp(-dt * 8)
+        butterfly.angle += atan2(sin(-.pi / 2 - butterfly.angle), cos(-.pi / 2 - butterfly.angle)) * min(1, dt * 5)
+        // Wings open and close slowly in the sun
+        let open = 0.5 + 0.34 * sin(rest.timer * 1.7)
+        butterfly.wingOpenness += (open - butterfly.wingOpenness) * min(1, dt * 5)
+        butterfly.hindWingOpenness += (open - butterfly.hindWingOpenness) * min(1, dt * 4)
+        return true
     }
 
     /// A waypoint left behind on another screen is swapped for one on this screen.

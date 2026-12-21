@@ -413,6 +413,14 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
                 desiredHeading = CompanionMath.blendAngle(desiredHeading, inward, weight: edgeFactor * edgeFactor * 0.88)
             }
 
+            // Keep out of windows, and get shoved aside by one dragged over them
+            if let push = world.obstaclePush(at: pos, margin: 50 * scale) {
+                desiredHeading = CompanionMath.blendAngle(desiredHeading, atan2(push.direction.dy, push.direction.dx),
+                                                          weight: min(0.95, push.strength * 2))
+                jellies[i].velocity.x += push.direction.dx * 90 * push.strength * dt
+                jellies[i].velocity.y += push.direction.dy * 90 * push.strength * dt
+            }
+
             // Damped angular inertia turning organically during bell pulses
             let angleErr = atan2(sin(desiredHeading - jellies[i].heading), cos(desiredHeading - jellies[i].heading))
             let turnAuthority = jellies[i].recoilTimer > 0 ? 1.0 : (0.35 + 0.65 * contraction)

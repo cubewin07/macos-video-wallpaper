@@ -25,6 +25,8 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
         case wandering
         case sleeping
         case waking
+        /// Leaping or falling between ledges.
+        case airborne
     }
 
     public struct Lure: Equatable, Sendable {
@@ -51,14 +53,14 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
 
     public private(set) var bounds: CGSize
     /// The desk as of the last step or click.
-    private var world: CompanionWorld
+    var world: CompanionWorld
     public var coat: Coat
     public var position: CGPoint
     public var velocity: CGPoint
     public var facing: Double
     public var facingSmooth: Double
     public var bodyPitch: Double
-    public private(set) var activity: Activity
+    public internal(set) var activity: Activity
     public private(set) var activityTime: Double
     public private(set) var idleSinceClick: Double
     public var jumpHeight: Double
@@ -71,30 +73,30 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
     public var blinkTimer: Double
     public var isBlinking: Bool
     public var lookTarget: CGPoint?
-    public private(set) var lures: [Lure]
+    public internal(set) var lures: [Lure]
     public private(set) var tailSpine: [CGPoint]
     public private(set) var trail: [TrailPoint]
-    public private(set) var ripples: [CompanionRipple]
+    public internal(set) var ripples: [CompanionRipple]
     public private(set) var particles: [CompanionParticle]
 
-    private var wanderTarget: CGPoint?
+    var wanderTarget: CGPoint?
     private var pounceStart: CGPoint = .zero
     private var pounceTarget: CGPoint = .zero
     private var zoomCenter: CGPoint = .zero
     private var zoomDirection: Double = 1
     private var flipDirection: Double = 1
     private var recentPetTimer: Double = 0
-    private var wanderCounter: Int = 0
+    var wanderCounter: Int = 0
     private var wanderInterval: Double = 7.5
     private var sleepThreshold: Double = 18.0
-    private var wanderAngleStep: Double = 2.39996
-    private var wanderAngleOffset: Double = 0
+    var wanderAngleStep: Double = 2.39996
+    var wanderAngleOffset: Double = 0
     private var dustAccumulator: Double = 0
     private var trailAccumulator: Double = 0
     private var sleepZAccumulator: Double = 0
     /// Spring-damped body compression (`+` squashes, `-` stretches) and its rate, excited by landing impacts.
     private var squashDeflection: Double = 0
-    private var squashVelocity: Double = 0
+    var squashVelocity: Double = 0
     /// Per-joint tail velocities (points/s) so the plume keeps momentum, overshoots, and settles.
     private var tailVelocity: [CGPoint] = []
     /// True while the tail is curled for sleep; the first awake update starts the chain from rest.
@@ -102,6 +104,13 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
 
     /// Gravity for every leap, in points/s² at scale 1: one constant, so apex height sets airtime.
     static let leapGravity = 2000.0
+
+    /// The surface under the paws while windows are solid.
+    var footing: CompanionLedge?
+    /// Movement of that surface not yet ridden out.
+    var carry = CGPoint.zero
+    var caughtInAir = false
+    var enteredLongAgo: Bool { activityTime > 8 }
 
     public init(bounds: CGSize, monitorIndex: Int = 0, seed: UInt64 = 0, variant: Int? = nil) {
         let safe = CGSize(width: max(bounds.width, 320), height: max(bounds.height, 240))
@@ -218,7 +227,9 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
         let dist = hypot(point.x - hitCenter.x, point.y - hitCenter.y)
 
         if dist <= hitRadius {
-            if activity == .sleeping {
+            if activity == .airborne {
+                spawnBurst(at: hitCenter, count: 4, kind: .heart, speed: 60 * scale, size: 12 * scale)
+            } else if activity == .sleeping {
                 enter(.waking)
                 ripples.append(CompanionRipple(center: point, duration: 0.75, maxRadius: 75 * scale, tint: .gold))
                 spawnParticle(at: CGPoint(x: position.x, y: position.y - 52 * scale),
@@ -272,7 +283,7 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
         case .running:
             spawnBurst(at: CGPoint(x: position.x, y: position.y + 18 * scale),
                        count: 3, kind: .dust, speed: 45 * scale, size: 10 * scale)
-        case .pouncing, .flipping, .zoomies:
+        case .pouncing, .flipping, .zoomies, .airborne:
             break
         case .idle, .alert, .celebrating, .petted, .wandering:
             enter(.alert)
@@ -297,7 +308,7 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
         breathePhase += dt * (activity == .sleeping ? 1.8 : 2.8)
         let tailRate: Double = switch activity {
         case .petted, .celebrating: 10.5
-        case .running, .pouncing, .flipping, .zoomies: 9.0
+        case .running, .pouncing, .flipping, .zoomies, .airborne: 9.0
         case .sleeping: 1.2
         default: 3.4
         }
@@ -329,7 +340,28 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
         var squashTarget = 0.0
         var gaitSquash = 0.0
 
+        if world.isSolid {
+            holdFooting(dt: dt, scale: scale)
+        } else if activity == .airborne {
+            footing = nil
+            enter(.idle)
+        }
+
         switch activity {
+        case .airborne:
+            fly(dt: dt, scale: scale)
+            targetPitch = min(0.34, max(-0.34, atan2(velocity.y, max(160, abs(velocity.x))) * 0.4))
+            squashTarget = -0.08
+            jumpHeight = 0
+
+        case .running where world.isSolid:
+            chaseOnLedges(dt: dt, scale: scale, energy: energy)
+            gaitSquash = 0.085 * sin(stridePhase * 2.0)
+
+        case .wandering where world.isSolid:
+            idleSinceClick += dt
+            strollOnLedge(dt: dt, scale: scale, energy: energy)
+
         case .waking:
             // Small ballistic hop out of the nap
             slide(dt: dt, friction: 12, scale: scale)
@@ -518,7 +550,12 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
             let dy = targetPos.y - position.y
             velocity = CGPoint(x: dx / dt, y: dy / dt)
             if abs(dx) > 0.5 { facing = dx >= 0 ? 1 : -1 }
-            position = targetPos
+            if world.isSolid, let ground = footing {
+                position.x = min(max(targetPos.x, ground.minX + 20), max(ground.minX + 20, ground.maxX - 20))
+                velocity.y = 0
+            } else {
+                position = targetPos
+            }
             stridePhase += dt * 20.0 * energy
             jumpHeight = pow(sin(stridePhase), 2) * 18 * scale
             targetPitch = min(0.28, max(-0.28, (dy / max(1, abs(dx) + abs(dy))) * 0.35))
@@ -581,8 +618,12 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
             idleSinceClick += dt
             if !lures.isEmpty {
                 enter(.alert)
+            } else if world.isSolid && isHidden && activityTime >= 1.5 {
+                setOffOnLedges(scale: scale)
             } else if idleSinceClick >= sleepThreshold {
                 enter(.sleeping)
+            } else if world.isSolid && activityTime >= wanderInterval && idleSinceClick < sleepThreshold - 3.0 {
+                setOffOnLedges(scale: scale)
             } else if activityTime >= wanderInterval && idleSinceClick < sleepThreshold - 3.0 {
                 wanderCounter += 1
                 let angle = wanderAngleOffset + Double(wanderCounter) * wanderAngleStep
@@ -625,7 +666,7 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
 
         // Emit spirit trail ribbon from the tail tip during high-energy motion
         switch activity {
-        case .running, .pouncing, .flipping, .zoomies:
+        case .running, .pouncing, .flipping, .zoomies, .airborne:
             trailAccumulator += dt
             if trailAccumulator >= 0.025, let tip = tailSpine.last {
                 trailAccumulator = 0
@@ -652,7 +693,7 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
     }
 
     /// Touchdown: vertical impact speed kicks the squash spring, so harder landings compress more.
-    private mutating func land(impactSpeed: Double, scale: Double) {
+    mutating func land(impactSpeed: Double, scale: Double) {
         squashVelocity += min(6.0, impactSpeed / (150.0 * scale))
     }
 
@@ -705,7 +746,7 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
         }
     }
 
-    private mutating func enter(_ next: Activity) {
+    mutating func enter(_ next: Activity) {
         activity = next
         activityTime = 0
         if next == .zoomies { zoomDirection = facing }
@@ -749,7 +790,8 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
             return
         }
 
-        let isMobile = activity == .running || activity == .pouncing || activity == .flipping || activity == .zoomies || activity == .wandering
+        let isMobile = activity == .running || activity == .pouncing || activity == .flipping
+            || activity == .zoomies || activity == .wandering || activity == .airborne
         let hx = -21 * facingSmooth * scale
         let hy = (isMobile ? 3.0 : 6.0) * scale
         let newRoot: CGPoint
@@ -879,7 +921,7 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
         ))
     }
 
-    private mutating func spawnBurst(at center: CGPoint, count: Int, kind: CompanionParticle.Kind,
+    mutating func spawnBurst(at center: CGPoint, count: Int, kind: CompanionParticle.Kind,
                                      speed: Double, size: Double) {
         for i in 0..<count {
             let angle = (Double(i) / Double(max(1, count))) * 2.0 * .pi + Double(i) * 0.37
@@ -895,9 +937,12 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
         }
     }
 
-    private func clampToSafeArea(_ point: CGPoint) -> CGPoint {
-        world.confine(point) { screen in
-            .init(x: min(70, screen.width * 0.15), top: min(90, screen.height * 0.18), bottom: 90)
+    func clampToSafeArea(_ point: CGPoint) -> CGPoint {
+        let solid = world.isSolid
+        return world.confine(point) { screen in
+            // On ledges the whole height is in play, down to the floor
+            .init(x: min(70, screen.width * 0.15), top: solid ? 10 : min(90, screen.height * 0.18),
+                  bottom: solid ? 0 : 90)
         }
     }
 

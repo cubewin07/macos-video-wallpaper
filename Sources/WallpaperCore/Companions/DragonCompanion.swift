@@ -328,6 +328,12 @@ public struct DragonCompanion: Equatable, DesktopCompanion {
             desiredAngle = CompanionMath.blendAngle(desiredAngle, inward, weight: edgeFactor * edgeFactor * 0.85)
         }
 
+        // Weave clear of windows
+        if let push = world.obstaclePush(at: position, margin: 60 * scale) {
+            desiredAngle = CompanionMath.blendAngle(desiredAngle, atan2(push.direction.dy, push.direction.dx),
+                                                    weight: min(0.92, push.strength * 2))
+        }
+
         // Lateral grip: yaw rate is capped by the centripetal acceleration the body can sustain,
         // so the faster the dragon flies, the wider it has to turn
         let gripAccel = (surgeTimer > 0 ? 640.0 : 400.0) * energy * scale

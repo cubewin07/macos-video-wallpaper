@@ -65,6 +65,10 @@ final class AppModel {
         power.start()
         applyPowerPauses()
         windows.onChange = { [weak self] in self?.applyWindowState() }
+        companions.readWindows = { [weak self] in
+            guard let self, self.windows.isRunning else { return }
+            self.windows.read()
+        }
         applyWindowWatching()
         clicks.onBareDesktopClick = { [weak self] point, displayID in
             guard let self else { return }
@@ -108,8 +112,10 @@ final class AppModel {
     /// Reads windows only while it can matter: full-screen pause or window-aware effects are on,
     /// a desktop has a video, and playback is active (stops polling while locked, sleeping or paused).
     private func applyWindowWatching() {
-        let needed = (settings.pausesWhenCovered || windowEffectsActive) && settings.hasDesktopVideo && player.isPlaying
-        windows.interval = windowEffectsActive ? 0.15 : 1.0
+        let companionsNeedWindows = companionEffectsActive && settings.interactive.usesWindows
+        let needed = (settings.pausesWhenCovered || windowEffectsActive || companionsNeedWindows)
+            && settings.hasDesktopVideo && player.isPlaying
+        windows.interval = windowEffectsActive ? 0.15 : companionsNeedWindows ? 0.25 : 1.0
         if needed && !windows.isRunning { windows.start() }
         if !needed && windows.isRunning { windows.stop() }
         applyWindowState()
@@ -118,6 +124,7 @@ final class AppModel {
     private func applyWindowState() {
         applyCoveredDisplays()
         applyWindowAwareness()
+        companions.updateWindows(windows.snapshot)
     }
 
     private func applyCoveredDisplays() {

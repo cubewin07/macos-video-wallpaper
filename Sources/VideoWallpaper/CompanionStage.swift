@@ -38,6 +38,24 @@ final class CompanionStage: NSObject {
     private weak var linkHost: NSView?
     private var lastTick: CFTimeInterval?
     private var clock = FixedStepClock()
+    private var windows = WindowSnapshot(windows: [])
+    private var lastWindowRead: CFTimeInterval = 0
+    /// Asked for while a mouse button is down, so a window being dragged keeps its riders.
+    var readWindows: (() -> Void)?
+
+    func updateWindows(_ snapshot: WindowSnapshot) {
+        windows = snapshot
+        for scene in scenes { scene.world = furnished(scene.world.screens) }
+    }
+
+    private func furnished(_ screens: [CompanionWorld.Screen]) -> CompanionWorld {
+        var world = CompanionWorld(screens: screens)
+        world.isSolid = settings.usesWindows
+        if settings.usesWindows {
+            (world.ledges, world.obstacles) = windows.companionSurfaces(on: screens)
+        }
+        return world
+    }
 
     func sync(
         active: Bool,
@@ -94,13 +112,13 @@ final class CompanionStage: NSObject {
                 }
                 return CompanionScene(
                     population: CompanionPopulation(style: settings.style, homes: homes, variant: settings.variant),
-                    world: CompanionWorld(screens: group.map { worldScreens[$0] }))
+                    world: furnished(group.map { worldScreens[$0] }))
             }
             entries.keys.forEach { entries[$0]?.view = nil }
         }
 
         for (group, scene) in zip(groups, scenes) {
-            scene.world = CompanionWorld(screens: group.map { worldScreens[$0] })
+            scene.world = furnished(group.map { worldScreens[$0] })
             for index in group {
                 let (id, screen, bounds) = screens[index]
                 guard let entry = entries[id] else { continue }
@@ -177,6 +195,10 @@ final class CompanionStage: NSObject {
     @objc private func tick(_ link: CADisplayLink) {
         let dt = lastTick.map { max(0, link.timestamp - $0) } ?? 0
         lastTick = link.timestamp
+        if settings.usesWindows && NSEvent.pressedMouseButtons != 0 && link.timestamp - lastWindowRead > 0.1 {
+            lastWindowRead = link.timestamp
+            readWindows?()
+        }
         let steps = clock.steps(for: dt)
         guard steps > 0 else { return }
         for scene in scenes {

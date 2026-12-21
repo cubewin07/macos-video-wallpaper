@@ -44,6 +44,10 @@ public struct CompanionWorld: Equatable, Sendable {
     }
 
     public var screens: [Screen]
+    /// Windows are solid: the fox stands on ledges and the others keep out of windows.
+    public var isSolid = false
+    public var ledges: [CompanionLedge] = []
+    public var obstacles: [CGRect] = []
 
     public init(screens: [Screen]) {
         self.screens = screens
