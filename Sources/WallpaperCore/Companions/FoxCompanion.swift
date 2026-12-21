@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// Click-interactive Kitsune / Spirit Fox simulation in display-local top-left coordinates (#17).
-public struct FoxCompanion: Equatable, Sendable {
+public struct FoxCompanion: Equatable, DesktopCompanion {
     public static let tailJointCount = 8
 
     public enum Coat: String, CaseIterable, Equatable, Sendable {
@@ -50,6 +50,8 @@ public struct FoxCompanion: Equatable, Sendable {
     }
 
     public private(set) var bounds: CGSize
+    /// The desk as of the last step or click.
+    private var world: CompanionWorld
     public var coat: Coat
     public var position: CGPoint
     public var velocity: CGPoint
@@ -101,7 +103,7 @@ public struct FoxCompanion: Equatable, Sendable {
     /// Gravity for every leap, in points/s² at scale 1: one constant, so apex height sets airtime.
     static let leapGravity = 2000.0
 
-    public init(bounds: CGSize, monitorIndex: Int = 0, seed: UInt64 = 0) {
+    public init(bounds: CGSize, monitorIndex: Int = 0, seed: UInt64 = 0, variant: Int? = nil) {
         let safe = CGSize(width: max(bounds.width, 320), height: max(bounds.height, 240))
         let coats = Coat.allCases
         let slot = abs(monitorIndex)
@@ -145,7 +147,8 @@ public struct FoxCompanion: Equatable, Sendable {
         }
 
         self.bounds = safe
-        self.coat = selectedCoat
+        self.world = CompanionWorld(bounds: safe)
+        self.coat = variant.map { coats[abs($0) % coats.count] } ?? selectedCoat
         self.position = start
         self.velocity = .zero
         self.facing = initialFacing
@@ -190,23 +193,23 @@ public struct FoxCompanion: Equatable, Sendable {
         CompanionMath.scaleFactor(for: sizeSetting)
     }
 
-    public mutating func resize(to newBounds: CGSize) {
-        let safe = CGSize(width: max(newBounds.width, 320), height: max(newBounds.height, 240))
-        bounds = safe
-        let old = position
-        position = clampToSafeArea(position)
-        let dx = position.x - old.x
-        let dy = position.y - old.y
-        if abs(dx) > 0.001 || abs(dy) > 0.001 {
-            for i in tailSpine.indices {
-                tailSpine[i].x += dx
-                tailSpine[i].y += dy
-            }
-        }
-        if let target = wanderTarget { wanderTarget = clampToSafeArea(target) }
+    public var creaturePositions: [CGPoint] { [position] }
+
+    public mutating func translate(by offset: CGPoint) {
+        position.shift(by: offset)
+        for i in tailSpine.indices { tailSpine[i].shift(by: offset) }
     }
 
     public mutating func handleClick(at point: CGPoint, settings: InteractiveWallpaper) {
+        handleClick(at: point, world: CompanionWorld(bounds: bounds), settings: settings)
+    }
+
+    public mutating func step(dt: Double, settings: InteractiveWallpaper) {
+        step(dt: dt, world: CompanionWorld(bounds: bounds), settings: settings)
+    }
+
+    public mutating func handleClick(at point: CGPoint, world: CompanionWorld, settings: InteractiveWallpaper) {
+        self.world = world
         idleSinceClick = 0
         lookTarget = point
         let scale = Self.scaleFactor(for: settings.size)
@@ -279,7 +282,9 @@ public struct FoxCompanion: Equatable, Sendable {
         pruneLists()
     }
 
-    public mutating func step(dt rawDt: Double, settings: InteractiveWallpaper) {
+    public mutating func step(dt rawDt: Double, world: CompanionWorld, settings: InteractiveWallpaper) {
+        self.world = world
+        guard !world.isFrozen(position) else { return }
         let dt = min(max(rawDt, 0), 0.05)
         guard dt > 0 else { return }
 
@@ -502,8 +507,9 @@ public struct FoxCompanion: Equatable, Sendable {
             let progress = min(1, activityTime / 1.35)
             let easedProgress = progress - 0.05 * sin(progress * 2.0 * .pi)
             let theta = easedProgress * 2.0 * .pi
-            let rx = min(bounds.width * 0.20, 175 * scale)
-            let ry = min(bounds.height * 0.14, 78 * scale)
+            let region = world.region(of: zoomCenter)
+            let rx = min(region.width * 0.20, 175 * scale)
+            let ry = min(region.height * 0.14, 78 * scale)
             let targetPos = clampToSafeArea(CGPoint(
                 x: zoomCenter.x + sin(theta) * rx * zoomDirection,
                 y: zoomCenter.y + sin(theta * 2.0) * ry * 0.65
@@ -580,10 +586,18 @@ public struct FoxCompanion: Equatable, Sendable {
             } else if activityTime >= wanderInterval && idleSinceClick < sleepThreshold - 3.0 {
                 wanderCounter += 1
                 let angle = wanderAngleOffset + Double(wanderCounter) * wanderAngleStep
-                let raw = CGPoint(
-                    x: position.x + cos(angle) * min(bounds.width * 0.25, 280),
-                    y: position.y + sin(angle) * min(bounds.height * 0.18, 140)
+                let region = world.region(of: position)
+                var raw = CGPoint(
+                    x: position.x + cos(angle) * min(region.width * 0.25, 280),
+                    y: position.y + sin(angle) * min(region.height * 0.18, 140)
                 )
+                // Every other stroll takes it over to a neighbouring screen
+                let neighbors = world.neighbors(of: region)
+                if !neighbors.isEmpty && wanderCounter % 2 == 0 {
+                    let next = neighbors[(wanderCounter / 2) % neighbors.count].frame
+                    raw = CGPoint(x: next.midX + cos(angle) * next.width * 0.2,
+                                  y: min(next.maxY, max(next.minY, position.y)))
+                }
                 wanderTarget = clampToSafeArea(raw)
                 enter(.wandering)
             }
@@ -843,18 +857,15 @@ public struct FoxCompanion: Equatable, Sendable {
         trail.removeAll { $0.age >= $0.duration }
 
         for i in particles.indices {
-            particles[i].age += dt
-            particles[i].position.x += particles[i].velocity.x * dt
-            particles[i].position.y += particles[i].velocity.y * dt
             switch particles[i].kind {
             case .heart, .zzz, .alert:
-                particles[i].velocity.y *= (1.0 - 0.5 * dt)
+                particles[i].advance(dt: dt)
+                particles[i].velocity.y *= exp(-0.5 * dt)
             case .dust:
-                particles[i].velocity.x *= (1.0 - 2.2 * dt)
-                particles[i].velocity.y *= (1.0 - 2.2 * dt)
+                particles[i].advance(dt: dt, drag: 2.2)
             case .star, .sparkle, .droplet, .bubble, .petal, .glow, .ember:
-                particles[i].velocity.y += 45 * dt
-                particles[i].velocity.x *= (1.0 - 1.5 * dt)
+                particles[i].advance(dt: dt, gravity: 45)
+                particles[i].velocity.x *= exp(-1.5 * dt)
             }
         }
         particles.removeAll { $0.age >= $0.duration }
@@ -885,14 +896,9 @@ public struct FoxCompanion: Equatable, Sendable {
     }
 
     private func clampToSafeArea(_ point: CGPoint) -> CGPoint {
-        let minX = min(70.0, bounds.width * 0.15)
-        let maxX = max(minX, bounds.width - minX)
-        let minY = min(90.0, bounds.height * 0.18)
-        let maxY = max(minY, bounds.height - 90.0)
-        return CGPoint(
-            x: min(maxX, max(minX, point.x)),
-            y: min(maxY, max(minY, point.y))
-        )
+        world.confine(point) { screen in
+            .init(x: min(70, screen.width * 0.15), top: min(90, screen.height * 0.18), bottom: 90)
+        }
     }
 
     private mutating func pruneLists() {

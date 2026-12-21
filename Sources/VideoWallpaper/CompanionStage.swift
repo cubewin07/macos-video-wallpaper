@@ -3,28 +3,41 @@ import QuartzCore
 import WallpaperCore
 
 /// Hosts one transparent desktop-layer companion window (`desktopWindow + 2`) per active display
-/// for the Spirit Fox and Koi Pond interactive styles (#17).
+/// and moves the companions that live on them (#17). While they roam, all displays are one desk.
 @MainActor
 final class CompanionStage: NSObject {
     private struct Entry {
         let slot: Int
         let window: NSWindow
-        let view: CompanionCanvasView
-        var isPaused: Bool
+        var view: CompanionCanvasView?
+    }
+
+    /// What the companions were born from; any change to it starts them afresh.
+    private struct Birth: Equatable {
+        var style: InteractiveWallpaper.Style
+        var variant: Int?
+        var roams: Bool
+        var displays: [String]
     }
 
     var settings = InteractiveWallpaper.standard {
         didSet {
             guard settings != oldValue else { return }
-            entries.values.forEach { $0.view.settings = settings }
+            entries.values.forEach {
+                $0.view?.settings = settings
+                $0.view?.needsDisplay = true
+            }
         }
     }
 
     private var entries: [String: Entry] = [:]
+    private var scenes: [CompanionScene] = []
+    private var born: Birth?
     private var displaySlots: [String: Int] = [:]
     private var link: CADisplayLink?
     private weak var linkHost: NSView?
     private var lastTick: CFTimeInterval?
+    private var clock = FixedStepClock()
 
     func sync(
         active: Bool,
@@ -38,98 +51,108 @@ final class CompanionStage: NSObject {
             return
         }
 
-        var activeScreens: [(id: String, screen: NSScreen)] = []
+        var screens: [(id: String, screen: NSScreen, bounds: CGRect)] = []
         for screen in NSScreen.screens {
-            guard let id = screen.displayUUID, displayIDs.contains(id) else { continue }
-            activeScreens.append((id, screen))
+            guard let id = screen.displayUUID, let number = screen.displayID, displayIDs.contains(id) else { continue }
+            screens.append((id, screen, CGDisplayBounds(number)))
         }
-        activeScreens.sort { lhs, rhs in
-            if lhs.screen.frame.minX != rhs.screen.frame.minX {
-                return lhs.screen.frame.minX < rhs.screen.frame.minX
-            }
-            if lhs.screen.frame.minY != rhs.screen.frame.minY {
-                return lhs.screen.frame.minY < rhs.screen.frame.minY
-            }
-            return lhs.id < rhs.id
-        }
-        let validIDs = Set(activeScreens.map(\.id))
+        screens.sort { ($0.bounds.minX, $0.bounds.minY, $0.id) < ($1.bounds.minX, $1.bounds.minY, $1.id) }
 
-        for (id, entry) in entries where !validIDs.contains(id) {
-            if entry.view === linkHost {
-                link?.invalidate()
-                link = nil
-                linkHost = nil
-            }
+        for (id, entry) in entries where !screens.contains(where: { $0.id == id }) {
             entry.window.close()
             entries[id] = nil
         }
-
         var usedSlots = Set(entries.values.map(\.slot))
-        for (id, screen) in activeScreens {
-            let paused = pausedDisplays.contains(id)
-            if var existing = entries[id] {
-                if existing.window.frame != screen.frame {
-                    existing.window.setFrame(screen.frame, display: false)
-                }
-                if existing.view.bounds.size != screen.frame.size {
-                    existing.view.frame = NSRect(origin: .zero, size: screen.frame.size)
-                    existing.view.resizeSimulation(to: screen.frame.size)
-                }
-                existing.isPaused = paused
-                entries[id] = existing
+        for (id, screen, _) in screens {
+            if let entry = entries[id] {
+                if entry.window.frame != screen.frame { entry.window.setFrame(screen.frame, display: false) }
             } else {
-                let slot: Int
-                if let remembered = displaySlots[id], !usedSlots.contains(remembered) {
-                    slot = remembered
-                } else {
-                    var candidate = 0
-                    while usedSlots.contains(candidate) { candidate += 1 }
-                    slot = candidate
-                }
+                var slot = displaySlots[id] ?? 0
+                while usedSlots.contains(slot) { slot += 1 }
                 usedSlots.insert(slot)
                 displaySlots[id] = slot
+                entries[id] = Entry(slot: slot, window: makeWindow(on: screen))
+            }
+        }
 
-                let window = makeWindow(on: screen)
-                let view = CompanionCanvasView(
-                    frame: NSRect(origin: .zero, size: screen.frame.size),
-                    settings: settings,
-                    monitorIndex: slot,
-                    displaySeed: CompanionSeed.hash(id)
-                )
-                view.wantsLayer = true
-                window.contentView = view
-                window.orderFront(nil)
-                entries[id] = Entry(slot: slot, window: window, view: view, isPaused: paused)
+        // The menu bar and Dock mark where the usable floor is
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        let worldScreens = screens.map { item in
+            CompanionWorld.Screen(frame: item.bounds, floorY: primaryHeight - item.screen.visibleFrame.minY,
+                                  isActive: !pausedDisplays.contains(item.id))
+        }
+        let birth = Birth(style: settings.style, variant: settings.variant, roams: settings.roams,
+                          displays: screens.map(\.id))
+        let groups = settings.roams ? [Array(screens.indices)] : screens.indices.map { [$0] }
+        if birth != born || scenes.count != groups.count {
+            born = birth
+            scenes = groups.map { group in
+                let homes = group.compactMap { index -> CompanionPopulation.Home? in
+                    let (id, _, bounds) = screens[index]
+                    guard let slot = entries[id]?.slot else { return nil }
+                    return .init(frame: bounds, slot: slot, seed: CompanionSeed.hash(id))
+                }
+                return CompanionScene(
+                    population: CompanionPopulation(style: settings.style, homes: homes, variant: settings.variant),
+                    world: CompanionWorld(screens: group.map { worldScreens[$0] }))
+            }
+            entries.keys.forEach { entries[$0]?.view = nil }
+        }
+
+        for (group, scene) in zip(groups, scenes) {
+            scene.world = CompanionWorld(screens: group.map { worldScreens[$0] })
+            for index in group {
+                let (id, screen, bounds) = screens[index]
+                guard let entry = entries[id] else { continue }
+                let frame = NSRect(origin: .zero, size: screen.frame.size)
+                if let view = entry.view {
+                    view.frame = frame
+                    view.origin = bounds.origin
+                    view.needsDisplay = true
+                } else {
+                    let view = CompanionCanvasView(frame: frame, scene: scene, origin: bounds.origin,
+                                                   settings: settings)
+                    view.wantsLayer = true
+                    entry.window.contentView = view
+                    entry.window.orderFront(nil)
+                    entries[id]?.view = view
+                    if linkHost !== view { invalidateLink() }
+                }
             }
         }
 
         ensureDisplayLink()
-        let anyPlaying = entries.values.contains { !$0.isPaused }
+        let anyPlaying = worldScreens.contains(where: \.isActive)
         if !anyPlaying { lastTick = nil }
         link?.isPaused = !anyPlaying
     }
 
     func handleClick(at quartzPoint: CGPoint, displayID: String) {
-        guard let screen = NSScreen.screens.first(where: { $0.displayUUID == displayID }),
-              let number = screen.displayID,
-              let entry = entries[displayID],
-              !entry.isPaused else { return }
-        let localPoint = WindowAwareness.localPixelPoint(quartzPoint, on: CGDisplayBounds(number), scale: 1)
-        entry.view.handleClick(at: localPoint)
+        guard let scene = entries[displayID]?.view?.scene,
+              !scene.world.isFrozen(quartzPoint) else { return }
+        scene.population.handleClick(at: quartzPoint, world: scene.world, settings: settings)
+        redraw()
     }
 
     func stop() {
-        link?.invalidate()
-        link = nil
-        linkHost = nil
+        invalidateLink()
         lastTick = nil
         entries.values.forEach { $0.window.close() }
         entries = [:]
+        scenes = []
+        born = nil
         displaySlots = [:]
+        clock.reset()
+    }
+
+    private func invalidateLink() {
+        link?.invalidate()
+        link = nil
+        linkHost = nil
     }
 
     private func ensureDisplayLink() {
-        guard link == nil, let host = entries.values.first?.view else { return }
+        guard link == nil, let host = entries.values.compactMap(\.view).first else { return }
         let link = host.displayLink(target: self, selector: #selector(tick))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 24, maximum: 60, preferred: 60)
         link.add(to: .main, forMode: .common)
@@ -154,9 +177,17 @@ final class CompanionStage: NSObject {
     @objc private func tick(_ link: CADisplayLink) {
         let dt = lastTick.map { max(0, link.timestamp - $0) } ?? 0
         lastTick = link.timestamp
-        guard dt > 0 else { return }
-        for entry in entries.values where !entry.isPaused {
-            entry.view.step(dt: dt)
+        let steps = clock.steps(for: dt)
+        guard steps > 0 else { return }
+        for scene in scenes {
+            for _ in 0..<steps {
+                scene.population.step(dt: FixedStepClock.step, world: scene.world, settings: settings)
+            }
         }
+        redraw()
+    }
+
+    private func redraw() {
+        entries.values.forEach { $0.view?.needsDisplay = true }
     }
 }

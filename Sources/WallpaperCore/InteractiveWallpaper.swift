@@ -40,17 +40,33 @@ public struct InteractiveWallpaper: Codable, Equatable, Sendable {
     public var strength: Double
     /// Maximum reach of a click impulse in screen points, clamped to `140...600` when applied.
     public var size: Double
+    /// Companions can be dragged and thrown, and notice the pointer.
+    public var followsCursor: Bool
+    /// Windows and the Dock are solid to companions.
+    public var usesWindows: Bool
+    /// Companions travel between monitors.
+    public var roams: Bool
+    /// Which coat or species to use everywhere; nil gives each monitor its own.
+    public var variant: Int?
 
     public init(
         isOn: Bool = false,
         style: Style = .ripple,
         strength: Double = 0.8,
-        size: Double = 320
+        size: Double = 320,
+        followsCursor: Bool = true,
+        usesWindows: Bool = true,
+        roams: Bool = true,
+        variant: Int? = nil
     ) {
         self.isOn = isOn
         self.style = style
         self.strength = strength
         self.size = size
+        self.followsCursor = followsCursor
+        self.usesWindows = usesWindows
+        self.roams = roams
+        self.variant = variant
     }
 
     public static let standard = InteractiveWallpaper()
@@ -63,6 +79,10 @@ public struct InteractiveWallpaper: Codable, Equatable, Sendable {
         style = try values.decodeIfPresent(Style.self, forKey: .style) ?? standard.style
         strength = try values.decodeIfPresent(Double.self, forKey: .strength) ?? standard.strength
         size = try values.decodeIfPresent(Double.self, forKey: .size) ?? standard.size
+        followsCursor = try values.decodeIfPresent(Bool.self, forKey: .followsCursor) ?? standard.followsCursor
+        usesWindows = try values.decodeIfPresent(Bool.self, forKey: .usesWindows) ?? standard.usesWindows
+        roams = try values.decodeIfPresent(Bool.self, forKey: .roams) ?? standard.roams
+        variant = try values.decodeIfPresent(Int.self, forKey: .variant)
     }
 
     /// Converts an AppKit global screen point (origin at primary screen's bottom-left, Y up)

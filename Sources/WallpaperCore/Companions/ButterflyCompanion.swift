@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// Kaleidoscopic butterfly flutter simulation with nectar blossoms & 3D wing flapping (#17).
-public struct ButterflyCompanion: Equatable, Sendable {
+public struct ButterflyCompanion: Equatable, DesktopCompanion {
     public enum Species: String, CaseIterable, Equatable, Sendable {
         case morpho      // Iridescent cobalt-cerulean Blue Morpho
         case monarch     // Vivid tangerine & ebony-veined Monarch
@@ -133,6 +133,9 @@ public struct ButterflyCompanion: Equatable, Sendable {
         fileprivate var wanderStepCount: Int
         /// Downstrokes taken so far; each one throws a small sideways kick (erratic flutter).
         fileprivate var strokeCount: Int
+        fileprivate var pattern = FlightPattern.meadowSwoop
+        fileprivate var orbit = 1.0
+        fileprivate var roaming = CompanionRoaming()
 
         public init(
             species: Species,
@@ -198,6 +201,7 @@ public struct ButterflyCompanion: Equatable, Sendable {
     }
 
     public private(set) var bounds: CGSize
+    private var world: CompanionWorld
     public let flightPattern: FlightPattern
     public let orbitDirection: Double
     public private(set) var butterflies: [Butterfly]
@@ -215,9 +219,10 @@ public struct ButterflyCompanion: Equatable, Sendable {
     static let gustFrontSpeed = 220.0
     static let gustPeriod = 7.5
 
-    public init(bounds: CGSize, monitorIndex: Int = 0, seed: UInt64 = 0) {
+    public init(bounds: CGSize, monitorIndex: Int = 0, seed: UInt64 = 0, variant: Int? = nil) {
         let safe = CGSize(width: max(bounds.width, 320), height: max(bounds.height, 240))
         self.bounds = safe
+        self.world = CompanionWorld(bounds: safe)
 
         let slot = abs(monitorIndex)
         let patterns = FlightPattern.allCases
@@ -230,8 +235,8 @@ public struct ButterflyCompanion: Equatable, Sendable {
             [.luna, .swallowtail, .glasswing, .luna],
             [.swallowtail, .amberwing, .morpho, .glasswing],
         ]
-        var chosenSpecies = quartets[slot % quartets.count]
-        if slot >= 3 {
+        var chosenSpecies = quartets[abs(variant ?? slot) % quartets.count]
+        if slot >= 3 && variant == nil {
             let all = Species.allCases
             let start = (slot + rng.nextInt(in: 0...(all.count - 1))) % all.count
             chosenSpecies = [
@@ -280,6 +285,25 @@ public struct ButterflyCompanion: Equatable, Sendable {
             rng.nextDouble(in: 0...(2.0 * .pi)),
             rng.nextDouble(in: 0...(2.0 * .pi)),
         ]
+        for i in butterflies.indices {
+            butterflies[i].pattern = flightPattern
+            butterflies[i].orbit = orbitDirection
+            butterflies[i].roaming = CompanionRoaming(number: slot * 4 + i)
+        }
+    }
+
+    public var creaturePositions: [CGPoint] { butterflies.map(\.position) }
+
+    public mutating func translate(by offset: CGPoint) {
+        for i in butterflies.indices {
+            butterflies[i].position.shift(by: offset)
+            butterflies[i].wanderTarget.shift(by: offset)
+        }
+    }
+
+    /// Takes in another screen's butterflies, to share one meadow.
+    public mutating func absorb(_ other: ButterflyCompanion) {
+        butterflies += other.butterflies
     }
 
     /// Breeze (points/s) at `point`: a steady draught that veers slowly, plus sharp periodic gusts
@@ -297,19 +321,16 @@ public struct ButterflyCompanion: Equatable, Sendable {
         return CGPoint(x: dirX * speed, y: dirY * speed)
     }
 
-    public mutating func resize(to newBounds: CGSize) {
-        let safe = CGSize(width: max(newBounds.width, 320), height: max(newBounds.height, 240))
-        bounds = safe
-        for i in butterflies.indices {
-            butterflies[i].position = clampToSafeArea(butterflies[i].position)
-            butterflies[i].wanderTarget = clampToSafeArea(butterflies[i].wanderTarget)
-        }
-        for i in blossoms.indices {
-            blossoms[i].position = clampToSafeArea(blossoms[i].position)
-        }
+    public mutating func handleClick(at point: CGPoint, settings: InteractiveWallpaper) {
+        handleClick(at: point, world: CompanionWorld(bounds: bounds), settings: settings)
     }
 
-    public mutating func handleClick(at point: CGPoint, settings: InteractiveWallpaper) {
+    public mutating func step(dt: Double, settings: InteractiveWallpaper) {
+        step(dt: dt, world: CompanionWorld(bounds: bounds), settings: settings)
+    }
+
+    public mutating func handleClick(at point: CGPoint, world: CompanionWorld, settings: InteractiveWallpaper) {
+        self.world = world
         let scale = CompanionMath.scaleFactor(for: settings.size)
         let hitRadius = 44 * scale
         var scatteredAny = false
@@ -394,7 +415,8 @@ public struct ButterflyCompanion: Equatable, Sendable {
         pruneLists()
     }
 
-    public mutating func step(dt rawDt: Double, settings: InteractiveWallpaper) {
+    public mutating func step(dt rawDt: Double, world: CompanionWorld, settings: InteractiveWallpaper) {
+        self.world = world
         let dt = min(max(rawDt, 0), 0.05)
         guard dt > 0 else { return }
 
@@ -508,12 +530,11 @@ public struct ButterflyCompanion: Equatable, Sendable {
         }
 
         let snapshot = butterflies
-        let center = CGPoint(x: bounds.width * 0.5, y: bounds.height * 0.5)
-        let marginX = max(85.0, bounds.width * 0.18)
-        let marginY = max(85.0, bounds.height * 0.18)
-        let minDim = min(bounds.width, bounds.height)
-
         for i in butterflies.indices {
+            guard !world.isFrozen(butterflies[i].position) else { continue }
+            let region = world.region(of: butterflies[i].position)
+            let center = CGPoint(x: region.midX, y: region.midY)
+            let minDim = min(region.width, region.height)
             butterflies[i].wanderPhase += dt
             butterflies[i].sparkleTimer += dt
 
@@ -744,7 +765,7 @@ public struct ButterflyCompanion: Equatable, Sendable {
                 if butterflies[i].scatterTimer == 0 {
                     butterflies[i].scatterHeading = nil
                 }
-                let spiralTurn = orbitDirection * (1.4 + Double(i % 2) * 0.5) * dt
+                let spiralTurn = butterflies[i].orbit * (1.4 + Double(i % 2) * 0.5) * dt
                 if let sh = butterflies[i].scatterHeading {
                     let nextSh = sh + spiralTurn
                     butterflies[i].scatterHeading = nextSh
@@ -852,8 +873,9 @@ public struct ButterflyCompanion: Equatable, Sendable {
             } else {
                 let paperyFlutter = sin(butterflies[i].wanderPhase * 3.1 + Double(i) * 1.9) * 0.16
                     + sin(butterflies[i].wanderPhase * 5.7 + Double(i) * 2.7) * 0.07
-                switch flightPattern {
+                switch butterflies[i].pattern {
                 case .meadowSwoop:
+                    keepWaypoint(of: i, in: region)
                     let target = butterflies[i].wanderTarget
                     let dx = target.x - butterflies[i].position.x
                     let dy = target.y - butterflies[i].position.y
@@ -873,18 +895,19 @@ public struct ButterflyCompanion: Equatable, Sendable {
                     let radial = atan2(dy, dx)
                     let dist = max(1.0, hypot(dx, dy))
                     let targetR = minDim * (0.31 + 0.05 * sin(butterflies[i].wanderPhase * 0.45 + Double(i)))
-                    let tangent = radial + orbitDirection * (.pi * 0.5)
+                    let tangent = radial + butterflies[i].orbit * (.pi * 0.5)
                     let pull = min(0.55, max(-0.35, (dist - targetR) / max(1, minDim * 0.38)))
                     let radialTarget = pull >= 0 ? radial + .pi : radial
                     desiredAngle = CompanionMath.blendAngle(tangent, radialTarget, weight: abs(pull))
                         + sin(butterflies[i].wanderPhase * 1.1) * 0.18 + paperyFlutter
                 case .breezeDrift:
                     // Wide cross-monitor gliding sweeps riding a slowly shifting thermal current
-                    let breezeHeading = sin(butterflies[i].wanderPhase * 0.14 + Double(i) * 0.4) * .pi * 0.85 * orbitDirection
+                    let breezeHeading = sin(butterflies[i].wanderPhase * 0.14 + Double(i) * 0.4) * .pi * 0.85 * butterflies[i].orbit
                     let wave = sin(butterflies[i].wanderPhase * butterflies[i].wanderFreqA + Double(i)) * 0.36
                     desiredAngle = breezeHeading + wave + paperyFlutter
                     targetSpeed = butterflies[i].baseSpeed * (0.85 + 0.25 * sin(butterflies[i].wanderPhase * 0.45)) * energy
                 case .gardenWeave:
+                    keepWaypoint(of: i, in: region)
                     let target = butterflies[i].wanderTarget
                     let dx = target.x - butterflies[i].position.x
                     let dy = target.y - butterflies[i].position.y
@@ -909,6 +932,13 @@ public struct ButterflyCompanion: Equatable, Sendable {
                     let weave = sin(butterflies[i].wanderPhase * 0.85 + Double(i)) * 0.38
                     desiredAngle = atan2(dy, dx) + weave + paperyFlutter
                 }
+            }
+
+            // Now and then a free butterfly wanders over to another screen
+            if butterflies[i].claimedBlossomID == nil && butterflies[i].scatterTimer == 0
+                && butterflies[i].takeoffTimer == 0,
+               let waypoint = butterflies[i].roaming.update(dt: dt, position: butterflies[i].position, world: world) {
+                desiredAngle = atan2(waypoint.y - butterflies[i].position.y, waypoint.x - butterflies[i].position.x)
             }
 
             // Gently steer free butterflies around occupied blossoms so they never crowd a perched sibling
@@ -941,11 +971,13 @@ public struct ButterflyCompanion: Equatable, Sendable {
 
             // Continuous quadratic soft boundary steering field
             let pos = butterflies[i].position
-            let leftF = max(0, (marginX - pos.x) / marginX)
-            let rightF = max(0, (pos.x - (bounds.width - marginX)) / marginX)
-            let topF = max(0, (marginY - pos.y) / marginY)
-            let bottomF = max(0, (pos.y - (bounds.height - marginY)) / marginY)
-            let edgeFactor = min(1.0, hypot(max(leftF, rightF), max(topF, bottomF)))
+            let claimedElsewhere = blossoms.contains {
+                $0.id == butterflies[i].claimedBlossomID && !region.contains($0.position)
+            }
+            let pressure = world.edgePressure(
+                at: pos, in: region, marginX: max(85, region.width * 0.18), marginY: max(85, region.height * 0.18),
+                crossing: butterflies[i].roaming.isTravelling || claimedElsewhere || butterflies[i].scatterTimer > 0)
+            let edgeFactor = min(1.0, hypot(pressure.x, pressure.y))
             if edgeFactor > 0.001 && !approachingBlossom {
                 let inward = atan2(center.y - pos.y, center.x - pos.x)
                 desiredAngle = CompanionMath.blendAngle(desiredAngle, inward, weight: edgeFactor * edgeFactor * 0.88)
@@ -971,7 +1003,7 @@ public struct ButterflyCompanion: Equatable, Sendable {
                 } else {
                     butterflies[i].glideCooldown -= dt
                     if butterflies[i].glideCooldown <= 0 {
-                        let baseGlide = (flightPattern == .breezeDrift) ? 0.54 : 0.38
+                        let baseGlide = (butterflies[i].pattern == .breezeDrift) ? 0.54 : 0.38
                         butterflies[i].glideTimer = baseGlide + 0.22 * (0.5 + 0.5 * sin(butterflies[i].wanderPhase))
                         butterflies[i].glideCooldown = 0.85 + Double((i * 7 + Int(butterflies[i].wanderPhase * 3)) % 9) * 0.09
                     }
@@ -1052,17 +1084,12 @@ public struct ButterflyCompanion: Equatable, Sendable {
         ripples.removeAll { $0.age >= $0.duration }
 
         for i in particles.indices {
-            particles[i].age += dt
-            particles[i].position.x += particles[i].velocity.x * dt
-            particles[i].position.y += particles[i].velocity.y * dt
             let wind = windVelocity(at: particles[i].position)
             if particles[i].kind == .petal {
                 // Petals are all drag: they ride the breeze and flutter down slowly
-                let catchUp = 1 - exp(-dt * 1.8)
-                particles[i].velocity.x += (wind.x - particles[i].velocity.x) * catchUp
-                particles[i].velocity.y += (wind.y - particles[i].velocity.y) * catchUp + 16 * dt
+                particles[i].advance(dt: dt, drag: 1.8, gravity: 16, flow: wind)
             } else {
-                particles[i].velocity.y += 28 * dt
+                particles[i].advance(dt: dt, gravity: 28)
                 particles[i].velocity.x += (wind.x * 0.5 - particles[i].velocity.x) * (1 - exp(-dt * 1.4))
             }
         }
@@ -1081,26 +1108,31 @@ public struct ButterflyCompanion: Equatable, Sendable {
         return unit < 0.75 ? alternate * (0.45 + 0.55 * unit / 0.75) : -alternate * 0.5
     }
 
+    /// A waypoint left behind on another screen is swapped for one on this screen.
+    private mutating func keepWaypoint(of i: Int, in region: CGRect) {
+        guard !region.contains(butterflies[i].wanderTarget) else { return }
+        butterflies[i].wanderStepCount += 1
+        butterflies[i].wanderTarget = nextWaypoint(from: butterflies[i].position,
+                                                   step: butterflies[i].wanderStepCount, index: i)
+    }
+
     private func nextWaypoint(from current: CGPoint, step: Int, index: Int) -> CGPoint {
         let angle = Double(step) * 2.39996 + Double(index) * 1.57
-        let rx = max(140.0, bounds.width * 0.34)
-        let ry = max(110.0, bounds.height * 0.30)
+        let region = world.region(of: current)
+        let rx = max(140.0, region.width * 0.34)
+        let ry = max(110.0, region.height * 0.30)
         let candidate = CGPoint(
-            x: bounds.width * 0.5 + cos(angle) * rx,
-            y: bounds.height * 0.5 + sin(angle * 1.15) * ry
+            x: region.midX + cos(angle) * rx,
+            y: region.midY + sin(angle * 1.15) * ry
         )
         return clampToSafeArea(candidate)
     }
 
     private func clampToSafeArea(_ point: CGPoint) -> CGPoint {
-        let minX = min(55.0, bounds.width * 0.12)
-        let maxX = max(minX, bounds.width - minX)
-        let minY = min(60.0, bounds.height * 0.13)
-        let maxY = max(minY, bounds.height - minY)
-        return CGPoint(
-            x: min(maxX, max(minX, point.x)),
-            y: min(maxY, max(minY, point.y))
-        )
+        world.confine(point) { screen in
+            let y = min(60, screen.height * 0.13)
+            return .init(x: min(55, screen.width * 0.12), top: y, bottom: y)
+        }
     }
 
     private mutating func pruneLists() {

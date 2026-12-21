@@ -2,150 +2,71 @@ import AppKit
 import CoreGraphics
 import WallpaperCore
 
-/// Transparent Retina desktop view drawing interactive desktop companions (#17).
+/// The companions of one desk and the world they are in, shared by the views that draw them.
+@MainActor
+final class CompanionScene {
+    var population: CompanionPopulation
+    var world: CompanionWorld
+
+    init(population: CompanionPopulation, world: CompanionWorld) {
+        self.population = population
+        self.world = world
+    }
+}
+
+/// Transparent Retina desktop view drawing one screen's share of a `CompanionScene` (#17).
 @MainActor
 final class CompanionCanvasView: NSView {
-    enum Mode {
-        case fox(FoxCompanion)
-        case koi(KoiCompanion)
-        case jellyfish(JellyfishCompanion)
-        case butterflies(ButterflyCompanion)
-        case dragon(DragonCompanion)
-    }
-
-    let monitorIndex: Int
-    let displaySeed: UInt64
-    var mode: Mode
-    var settings: InteractiveWallpaper {
-        didSet {
-            if settings.style != oldValue.style, settings.style.isCompanion {
-                mode = Self.makeMode(for: settings.style, size: bounds.size, monitorIndex: monitorIndex, displaySeed: displaySeed)
-                needsDisplay = true
-            } else if settings.size != oldValue.size {
-                needsDisplay = true
-            }
-        }
-    }
+    let scene: CompanionScene
+    /// This view's top left corner in the world's coordinates.
+    var origin: CGPoint
+    var settings: InteractiveWallpaper
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
 
-    init(frame: NSRect, settings: InteractiveWallpaper, monitorIndex: Int = 0, displaySeed: UInt64 = 0) {
-        self.monitorIndex = monitorIndex
-        self.displaySeed = displaySeed
+    init(frame: NSRect, scene: CompanionScene, origin: CGPoint, settings: InteractiveWallpaper) {
+        self.scene = scene
+        self.origin = origin
         self.settings = settings
-        self.mode = Self.makeMode(for: settings.style, size: frame.size, monitorIndex: monitorIndex, displaySeed: displaySeed)
         super.init(frame: frame)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    private static func makeMode(for style: InteractiveWallpaper.Style, size: CGSize,
-                                 monitorIndex: Int, displaySeed: UInt64) -> Mode {
-        switch style {
-        case .koi:
-            .koi(KoiCompanion(bounds: size, monitorIndex: monitorIndex, seed: displaySeed))
-        case .jellyfish:
-            .jellyfish(JellyfishCompanion(bounds: size, monitorIndex: monitorIndex, seed: displaySeed))
-        case .butterflies:
-            .butterflies(ButterflyCompanion(bounds: size, monitorIndex: monitorIndex, seed: displaySeed))
-        case .dragon:
-            .dragon(DragonCompanion(bounds: size, monitorIndex: monitorIndex, seed: displaySeed))
-        case .fox, .ripple, .bloom, .sparks:
-            .fox(FoxCompanion(bounds: size, monitorIndex: monitorIndex, seed: displaySeed))
-        }
-    }
-
-    func resizeSimulation(to size: CGSize) {
-        switch mode {
-        case .fox(var fox):
-            fox.resize(to: size)
-            mode = .fox(fox)
-        case .koi(var koi):
-            koi.resize(to: size)
-            mode = .koi(koi)
-        case .jellyfish(var jellyfish):
-            jellyfish.resize(to: size)
-            mode = .jellyfish(jellyfish)
-        case .butterflies(var butterflies):
-            butterflies.resize(to: size)
-            mode = .butterflies(butterflies)
-        case .dragon(var dragon):
-            dragon.resize(to: size)
-            mode = .dragon(dragon)
-        }
-    }
-
-    func handleClick(at localPoint: CGPoint) {
-        switch mode {
-        case .fox(var fox):
-            fox.handleClick(at: localPoint, settings: settings)
-            mode = .fox(fox)
-        case .koi(var koi):
-            koi.handleClick(at: localPoint, settings: settings)
-            mode = .koi(koi)
-        case .jellyfish(var jellyfish):
-            jellyfish.handleClick(at: localPoint, settings: settings)
-            mode = .jellyfish(jellyfish)
-        case .butterflies(var butterflies):
-            butterflies.handleClick(at: localPoint, settings: settings)
-            mode = .butterflies(butterflies)
-        case .dragon(var dragon):
-            dragon.handleClick(at: localPoint, settings: settings)
-            mode = .dragon(dragon)
-        }
-        needsDisplay = true
-    }
-
-    func step(dt: Double) {
-        switch mode {
-        case .fox(var fox):
-            fox.step(dt: dt, settings: settings)
-            mode = .fox(fox)
-        case .koi(var koi):
-            koi.step(dt: dt, settings: settings)
-            mode = .koi(koi)
-        case .jellyfish(var jellyfish):
-            jellyfish.step(dt: dt, settings: settings)
-            mode = .jellyfish(jellyfish)
-        case .butterflies(var butterflies):
-            butterflies.step(dt: dt, settings: settings)
-            mode = .butterflies(butterflies)
-        case .dragon(var dragon):
-            dragon.step(dt: dt, settings: settings)
-            mode = .dragon(dragon)
-        }
-        needsDisplay = true
-    }
-
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.clear(bounds)
+        ctx.translateBy(x: -origin.x, y: -origin.y)
         let scale = CompanionMath.scaleFactor(for: settings.size)
+        let population = scene.population
 
-        switch mode {
-        case .fox(let fox):
+        for fox in population.foxes {
             drawRipples(fox.ripples, in: ctx)
             drawLures(fox.lures, scale: scale, in: ctx)
             drawFox(fox, scale: scale, in: ctx)
             drawParticles(fox.particles, in: ctx)
-        case .koi(let koi):
+        }
+        if let koi = population.koi {
             drawRipples(koi.ripples, in: ctx)
             drawPellets(koi.pellets, scale: scale, in: ctx)
             drawKoiSchool(koi.fish, scale: scale, in: ctx)
             drawParticles(koi.particles, in: ctx)
-        case .jellyfish(let jellyfish):
+        }
+        if let jellyfish = population.jellyfish {
             drawRipples(jellyfish.ripples, in: ctx)
             drawPlankton(jellyfish.plankton, scale: scale, in: ctx)
             drawJellyfishSchool(jellyfish.jellies, scale: scale, in: ctx)
             drawParticles(jellyfish.particles, in: ctx)
-        case .butterflies(let butterflies):
+        }
+        if let butterflies = population.butterflies {
             drawRipples(butterflies.ripples, in: ctx)
             drawBlossoms(butterflies.blossoms, scale: scale, in: ctx)
             drawButterflies(butterflies.butterflies, scale: scale, in: ctx)
             drawParticles(butterflies.particles, in: ctx)
-        case .dragon(let dragon):
+        }
+        for dragon in population.dragons {
             drawRipples(dragon.ripples, in: ctx)
             drawPearls(dragon.pearls, element: dragon.element, scale: scale, in: ctx)
             drawDragon(dragon, scale: scale, in: ctx)

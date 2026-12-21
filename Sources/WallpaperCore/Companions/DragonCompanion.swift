@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// Sinuous celestial Eastern Dragon simulation with Spirit Pearls & starlight mist (#17).
-public struct DragonCompanion: Equatable, Sendable {
+public struct DragonCompanion: Equatable, DesktopCompanion {
     public static let segmentCount = 20
 
     public enum Element: String, CaseIterable, Equatable, Sendable {
@@ -51,6 +51,8 @@ public struct DragonCompanion: Equatable, Sendable {
     }
 
     public private(set) var bounds: CGSize
+    private var world: CompanionWorld
+    private var roaming = CompanionRoaming()
     public let element: Element
     public let skyPattern: SkyPattern
     public let orbitDirection: Double
@@ -84,14 +86,15 @@ public struct DragonCompanion: Equatable, Sendable {
     /// Reach (points at scale 1) of the dragon's draw on a pearl ahead of its jaws.
     static let pearlDrawRadius = 150.0
 
-    public init(bounds: CGSize, monitorIndex: Int = 0, seed: UInt64 = 0) {
+    public init(bounds: CGSize, monitorIndex: Int = 0, seed: UInt64 = 0, variant: Int? = nil) {
         let safe = CGSize(width: max(bounds.width, 320), height: max(bounds.height, 240))
         self.bounds = safe
+        self.world = CompanionWorld(bounds: safe)
 
         let slot = abs(monitorIndex)
         let elements = Element.allCases
         let patterns = SkyPattern.allCases
-        self.element = elements[slot % elements.count]
+        self.element = elements[abs(variant ?? slot) % elements.count]
         self.skyPattern = patterns[slot % patterns.count]
         self.orbitDirection = (slot % 2 == 0) ? 1.0 : -1.0
 
@@ -125,31 +128,27 @@ public struct DragonCompanion: Equatable, Sendable {
         self.ripples = []
         self.particles = []
         self.centerline = spine
+        self.roaming = CompanionRoaming(number: slot)
     }
 
-    public mutating func resize(to newBounds: CGSize) {
-        let safe = CGSize(width: max(newBounds.width, 320), height: max(newBounds.height, 240))
-        bounds = safe
-        let old = position
-        position = clampToSafeArea(position)
-        let dx = position.x - old.x
-        let dy = position.y - old.y
-        if abs(dx) > 0.001 || abs(dy) > 0.001 {
-            for i in spine.indices {
-                spine[i].x += dx
-                spine[i].y += dy
-            }
-            for i in centerline.indices {
-                centerline[i].x += dx
-                centerline[i].y += dy
-            }
-        }
-        for i in pearls.indices {
-            pearls[i].position = clampToSafeArea(pearls[i].position)
-        }
+    public var creaturePositions: [CGPoint] { [position] }
+
+    public mutating func translate(by offset: CGPoint) {
+        position.shift(by: offset)
+        for i in spine.indices { spine[i].shift(by: offset) }
+        for i in centerline.indices { centerline[i].shift(by: offset) }
     }
 
     public mutating func handleClick(at point: CGPoint, settings: InteractiveWallpaper) {
+        handleClick(at: point, world: CompanionWorld(bounds: bounds), settings: settings)
+    }
+
+    public mutating func step(dt: Double, settings: InteractiveWallpaper) {
+        step(dt: dt, world: CompanionWorld(bounds: bounds), settings: settings)
+    }
+
+    public mutating func handleClick(at point: CGPoint, world: CompanionWorld, settings: InteractiveWallpaper) {
+        self.world = world
         let scale = CompanionMath.scaleFactor(for: settings.size)
         let hitRadius = 48 * scale
         let upperEnd = min(6, spine.count - 1)
@@ -187,7 +186,9 @@ public struct DragonCompanion: Equatable, Sendable {
         pruneLists()
     }
 
-    public mutating func step(dt rawDt: Double, settings: InteractiveWallpaper) {
+    public mutating func step(dt rawDt: Double, world: CompanionWorld, settings: InteractiveWallpaper) {
+        self.world = world
+        guard !world.isFrozen(position) else { return }
         let dt = min(max(rawDt, 0), 0.05)
         guard dt > 0 else { return }
 
@@ -201,10 +202,9 @@ public struct DragonCompanion: Equatable, Sendable {
         pearls.removeAll { $0.age >= 20.0 }
         drawPearls(dt: dt, scale: scale)
 
-        let center = CGPoint(x: bounds.width * 0.5, y: bounds.height * 0.5)
-        let marginX = max(95.0, bounds.width * 0.20)
-        let marginY = max(95.0, bounds.height * 0.20)
-        let minDim = min(bounds.width, bounds.height)
+        let region = world.region(of: position)
+        let center = CGPoint(x: region.midX, y: region.midY)
+        let minDim = min(region.width, region.height)
 
         var desiredAngle = angle
         var targetSpeed = baseSpeed * energy
@@ -249,8 +249,8 @@ public struct DragonCompanion: Equatable, Sendable {
             let lookAheadMin = min(200.0, minDim * 0.28)
             switch skyPattern {
             case .skyWeave:
-                let rx = bounds.width * 0.34
-                let ry = bounds.height * 0.22
+                let rx = region.width * 0.34
+                let ry = region.height * 0.22
                 pathPhase += dt * 0.48
                 var target = CGPoint(
                     x: center.x + sin(pathPhase) * rx * orbitDirection,
@@ -276,8 +276,8 @@ public struct DragonCompanion: Equatable, Sendable {
                 let radialTarget = pull >= 0 ? radial + .pi : radial
                 desiredAngle = CompanionMath.blendAngle(tangent, radialTarget, weight: abs(pull))
             case .cloudDive:
-                let rx = bounds.width * 0.32
-                let ry = bounds.height * 0.28
+                let rx = region.width * 0.32
+                let ry = region.height * 0.28
                 pathPhase += dt * 0.45
                 var target = CGPoint(
                     x: center.x + cos(pathPhase) * rx * orbitDirection,
@@ -294,8 +294,8 @@ public struct DragonCompanion: Equatable, Sendable {
                 // Beats harder into climbs on top of the gravity exchange every pattern now has
                 targetSpeed = baseSpeed * (0.95 - 0.10 * sin(angle)) * energy
             case .serpentFigureEight:
-                let rx = bounds.width * 0.35
-                let ry = bounds.height * 0.26
+                let rx = region.width * 0.35
+                let ry = region.height * 0.26
                 pathPhase += dt * 0.50
                 var target = CGPoint(
                     x: center.x + sin(pathPhase) * rx * orbitDirection,
@@ -312,12 +312,17 @@ public struct DragonCompanion: Equatable, Sendable {
             }
         }
 
+        // Now and then the dragon sails off to another screen
+        if surgeTimer == 0, pearls.isEmpty,
+           let waypoint = roaming.update(dt: dt, position: position, world: world) {
+            desiredAngle = atan2(waypoint.y - position.y, waypoint.x - position.x)
+        }
+
         // Continuous quadratic soft boundary steering field
-        let leftF = max(0, (marginX - position.x) / marginX)
-        let rightF = max(0, (position.x - (bounds.width - marginX)) / marginX)
-        let topF = max(0, (marginY - position.y) / marginY)
-        let bottomF = max(0, (position.y - (bounds.height - marginY)) / marginY)
-        let edgeFactor = min(1.0, hypot(max(leftF, rightF), max(topF, bottomF)))
+        let pressure = world.edgePressure(
+            at: position, in: region, marginX: max(95, region.width * 0.20), marginY: max(95, region.height * 0.20),
+            crossing: roaming.isTravelling || !pearls.isEmpty || surgeTimer > 0)
+        let edgeFactor = min(1.0, hypot(pressure.x, pressure.y))
         if edgeFactor > 0.001 {
             let inward = atan2(center.y - position.y, center.x - position.x)
             desiredAngle = CompanionMath.blendAngle(desiredAngle, inward, weight: edgeFactor * edgeFactor * 0.85)
@@ -383,11 +388,8 @@ public struct DragonCompanion: Equatable, Sendable {
         ripples.removeAll { $0.age >= $0.duration }
 
         for i in particles.indices {
-            particles[i].age += dt
-            particles[i].position.x += particles[i].velocity.x * dt
-            particles[i].position.y += particles[i].velocity.y * dt
-            particles[i].velocity.y += 32 * dt
-            particles[i].velocity.x *= (1.0 - 1.5 * dt)
+            particles[i].advance(dt: dt, gravity: 32)
+            particles[i].velocity.x *= exp(-1.5 * dt)
         }
         particles.removeAll { $0.age >= $0.duration }
         pruneLists()
@@ -495,22 +497,14 @@ public struct DragonCompanion: Equatable, Sendable {
     }
 
     private func clampToSafeArea(_ point: CGPoint) -> CGPoint {
-        let minX = min(75.0, bounds.width * 0.14)
-        let maxX = max(minX, bounds.width - minX)
-        let minY = min(75.0, bounds.height * 0.14)
-        let maxY = max(minY, bounds.height - minY)
-        return CGPoint(
-            x: min(maxX, max(minX, point.x)),
-            y: min(maxY, max(minY, point.y))
-        )
+        world.confine(point) { screen in
+            let y = min(75, screen.height * 0.14)
+            return .init(x: min(75, screen.width * 0.14), top: y, bottom: y)
+        }
     }
 
     private func clampToOuterBounds(_ point: CGPoint) -> CGPoint {
-        let pad = 40.0
-        return CGPoint(
-            x: min(max(pad, point.x), bounds.width - pad),
-            y: min(max(pad, point.y), bounds.height - pad)
-        )
+        world.confine(point) { _ in .init(40) }
     }
 
     private mutating func pruneLists() {

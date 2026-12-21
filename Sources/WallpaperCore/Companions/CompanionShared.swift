@@ -62,3 +62,42 @@ public struct CompanionParticle: Equatable, Sendable {
         self.kind = kind
     }
 }
+
+extension CompanionParticle {
+    /// Ages and moves a particle. Drag pulls its velocity toward `flow` (the surrounding air or
+    /// water) by the same share per second at any frame rate.
+    public mutating func advance(dt: Double, drag: Double = 0, gravity: Double = 0, flow: CGPoint = .zero) {
+        age += dt
+        position.x += velocity.x * dt
+        position.y += velocity.y * dt
+        if drag > 0 {
+            let keep = exp(-drag * dt)
+            velocity.x = flow.x + (velocity.x - flow.x) * keep
+            velocity.y = flow.y + (velocity.y - flow.y) * keep
+        }
+        velocity.y += gravity * dt
+    }
+}
+
+/// What the stage can do with any companion.
+public protocol DesktopCompanion: Sendable {
+    mutating func step(dt: Double, world: CompanionWorld, settings: InteractiveWallpaper)
+    mutating func handleClick(at point: CGPoint, world: CompanionWorld, settings: InteractiveWallpaper)
+    /// Where each creature is, for sending a click to the nearest one.
+    var creaturePositions: [CGPoint] { get }
+    /// Moves everything, to place a companion built for a screen at the origin onto its screen.
+    mutating func translate(by offset: CGPoint)
+}
+
+extension DesktopCompanion {
+    public func distance(to point: CGPoint) -> Double {
+        creaturePositions.map { hypot($0.x - point.x, $0.y - point.y) }.min() ?? .greatestFiniteMagnitude
+    }
+}
+
+extension CGPoint {
+    mutating func shift(by offset: CGPoint) {
+        x += offset.x
+        y += offset.y
+    }
+}
