@@ -137,3 +137,78 @@ import Testing
         #expect(fox.position.x < start.x - 60)
     }
 }
+
+@Suite struct CompanionWaterTests {
+    static let screen = CompanionPointerTests.screen
+
+    @Test func aWavefrontShovesOnlyWhatItIsPassing() {
+        let ripple = CompanionRipple(center: .zero, age: 0.3, duration: 1, maxRadius: 100, push: 600)
+        let front = ripple.radius
+        #expect(ripple.shove(at: CGPoint(x: front, y: 0), dt: 0.1).x > 30)
+        #expect(ripple.shove(at: CGPoint(x: front + 40, y: 0), dt: 0.1) == .zero)
+        #expect(ripple.shove(at: .zero, dt: 0.1) == .zero)
+        #expect(CompanionRipple(center: .zero, age: 0.3, duration: 1, maxRadius: 100)
+            .shove(at: CGPoint(x: front, y: 0), dt: 0.1) == .zero)
+    }
+
+    @Test func koiStayTogetherAndClearOfTheEdges() {
+        let settings = InteractiveWallpaper(style: .koi)
+        var koi = KoiCompanion(bounds: Self.screen.size)
+        var spread = 0.0, samples = 0.0, pinned = 0
+        for step in 0..<(120 * 60) {
+            koi.step(dt: 1.0 / 120, settings: settings)
+            guard step > 120 * 10, step % 60 == 0 else { continue }
+            let points = koi.fish.map(\.position)
+            for point in points {
+                spread += points.map { hypot($0.x - point.x, $0.y - point.y) }.filter { $0 > 0 }.min() ?? 0
+                samples += 1
+                // 20 points from an edge is the hard stop; a fish should turn before meeting it
+                if min(point.x, point.y, Self.screen.width - point.x, Self.screen.height - point.y) < 21 { pinned += 1 }
+            }
+        }
+        #expect(spread / samples < 260, "nearest neighbour averaged \(spread / samples)")
+        #expect(Double(pinned) / samples < 0.02, "pinned to the wall \(pinned) of \(Int(samples))")
+    }
+
+    /// Anything the pointer, the windows and the clicks can do must leave every creature somewhere real.
+    @Test(arguments: [InteractiveWallpaper.Style.fox, .koi, .jellyfish, .butterflies, .dragon])
+    func randomHandlingNeverLosesACreature(style: InteractiveWallpaper.Style) {
+        var random = SystemRandomNumberGenerator()
+        let settings = InteractiveWallpaper(style: style)
+        var population = CompanionPointerTests.population(style)
+        var world = CompanionSurfaceTests.world([])
+        func anywhere() -> CGPoint {
+            CGPoint(x: .random(in: -200...1640, using: &random), y: .random(in: -200...1100, using: &random))
+        }
+        for step in 0..<(120 * 40) {
+            if step % 90 == 0 {
+                world = CompanionSurfaceTests.world((0..<Int.random(in: 0...4, using: &random)).map { n in
+                    CompanionSurfaceTests.window(CGWindowID(n + 1), CGRect(
+                        origin: anywhere(), size: CGSize(width: .random(in: 100...900, using: &random),
+                                                         height: .random(in: 90...600, using: &random))))
+                })
+                world.isSolid = Bool.random(using: &random)
+                world.pointer = Bool.random(using: &random) ? CompanionPointer(
+                    position: anywhere(), velocity: CGPoint(x: .random(in: -4000...4000, using: &random),
+                                                            y: .random(in: -4000...4000, using: &random)),
+                    still: .random(in: 0...3, using: &random)) : nil
+            }
+            if step % 200 == 40 { population.handleClick(at: anywhere(), world: world, settings: settings) }
+            if step % 310 == 0, let first = CompanionPointerTests.positions(population).randomElement() {
+                if population.grab(at: first, settings: settings) { population.drag(to: anywhere()) }
+            }
+            if step % 310 == 100 {
+                population.release(velocity: CGPoint(x: .random(in: -9000...9000, using: &random),
+                                                     y: .random(in: -9000...9000, using: &random)))
+            }
+            population.step(dt: 1.0 / 120, world: world, settings: settings)
+            if step % 30 == 0 {
+                for point in CompanionPointerTests.positions(population) {
+                    #expect(point.x.isFinite && point.y.isFinite, "\(style) at step \(step)")
+                    #expect(Self.screen.insetBy(dx: -60, dy: -60).contains(point) || population.isHolding,
+                            "\(style) left the desk at \(point), step \(step)")
+                }
+            }
+        }
+    }
+}

@@ -230,7 +230,7 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
     public mutating func handleClick(at point: CGPoint, world: CompanionWorld, settings: InteractiveWallpaper) {
         self.world = world
         let scale = FoxCompanion.scaleFactor(for: settings.size)
-        ripples.append(CompanionRipple(center: point, duration: 0.95, maxRadius: 95 * scale, tint: .water))
+        ripples.append(CompanionRipple(center: point, duration: 0.95, maxRadius: 95 * scale, tint: .water, push: 700))
 
         // Check if user clicked on any koi -> startle splash & dart!
         let hitRadius = 46 * scale
@@ -299,6 +299,11 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
         if fish[held].speed > 60 { fish[held].angle = atan2(thrown.y, thrown.x) }
         fish[held].angularVelocity = 0
         fish[held].thrown = 1.2
+        // A hard throw splashes, and the rest of the pond feels it
+        if fish[held].speed > 400 {
+            ripples.append(CompanionRipple(center: fish[held].position, duration: 1.0, maxRadius: 160, tint: .water,
+                                           push: 800))
+        }
     }
 
     public mutating func step(dt rawDt: Double, world: CompanionWorld, settings: InteractiveWallpaper) {
@@ -315,6 +320,11 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
             pellets[i].position.y += sin(pellets[i].driftAngle + pellets[i].age) * 4 * dt
         }
         pellets.removeAll { $0.age >= 16.0 }
+        for i in pellets.indices {
+            let shove = ripples.shove(at: pellets[i].position, dt: dt)
+            pellets[i].position.x += shove.x * 0.2
+            pellets[i].position.y += shove.y * 0.2
+        }
 
         let snapshotFish = fish
         // Heading-target gain (1/s): a pattern's turn-rate wish becomes an angle `rate / gain` ahead
@@ -417,6 +427,26 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
                 }
             }
 
+            // Koi keep company: they match their neighbours' heading and drift back to them
+            if cruising && !fish[i].roaming.isTravelling {
+                var heading = CGPoint.zero, middle = CGPoint.zero, neighbors = 0.0
+                for (j, other) in snapshotFish.enumerated() where j != i
+                    && hypot(other.position.x - fish[i].position.x, other.position.y - fish[i].position.y) < 260 * scale {
+                    heading.x += cos(other.angle)
+                    heading.y += sin(other.angle)
+                    middle.x += other.position.x
+                    middle.y += other.position.y
+                    neighbors += 1
+                }
+                if neighbors > 0 {
+                    desiredAngle = CompanionMath.blendAngle(desiredAngle, atan2(heading.y, heading.x), weight: 0.2)
+                    let dx = middle.x / neighbors - fish[i].position.x, dy = middle.y / neighbors - fish[i].position.y
+                    if hypot(dx, dy) > 140 * scale {
+                        desiredAngle = CompanionMath.blendAngle(desiredAngle, atan2(dy, dx), weight: 0.16)
+                    }
+                }
+            }
+
             // A pointer rushing past scares it; one that rests draws it over to look
             if let pointer = world.pointer, fish[i].splashTimer == 0 {
                 let dx = pointer.position.x - fish[i].position.x, dy = pointer.position.y - fish[i].position.y
@@ -438,12 +468,16 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
 
             // Smooth boundary steering back into pond
             let pos = fish[i].position
+            // Felt from where it will be shortly, so the turn starts early and tightens as it nears
+            let ahead = CGPoint(x: pos.x + fish[i].velocity.x * 0.7, y: pos.y + fish[i].velocity.y * 0.7)
             let pressure = world.edgePressure(
-                at: pos, in: region, marginX: min(75, region.width * 0.14), marginY: min(85, region.height * 0.16),
+                at: ahead, in: region, marginX: min(90, region.width * 0.16), marginY: min(100, region.height * 0.18),
                 crossing: fish[i].roaming.isTravelling || !pellets.isEmpty || fish[i].splashTimer > 0)
-            if pressure.x > 0 || pressure.y > 0 {
+            let wall = min(1.0, hypot(pressure.x, pressure.y))
+            if wall > 0 {
                 let centerAngle = atan2(center.y - pos.y, center.x - pos.x)
-                desiredAngle = CompanionMath.blendAngle(desiredAngle, centerAngle, weight: 0.8)
+                desiredAngle = CompanionMath.blendAngle(desiredAngle, centerAngle, weight: min(0.9, wall * 1.3))
+                if cruising { targetSpeed *= 1 - 0.35 * wall }
             }
 
             // Keep out of windows, and dart clear of one dragged over the pond
@@ -452,6 +486,12 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
                                                         weight: min(0.95, push.strength * 2))
                 fish[i].velocity.x += push.direction.dx * 160 * push.strength * dt
                 fish[i].velocity.y += push.direction.dy * 160 * push.strength * dt
+            }
+
+            if fish[i].thrown == 0 {
+                let shove = ripples.shove(at: pos, dt: dt)
+                fish[i].velocity.x += shove.x
+                fish[i].velocity.y += shove.y
             }
 
             // Yaw: heading error sets a wished turn rate; the body's yaw inertia eases toward it

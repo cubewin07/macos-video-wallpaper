@@ -1054,8 +1054,9 @@ public struct ButterflyCompanion: Equatable, DesktopCompanion {
             let claimedElsewhere = blossoms.contains {
                 $0.id == butterflies[i].claimedBlossomID && !region.contains($0.position)
             }
+            let ahead = CGPoint(x: pos.x + butterflies[i].velocity.x * 0.35, y: pos.y + butterflies[i].velocity.y * 0.35)
             let pressure = world.edgePressure(
-                at: pos, in: region, marginX: max(85, region.width * 0.18), marginY: max(85, region.height * 0.18),
+                at: ahead, in: region, marginX: max(85, region.width * 0.18), marginY: max(85, region.height * 0.18),
                 crossing: butterflies[i].roaming.isTravelling || claimedElsewhere || butterflies[i].scatterTimer > 0)
             let edgeFactor = min(1.0, hypot(pressure.x, pressure.y))
             if edgeFactor > 0.001 && !approachingBlossom {

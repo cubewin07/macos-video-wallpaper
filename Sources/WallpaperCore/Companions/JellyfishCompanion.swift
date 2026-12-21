@@ -259,7 +259,7 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
         }
 
         if recoiledAny {
-            ripples.append(CompanionRipple(center: point, duration: 0.90, maxRadius: 115 * scale, tint: .violet))
+            ripples.append(CompanionRipple(center: point, duration: 0.90, maxRadius: 115 * scale, tint: .violet, push: 420))
             for i in 0..<8 {
                 let ang = Double(i) / 8.0 * 2.0 * .pi
                 let kind: CompanionParticle.Kind = (i % 2 == 0) ? .glow : .bubble
@@ -272,7 +272,7 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
         } else {
             plankton.append(Plankton(position: point, age: 0, driftAngle: Double(plankton.count) * 1.7))
             if plankton.count > 8 { plankton.removeFirst(plankton.count - 8) }
-            ripples.append(CompanionRipple(center: point, duration: 0.95, maxRadius: 86 * scale, tint: .cyan))
+            ripples.append(CompanionRipple(center: point, duration: 0.95, maxRadius: 86 * scale, tint: .cyan, push: 420))
             for i in 0..<4 {
                 let ang = Double(i) * (.pi * 0.5) + 0.3
                 particles.append(CompanionParticle(
@@ -297,6 +297,10 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
         jellies[held].velocity = CompanionHold.clamped(velocity)
         jellies[held].thrown = 1.2
         jellies[held].glowBoost = 1
+        if hypot(velocity.x, velocity.y) > 400 {
+            ripples.append(CompanionRipple(center: jellies[held].position, duration: 1.0, maxRadius: 160, tint: .cyan,
+                                           push: 500))
+        }
     }
 
     public mutating func step(dt rawDt: Double, world: CompanionWorld, settings: InteractiveWallpaper) {
@@ -315,6 +319,9 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
             let water = ambientCurrent(at: plankton[i].position)
             plankton[i].position.x += (water.x + cos(plankton[i].driftAngle + plankton[i].age * 1.2) * 8) * dt
             plankton[i].position.y += (water.y + sin(plankton[i].driftAngle + plankton[i].age * 0.9) * 6) * dt
+            let shove = ripples.shove(at: plankton[i].position, dt: dt)
+            plankton[i].position.x += shove.x * 0.2
+            plankton[i].position.y += shove.y * 0.2
             plankton[i].position = clampToSafeArea(plankton[i].position)
         }
         plankton.removeAll { $0.age >= 18.0 }
@@ -429,8 +436,9 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
 
             // Continuous quadratic boundary steering field (no sharp edge cliff)
             let pos = jellies[i].position
+            let ahead = CGPoint(x: pos.x + jellies[i].velocity.x * 1.2, y: pos.y + jellies[i].velocity.y * 1.2)
             let pressure = world.edgePressure(
-                at: pos, in: region, marginX: max(90, region.width * 0.22), marginY: max(90, region.height * 0.22),
+                at: ahead, in: region, marginX: max(90, region.width * 0.22), marginY: max(90, region.height * 0.22),
                 crossing: jellies[i].roaming.isTravelling || !plankton.isEmpty || jellies[i].recoilTimer > 0)
             let edgeFactor = min(1.0, hypot(pressure.x, pressure.y))
             if edgeFactor > 0.001 {
@@ -481,6 +489,12 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
                 x: water.x + fwdX * dampedFwd + perpX * dampedLat,
                 y: water.y + fwdY * dampedFwd + perpY * dampedLat
             )
+
+            if jellies[i].thrown == 0 {
+                let shove = ripples.shove(at: jellies[i].position, dt: dt)
+                jellies[i].velocity.x += shove.x
+                jellies[i].velocity.y += shove.y
+            }
 
             // The pointer drags water with it
             if let pointer = world.pointer {

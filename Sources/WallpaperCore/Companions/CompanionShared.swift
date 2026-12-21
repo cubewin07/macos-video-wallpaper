@@ -19,13 +19,44 @@ public struct CompanionRipple: Equatable, Sendable {
     public var duration: Double
     public var maxRadius: Double
     public var tint: Tint
+    /// How hard the wavefront shoves what it passes, points per second squared; 0 is only a sight.
+    public var push: Double
 
-    public init(center: CGPoint, age: Double = 0, duration: Double = 0.85, maxRadius: Double = 90, tint: Tint = .gold) {
+    public init(center: CGPoint, age: Double = 0, duration: Double = 0.85, maxRadius: Double = 90, tint: Tint = .gold,
+                push: Double = 0) {
         self.center = center
         self.age = age
         self.duration = duration
         self.maxRadius = maxRadius
         self.tint = tint
+        self.push = push
+    }
+}
+
+extension CompanionRipple {
+    /// The wavefront's radius now: fast at first, then easing out.
+    public var radius: Double {
+        maxRadius * (1 - pow(1 - min(1, max(0, age / max(0.01, duration))), 2.2))
+    }
+
+    /// The velocity a body at `point` gains in `dt` while the wavefront passes it.
+    func shove(at point: CGPoint, dt: Double) -> CGPoint {
+        guard push > 0 else { return .zero }
+        let dx = point.x - center.x, dy = point.y - center.y
+        let distance = hypot(dx, dy)
+        let near = 1 - abs(distance - radius) / 26
+        guard distance > 4, near > 0 else { return .zero }
+        let strength = push * near * max(0, 1 - age / max(0.01, duration)) * dt
+        return CGPoint(x: dx / distance * strength, y: dy / distance * strength)
+    }
+}
+
+extension [CompanionRipple] {
+    func shove(at point: CGPoint, dt: Double) -> CGPoint {
+        reduce(.zero) { total, ripple in
+            let shove = ripple.shove(at: point, dt: dt)
+            return CGPoint(x: total.x + shove.x, y: total.y + shove.y)
+        }
     }
 }
 

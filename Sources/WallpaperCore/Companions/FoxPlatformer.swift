@@ -104,7 +104,11 @@ extension FoxCompanion {
         let kept = clampToSafeArea(position)
         // Bounces off the walls when thrown hard
         if kept.x != position.x { velocity.x = abs(velocity.x) > 500 ? -velocity.x * 0.45 : 0 }
-        if kept.y > position.y && velocity.y < 0 { velocity.y = 0 }
+        // Thrown at the top of the screen, it stops there and drops
+        if kept.y > position.y {
+            position.y = kept.y
+            velocity.y = max(0, velocity.y)
+        }
         position.x = kept.x
 
         if let index = lures.firstIndex(where: {
