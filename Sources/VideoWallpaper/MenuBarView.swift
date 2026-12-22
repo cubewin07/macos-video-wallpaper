@@ -20,6 +20,7 @@ struct MenuBarView: View {
 
     let store: GalleryStore
     let openGallery: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var page: Page?
     /// Pages keep the home page's height, so the popover does not jump.
     @State private var homeHeight: CGFloat = 440
@@ -31,15 +32,22 @@ struct MenuBarView: View {
     }
 
     var body: some View {
-        Group {
+        ZStack(alignment: .top) {
             if let page {
-                detail(page)
+                detail(page).transition(slide(from: 28))
             } else {
-                home.onGeometryChange(for: CGFloat.self, of: \.size.height) { homeHeight = $0 }
+                home.transition(slide(from: -28)).onGeometryChange(for: CGFloat.self, of: \.size.height) { homeHeight = $0 }
             }
         }
+        .animation(.snappy(duration: 0.22), value: page)
         .frame(width: 340)
+        .clipped()
         .font(.callout)
+    }
+
+    /// Pages come from the right and home from the left; with Reduce Motion they only fade.
+    private func slide(from x: CGFloat) -> AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .offset(x: x))
     }
 
     private var home: some View {

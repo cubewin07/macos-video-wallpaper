@@ -127,11 +127,14 @@ struct GalleryView: View {
                     Button("Add Videos…", systemImage: "plus") { store.addVideos() }
                 }
             }
-            switch shelf {
-            case .videos: VideoShelf(store: store)
-            case .companions: CompanionShelf(store: store)
-            case .effects: EffectShelf(store: store, effect: $effect)
+            ZStack(alignment: .top) {
+                switch shelf {
+                case .videos: VideoShelf(store: store).transition(.opacity)
+                case .companions: CompanionShelf(store: store).transition(.opacity)
+                case .effects: EffectShelf(store: store, effect: $effect).transition(.opacity)
+                }
             }
+            .animation(.easeInOut(duration: 0.18), value: shelf)
         }
     }
 }
