@@ -64,7 +64,12 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
         fileprivate mutating func settleBell(toward shape: Double, dt: Double) {
             let omega = 15.0, damping = 0.16
             wobbleVelocity += (omega * omega * (shape - wobble) - 2 * damping * omega * wobbleVelocity) * dt
-            wobble = min(0.32, max(-0.32, wobble + wobbleVelocity * dt))
+            wobble += wobbleVelocity * dt
+            // At its limit a bell gives no further, or knocks would pile up speed behind it
+            if abs(wobble) > 0.32 {
+                wobble = wobble > 0 ? 0.32 : -0.32
+                wobbleVelocity = 0
+            }
         }
         /// Per-joint tentacle velocities (points/s) so filaments trail, sway, and settle with inertia.
         fileprivate var tentacleVelocity: [[CGPoint]]
@@ -637,7 +642,8 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
         jellies[i].position = p
         jellies[i].velocity = v
         let stopped = hypot(v.x - arriving.x, v.y - arriving.y)
-        if stopped > 60 { jellies[i].jolt(stopped) }
+        // Held against the edge it leans there; that is not a knock at every step
+        if stopped > 60, hold?.index != i { jellies[i].jolt(stopped) }
     }
 
     /// Tentacles as inextensible chains with per-joint velocity, sub-stepped at 120 Hz or finer.

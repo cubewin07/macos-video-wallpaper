@@ -250,7 +250,10 @@ extension FoxCompanion {
         if kept.x != position.x { velocity.x *= -0.5 }
         if kept.y != position.y { velocity.y *= -0.5 }
         position = kept
-        if hypot(velocity.x, velocity.y) < 70 {
+        // Let go while it swung, it finishes turning its paws down first
+        let tilt = abs(flipAngle.remainder(dividingBy: 2 * .pi))
+        if hypot(velocity.x, velocity.y) < 70, tilt < 0.05 {
+            spin = 0
             land(impactSpeed: 300, scale: scale)
             isThrown = false
             enter(.idle)

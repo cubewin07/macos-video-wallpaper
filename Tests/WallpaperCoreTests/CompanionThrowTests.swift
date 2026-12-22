@@ -127,6 +127,40 @@ import Testing
         #expect(abs(bloom.jellies[1].wobble) < 0.05)
     }
 
+    @Test func aFoxLetGoWhileSwingingOnAFlatDeskTurnsUprightWithoutASnap() {
+        var world = CompanionWorld(bounds: CGSize(width: 1400, height: 900))
+        world.isSolid = false
+        var fox = FoxCompanion(bounds: CGSize(width: 1400, height: 900))
+        fox.grab(0, at: fox.position)
+        fox.drag(to: CGPoint(x: 1000, y: 400))
+        for _ in 0..<12 { Self.step(&fox, world) }
+        #expect(abs(fox.flipAngle) > 0.3, "swung \(fox.flipAngle)")
+        fox.release(velocity: .zero)
+        var biggest = 0.0, last = fox.flipAngle
+        for _ in 0..<240 {
+            Self.step(&fox, world)
+            biggest = max(biggest, abs(fox.flipAngle - last))
+            last = fox.flipAngle
+        }
+        #expect(biggest < 0.2, "turned \(biggest) in one step")
+        #expect(fox.flipAngle == 0 && fox.activity != .airborne)
+    }
+
+    @Test func aJellyfishHeldAgainstTheEdgeSettlesSoonAfterItIsLetGo() {
+        let world = CompanionWorld(bounds: CGSize(width: 1400, height: 900))
+        let settings = InteractiveWallpaper(style: .jellyfish)
+        var bloom = JellyfishCompanion(bounds: CGSize(width: 1400, height: 900))
+        for i in bloom.jellies.indices { bloom.jellies[i].position = CGPoint(x: 1000, y: 150 + 250 * Double(i)) }
+        bloom.jellies[0].position = CGPoint(x: 120, y: 450)
+        bloom.grab(0, at: CGPoint(x: 120, y: 450))
+        bloom.drag(to: CGPoint(x: 0, y: 450))
+        for _ in 0..<240 { bloom.step(dt: 1.0 / 120, world: world, settings: settings) }
+        #expect(abs(bloom.jellies[0].wobble) < 0.25, "held still, yet \(bloom.jellies[0].wobble) out of shape")
+        bloom.release(velocity: .zero)
+        for _ in 0..<120 { bloom.step(dt: 1.0 / 120, world: world, settings: settings) }
+        #expect(abs(bloom.jellies[0].wobble) < 0.1, "still wobbling \(bloom.jellies[0].wobble)")
+    }
+
     @Test func aThrownFoxBouncesTumblesAndLandsOnItsPaws() {
         let world = CompanionSurfaceTests.world([])
         var fox = FoxCompanion(bounds: Self.screen.size)
