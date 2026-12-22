@@ -22,7 +22,7 @@ final class GalleryStore {
 
     private(set) var displays: [Display] = []
     /// The monitor that "Set on …" applies to.
-    var targetID: String?
+    var targetID: String? { didSet { if targetID != oldValue { lockPreviewID = nil } } }
     private(set) var items: [GalleryItem] = []
     var selectedID: String?
     private(set) var isCatalogUnreadable = false
@@ -52,7 +52,7 @@ final class GalleryStore {
     private(set) var powerConditions = PowerConditions(onBattery: false, thermalState: .nominal)
     /// Monitors paused because windows hide them.
     private(set) var coveredDisplays: Set<String> = []
-    /// The video spread across all monitors, if any.
+    /// The video spread across monitors, if it shows on any now.
     private(set) var panorama: URL?
     var isSpanning: Bool { panorama != nil }
     /// Connected monitors the panorama covers, left to right as listed.
@@ -101,8 +101,11 @@ final class GalleryStore {
     func place(_ item: GalleryItem) {
         guard side == .desktop else { return select(item) }
         guard item.path != nil, !isMissing(item) else { return NSSound.beep() }
-        if isSpanning { span(item) } else if let targetID { setOnDesktop(item, display: targetID) }
+        if targetIsSpanned { span(item) } else if let targetID { setOnDesktop(item, display: targetID) }
     }
+
+    /// The selected monitor shows its part of the panorama, not a video of its own.
+    var targetIsSpanned: Bool { spannedIDs.contains(targetID ?? "") }
 
     /// The one name used for a monitor everywhere: where it stands, or its own name when alone.
     func title(_ display: Display) -> String {
@@ -139,8 +142,14 @@ final class GalleryStore {
             LockScreenChoices(plist: $0, displays: connected, spacesByDisplay: spacesByDisplay)
         }
         aerialNames = (try? model.library.catalog.names()) ?? [:]
-        items = model.settings.gallery(lockVideos: lockVideos, connected: connected)
-        spannedIDs = model.settings.spannedDisplays(connected: connected)
+        // As the player does: a panorama whose file is gone gives way to each monitor's own video
+        var shown = model.settings
+        if let path = shown.panorama, WallpaperScene.Playback.video(URL(fileURLWithPath: path)) == nil {
+            shown.addToLibrary(path)
+            shown.panorama = nil
+        }
+        items = shown.gallery(lockVideos: lockVideos, connected: connected)
+        spannedIDs = shown.spannedDisplays(connected: connected)
         labels = Panorama.labels(displays.map { (id: $0.id, frame: $0.frame) })
         loadSizes()
         if selected == nil { selectedID = nil }
@@ -158,7 +167,7 @@ final class GalleryStore {
         interactive = model.settings.interactive
         powerConditions = model.power.conditions
         coveredDisplays = model.player.coveredDisplays
-        panorama = model.settings.panorama.map { URL(fileURLWithPath: $0) }
+        panorama = spannedIDs.isEmpty ? nil : shown.panorama.map { URL(fileURLWithPath: $0) }
         model.refreshPlayer()
     }
 
@@ -192,7 +201,9 @@ final class GalleryStore {
         if isPaused || (!isSpanned && pausedDisplays.contains(display.id)) { return "Paused" }
         if powerPauses.contains(.heat) { return "Paused while your Mac is hot" }
         if powerPauses.contains(.battery) { return "Paused on battery power" }
-        return coveredDisplays.contains(display.id) ? "Paused, hidden by a full-screen window" : nil
+        // A panorama plays on while any of its monitors can be seen
+        let hidden = isSpanned ? spannedIDs.allSatisfy(coveredDisplays.contains) : coveredDisplays.contains(display.id)
+        return hidden ? "Paused, hidden by a full-screen window" : nil
     }
 
     /// One line on what the desktops do now.
@@ -230,7 +241,7 @@ final class GalleryStore {
     // MARK: - Gallery
 
     func addVideos() {
-        guard let window else { return }
+        guard let window, window.attachedSheet == nil else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.movie, .wallpaperScene]
         panel.allowsMultipleSelection = true
@@ -249,7 +260,8 @@ final class GalleryStore {
         Task {
             let known = Set(items.compactMap(\.path))
             let paths = files.allSatisfy { known.contains($0.path) } ? files.map(\.path) : await add(files)
-            guard let item = items.first(where: { $0.path == paths.last }) else { return }
+            // Nothing playable: a nil here would match a lock screen video, which has no path
+            guard let last = paths.last, let item = items.first(where: { $0.path == last }) else { return }
             if let display { targetID = display.id }
             select(item)
             guard let display, side == .desktop else { return }
@@ -260,7 +272,7 @@ final class GalleryStore {
 
     /// Asks where a moved file is now, and uses it everywhere the old one was.
     func locate(_ item: GalleryItem) {
-        guard let window, let path = item.path else { return }
+        guard let window, window.attachedSheet == nil, let path = item.path else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.movie, .wallpaperScene]
         panel.prompt = "Use This File"
@@ -330,7 +342,7 @@ final class GalleryStore {
         var detail = isStudio ? "The scene was made in the studio, so it is moved to the Trash."
             : "The file itself is not deleted."
         if !item.displays.isEmpty {
-            let names = displays.filter { item.displays.contains($0.id) }.map(\.name)
+            let names = displays.filter { item.displays.contains($0.id) }.map(title)
             detail += names.isEmpty ? " It also stops playing on a disconnected monitor."
                 : " It also stops playing on \(ListFormatter.localizedString(byJoining: names))."
         }
@@ -378,12 +390,15 @@ final class GalleryStore {
         }
     }
 
-    /// Spreads the video across all monitors.
+    /// Puts the video on the spanned monitors, or starts a panorama across all of them.
     func span(_ item: GalleryItem) {
         guard let path = item.path, !isMissing(item) else { return }
+        let isNew = !isSpanning
         save { settings in
             settings.addToLibrary(path)
             settings.panorama = path
+            // Left from a panorama on monitors that are no longer connected
+            if isNew { settings.panoramaDisplays = nil }
         }
     }
 
@@ -755,8 +770,8 @@ final class GalleryStore {
 
     /// Opens the studio for a clip, asking for one when none is given.
     func openStudio(_ source: URL? = nil) {
+        guard let window, window.attachedSheet == nil else { return }
         if let source { return studio = StudioSource(url: source) }
-        guard let window else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.movie]
         panel.prompt = "Choose"

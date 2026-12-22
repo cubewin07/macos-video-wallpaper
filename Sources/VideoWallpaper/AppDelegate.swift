@@ -140,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         case #selector(togglePause):
             item.title = store.isPaused ? "Resume All Monitors" : "Pause All Monitors"
             return store.isPaused || store.playingCount > 0
-        case #selector(addVideos), #selector(newScene):
+        case #selector(addVideos), #selector(newScene), #selector(showSettings):
             // One sheet at a time
             return store.window?.attachedSheet == nil
         default:

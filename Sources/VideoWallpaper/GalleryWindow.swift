@@ -27,6 +27,13 @@ final class GalleryWindow {
                 MainActor.assumeIsolated { store.refresh() }
             }
         }
+        // Its views stay when it closes, so what they were trying on the desktop has to end here.
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [store] _ in
+            MainActor.assumeIsolated {
+                store.previewsBedtime = false
+                store.showsSettings = false
+            }
+        }
         // A lock screen may have been changed in System Settings meanwhile.
         NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [store] _ in
             MainActor.assumeIsolated { store.removeUnusedLockVideos() }

@@ -45,7 +45,6 @@ struct GalleryView: View {
         .frame(minWidth: 920, minHeight: 620)
         // Companions and effects are drawn on the desktop only.
         .onChange(of: store.side) { if store.side == .lockScreen { shelf = .videos } }
-        .onChange(of: store.targetID) { store.lockPreviewID = nil }
         .sheet(item: Binding(get: { store.studio }, set: { store.studio = $0 })) { source in
             StudioView(store: store, source: source.url) { store.studio = nil }
         }
@@ -95,7 +94,7 @@ struct GalleryView: View {
     }
 
     @ViewBuilder private var desktopStatus: some View {
-        if let panorama = store.panorama {
+        if store.targetIsSpanned, let panorama = store.panorama {
             let name = panorama.deletingPathExtension().lastPathComponent
             if let text = store.fitText(panorama.path) {
                 FitLine(store: store, name: name, text: text, isGood: store.fit(panorama.path)?.isGood ?? true)
@@ -225,7 +224,7 @@ private struct MonitorStage: View {
                             spanToggle: store.isSpanning && !showsLockScreen ? (isSpanned, { store.toggleSpan(display.id) }) : nil,
                             lock: showsLockScreen ? lockFace(display) : nil,
                             drop: { store.drop($0, on: display) }) {
-                    if !isSpanned { store.targetID = display.id }
+                    store.targetID = display.id
                 }
                 .frame(width: rect.width - 6, height: rect.height - 6)
                 .position(x: rect.midX, y: rect.midY)

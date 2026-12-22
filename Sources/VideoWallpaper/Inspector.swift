@@ -195,13 +195,13 @@ private struct DesktopPlaces: View {
             VStack(spacing: 6) {
                 if store.isSpanning {
                     PlaceRow(title: store.names(store.spannedIDs), detail: item.path.flatMap(store.fitShort) ?? "Spanned",
-                             isShown: item.isPanorama, isMain: isFront, verb: "Span",
+                             isShown: item.isPanorama, isMain: isFront && store.targetIsSpanned, verb: "Span",
                              set: { store.span(item) }, remove: store.stopSpanning)
                 }
                 ForEach(store.displays.filter { !store.spannedIDs.contains($0.id) }.sorted { $0.number < $1.number }) { display in
                     PlaceRow(title: store.title(display),
                              isShown: item.displays.contains(display.id),
-                             isMain: isFront && !store.isSpanning && display.id == store.targetID,
+                             isMain: isFront && display.id == store.targetID,
                              set: { store.setOnDesktop(item, display: display.id) },
                              remove: { store.clearDesktop(display.id) })
                 }
