@@ -42,6 +42,33 @@ public struct VideoEffects: Codable, Equatable, Sendable {
     }
 }
 
+/// How a video's stored frames are turned or mirrored for showing (a phone held upright stores its
+/// picture sideways). `AVPlayerLayer` applies this itself; frames read from an output come as stored.
+public struct VideoOrientation: Equatable, Sendable {
+    /// From a point of the shown picture to the stored one, both measured from the middle:
+    /// `x' = m.x * x + m.z * y`, `y' = m.y * x + m.w * y`.
+    let toStored: SIMD4<Float>
+
+    public static let upright = VideoOrientation(.identity)
+
+    /// Quarter turns and mirrors; any other transform is drawn as stored.
+    public init(_ preferredTransform: CGAffineTransform) {
+        let t = preferredTransform
+        let determinant = t.a * t.d - t.b * t.c
+        let entries = [t.a, t.b, t.c, t.d]
+        let isQuarterTurn = entries.allSatisfy { abs($0 - $0.rounded()) < 0.01 } && abs(abs(determinant) - 1) < 0.01
+        let back = isQuarterTurn ? t.inverted() : .identity
+        toStored = SIMD4(Float(back.a.rounded()), Float(back.b.rounded()), Float(back.c.rounded()), Float(back.d.rounded()))
+    }
+
+    /// True when the shown picture's width is the stored one's height.
+    public var swapsSides: Bool { toStored.x == 0 }
+
+    public func shownSize(_ stored: CGSize) -> CGSize {
+        swapsSides ? CGSize(width: stored.height, height: stored.width) : stored
+    }
+}
+
 /// Draws a decoded video frame with `VideoEffects` into a Metal texture. Chosen in issue #3 over
 /// Core Image and Core Animation filters (see docs/render-pipeline.md): it reads the decoder's own
 /// 4:2:0 frames, so no conversion is added, and one shader does every effect in one pass.
@@ -77,6 +104,7 @@ public final class FrameRenderer: @unchecked Sendable {
     public func encode(_ buffer: CVPixelBuffer, into target: MTLTexture, videoRect: CGRect,
                        effects: VideoEffects, windowEffect: WindowEffect = .none,
                        interactiveEffect: InteractiveEffect = .none,
+                       orientation: VideoOrientation = .upright,
                        commands: MTLCommandBuffer) -> Bool {
         guard CVPixelBufferGetPlaneCount(buffer) == 2, videoRect.width > 0, videoRect.height > 0 else { return false }
         func plane(_ index: Int, _ format: MTLPixelFormat) -> CVMetalTexture? {
@@ -120,7 +148,8 @@ public final class FrameRenderer: @unchecked Sendable {
             zoom: Float(windowEffect.zoom),
             focusGlow: Float(windowEffect.focusGlow),
             zoomAnchor: SIMD2(Float(windowEffect.zoomAnchor.x), Float(windowEffect.zoomAnchor.y)),
-            focusMode: windowEffect.style == .halo ? 1 : 0
+            focusMode: windowEffect.style == .halo ? 1 : 0,
+            toStored: orientation.toStored
         )
         var interactiveParams = Self.makeInteractiveParams(interactiveEffect)
         encoder.setRenderPipelineState(pipeline)
@@ -146,7 +175,7 @@ public final class FrameRenderer: @unchecked Sendable {
         init(_ objects: [AnyObject]) { self.objects = objects }
     }
 
-    /// Layout-matched to Metal `struct Params` (112 bytes, 16-byte aligned).
+    /// Layout-matched to Metal `struct Params` (128 bytes, 16-byte aligned).
     private struct ShaderParams {
         var origin: SIMD2<Float>
         var size: SIMD2<Float>
@@ -167,6 +196,7 @@ public final class FrameRenderer: @unchecked Sendable {
         var zoomAnchor: SIMD2<Float>
         var focusMode: Float
         var _pad: Float = 0
+        var toStored: SIMD4<Float>
     }
 
     /// Layout-matched to Metal `struct InteractiveParams` (128 bytes, 16-byte aligned).
@@ -235,6 +265,7 @@ public final class FrameRenderer: @unchecked Sendable {
         float2 zoomAnchor;
         float focusMode;
         float _pad;
+        float4 toStored;
     };
     struct InteractiveParams {
         float4 slots[6];
@@ -249,7 +280,9 @@ public final class FrameRenderer: @unchecked Sendable {
     float sparkHash(float2 seed, float salt) {
         return fract(sin(dot(seed, float2(12.9898, 78.233)) + salt * 41.137) * 43758.5453);
     }
-    float3 rgb(texture2d<float> luma, texture2d<float> chroma, sampler s, float2 uv) {
+    float3 rgb(texture2d<float> luma, texture2d<float> chroma, sampler s, float2 shown, float4 m) {
+        float2 c0 = shown - 0.5;
+        float2 uv = float2(m.x * c0.x + m.z * c0.y, m.y * c0.x + m.w * c0.y) + 0.5;
         float y = (luma.sample(s, uv).r - 16.0 / 255) * (255.0 / 219);
         float2 c = (chroma.sample(s, uv).rg - 128.0 / 255) * (255.0 / 224);
         return float3(y + 1.5748 * c.y, y - 0.1873 * c.x - 0.4681 * c.y, y + 1.8556 * c.x);
@@ -377,7 +410,7 @@ public final class FrameRenderer: @unchecked Sendable {
         if (blur > 0.01) {
             // 17-tap staggered dual-ring circular kernel: smooth bokeh without grid ghosting.
             float2 step = blur / p.size;
-            color = rgb(luma, chroma, s, uv) * 0.16;
+            color = rgb(luma, chroma, s, uv, p.toStored) * 0.16;
             // Inner ring (8 taps at radius 0.48, offset by 22.5 deg)
             const float2 inner[8] = {
                 float2( 0.4435,  0.1837), float2( 0.1837,  0.4435),
@@ -393,17 +426,17 @@ public final class FrameRenderer: @unchecked Sendable {
                 float2( 0.0000, -1.0000), float2( 0.7071, -0.7071)
             };
             for (int i = 0; i < 8; i++) {
-                color += rgb(luma, chroma, s, uv + inner[i] * step) * 0.065;
-                color += rgb(luma, chroma, s, uv + outer[i] * step) * 0.04;
+                color += rgb(luma, chroma, s, uv + inner[i] * step, p.toStored) * 0.065;
+                color += rgb(luma, chroma, s, uv + outer[i] * step, p.toStored) * 0.04;
             }
         } else if (dot(chromaDispersion, chromaDispersion) > 1e-10) {
             color = float3(
-                rgb(luma, chroma, s, uv + chromaDispersion).r,
-                rgb(luma, chroma, s, uv).g,
-                rgb(luma, chroma, s, uv - chromaDispersion).b
+                rgb(luma, chroma, s, uv + chromaDispersion, p.toStored).r,
+                rgb(luma, chroma, s, uv, p.toStored).g,
+                rgb(luma, chroma, s, uv - chromaDispersion, p.toStored).b
             );
         } else {
-            color = rgb(luma, chroma, s, uv);
+            color = rgb(luma, chroma, s, uv, p.toStored);
         }
 
         float desat = isHalo ? 0.25 : 0.35;
