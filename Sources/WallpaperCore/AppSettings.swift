@@ -86,14 +86,16 @@ public struct AppSettings: Codable, Equatable, Sendable {
     }
 
     /// The file moved: everything that used the old path uses the new one, which keeps the old one's
-    /// place in the gallery. Its lock screen copy goes along, as the video is the same.
+    /// place in the gallery. Its lock screen copy goes along only under the same file name: another name
+    /// may be another video, and the copy would then show the wrong one.
     public mutating func replace(_ old: String, with new: String) {
         guard old != new else { return }
         library.removeAll { $0 == new }
         if let index = library.firstIndex(of: old) { library[index] = new } else { library.append(new) }
         videos = videos.mapValues { $0 == old ? new : $0 }
         if panorama == old { panorama = new }
-        if let copy = lockScreen.removeValue(forKey: old), lockScreen[new] == nil { lockScreen[new] = copy }
+        let isSameName = URL(fileURLWithPath: old).lastPathComponent == URL(fileURLWithPath: new).lastPathComponent
+        if let copy = lockScreen.removeValue(forKey: old), isSameName, lockScreen[new] == nil { lockScreen[new] = copy }
     }
 
     public static func file(in support: URL) -> URL { support.appending(path: "settings.json") }

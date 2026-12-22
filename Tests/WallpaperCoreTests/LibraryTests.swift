@@ -100,6 +100,13 @@ struct LibraryTests {
         #expect(settings == before)
     }
 
+    @Test func anotherVideoDoesNotInheritTheLockScreenCopy() {
+        var settings = AppSettings(videos: ["A": "/old/a.mov"], library: ["/old/a.mov"], lockScreen: ["/old/a.mov": "ID"])
+        settings.replace("/old/a.mov", with: "/new/other.mov")
+        #expect(settings.videos == ["A": "/new/other.mov"])
+        #expect(settings.lockScreen.isEmpty)
+    }
+
     @Test func removedVideoStaysRemoved() throws {
         try library.restore()
         try library.remove("rain")
