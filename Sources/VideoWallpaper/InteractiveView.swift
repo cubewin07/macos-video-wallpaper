@@ -14,21 +14,22 @@ struct InteractiveControls: View {
                     choice($0)
                 }
             }
-            InteractiveSliders(store: store)
-            if store.interactive.style.isCompanion { CompanionOptions(store: store) }
+            Group {
+                InteractiveSliders(store: store)
+                if store.interactive.style.isCompanion { CompanionOptions(store: store) }
+            }
+            .disabled(!store.interactive.isOn)
             Text(store.interactive.style.hint)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.top, 2)
     }
 
     private func choice(_ style: InteractiveWallpaper.Style) -> some View {
         let selected = store.interactive.style == style
-        return Button {
-            store.setInteractive { $0.style = style }
-        } label: {
+        // Choosing one also turns it on, so a picture never seems to do nothing.
+        return Button { store.use(style) } label: {
             VStack(spacing: 3) {
                 ZStack {
                     PreviewBackdrop()
@@ -43,7 +44,7 @@ struct InteractiveControls: View {
                 .clipShape(RoundedRectangle(cornerRadius: 7))
                 .padding(2)
                 .overlay(RoundedRectangle(cornerRadius: 9)
-                    .strokeBorder(Color.accentColor, lineWidth: 2)
+                    .strokeBorder(store.interactive.isOn ? Color.accentColor : .secondary, lineWidth: 2)
                     .opacity(selected ? 1 : 0))
                 Text(style.title)
                     .font(.caption)
@@ -89,22 +90,11 @@ struct InteractiveSliders: View {
     }
 
     private func row(_ title: String, _ key: WritableKeyPath<InteractiveWallpaper, Double>,
-                     in range: ClosedRange<Double>, text: (Double) -> String) -> some View {
-        let value = min(range.upperBound, max(range.lowerBound, store.interactive[keyPath: key]))
-        return HStack(spacing: 8) {
-            Text(title).font(.caption).frame(width: 64, alignment: .leading)
-            Slider(value: Binding(get: { value },
-                                  set: { new in store.previewInteractive { $0[keyPath: key] = new } }),
-                   in: range) { editing in
-                if !editing { store.commitInteractive() }
-            }
-            .controlSize(.mini)
-            Text(text(value))
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .frame(width: 44, alignment: .trailing)
-        }
+                     in range: ClosedRange<Double>, text: @escaping (Double) -> String) -> some View {
+        SliderRow(title: title, value: Binding(
+            get: { min(range.upperBound, max(range.lowerBound, store.interactive[keyPath: key])) },
+            set: { new in store.previewInteractive { $0[keyPath: key] = new } }),
+            range: range, text: text, commit: store.commitInteractive)
     }
 }
 
@@ -131,12 +121,8 @@ struct CompanionOptions: View {
     }
 
     private func toggle(_ title: String, _ key: WritableKeyPath<InteractiveWallpaper, Bool>, help: String) -> some View {
-        Toggle(isOn: Binding(get: { store.interactive[keyPath: key] },
-                             set: { on in store.setInteractive { $0[keyPath: key] = on } })) {
-            Text(title).frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .toggleStyle(.switch)
-        .controlSize(.mini)
+        SwitchRow(title: title, isOn: Binding(get: { store.interactive[keyPath: key] },
+                                              set: { on in store.setInteractive { $0[keyPath: key] = on } }))
         .help(help)
     }
 }

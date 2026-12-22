@@ -35,6 +35,7 @@ final class GalleryWindow {
 
     func show() {
         store.refresh()
+        store.selectSomething()
         if !window.isVisible { window.center() }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
