@@ -505,8 +505,19 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
                 }
             }
 
+            let start = jellies[i].position
             jellies[i].position.x += jellies[i].velocity.x * dt
             jellies[i].position.y += jellies[i].velocity.y * dt
+            if jellies[i].thrown > 0 {
+                var flying = jellies[i]
+                if world.bounce(&flying.position, &flying.velocity, from: start, radius: flying.bellRadius * scale,
+                                restitution: 0.4) {
+                    flying.glowBoost = 1
+                    jellies[i] = flying
+                    ripples.append(CompanionRipple(center: flying.position, duration: 0.8, maxRadius: 80 * scale,
+                                                   tint: .cyan))
+                }
+            }
 
             // Absorb nearby plankton
             let absorbRadius = jellies[i].bellRadius * 1.15 * scale

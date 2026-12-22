@@ -467,8 +467,10 @@ public struct ButterflyCompanion: Equatable, DesktopCompanion {
             butterfly.thrown = max(0, butterfly.thrown - dt)
             let keep = exp(-2.2 * dt)
             butterfly.velocity = CGPoint(x: butterfly.velocity.x * keep, y: butterfly.velocity.y * keep)
+            let start = butterfly.position
             butterfly.position.x += butterfly.velocity.x * dt
             butterfly.position.y += butterfly.velocity.y * dt
+            _ = world.bounce(&butterfly.position, &butterfly.velocity, from: start, radius: 16, restitution: 0.4)
             let kept = clampToSafeArea(butterfly.position)
             if kept.x != butterfly.position.x { butterfly.velocity.x *= -0.5 }
             if kept.y != butterfly.position.y { butterfly.velocity.y *= -0.5 }

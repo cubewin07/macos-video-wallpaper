@@ -126,6 +126,14 @@ public struct CompanionPopulation: Equatable, Sendable {
 
     public mutating func step(dt: Double, world: CompanionWorld, settings: InteractiveWallpaper) {
         for i in foxes.indices { foxes[i].step(dt: dt, world: world, settings: settings) }
+        let scale = CompanionMath.scaleFactor(for: settings.size)
+        for i in foxes.indices {
+            for j in foxes.indices where j > i {
+                var other = foxes[j]
+                FoxCompanion.meet(&foxes[i], &other, dt: dt, scale: scale)
+                foxes[j] = other
+            }
+        }
         for i in dragons.indices { dragons[i].step(dt: dt, world: world, settings: settings) }
         koi?.step(dt: dt, world: world, settings: settings)
         jellyfish?.step(dt: dt, world: world, settings: settings)
