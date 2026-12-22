@@ -401,8 +401,14 @@ public struct DragonCompanion: Equatable, DesktopCompanion {
             angularVelocity = 0
         } else {
             heldVelocity = .zero
+            let start = position
             position.x += cos(angle) * speed * dt
             position.y += sin(angle) * speed * dt
+            var flight = CGPoint(x: cos(angle) * speed, y: sin(angle) * speed)
+            if thrown > 0, world.bounce(&position, &flight, from: start, radius: 20 * scale) {
+                angle = atan2(flight.y, flight.x)
+                speed = max(baseSpeed * 0.45 * energy, hypot(flight.x, flight.y))
+            }
             let kept = clampToOuterBounds(position)
             if thrown > 0 {
                 if kept.x != position.x { angle = .pi - angle }

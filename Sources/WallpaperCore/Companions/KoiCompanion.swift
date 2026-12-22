@@ -554,8 +554,19 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
             let previousPhase = fish[i].swimPhase
             fish[i].swimPhase += dt * (3.2 + 6.0 * fish[i].tailBeat + fish[i].speed * 0.012)
 
+            let start = fish[i].position
             fish[i].position.x += fish[i].velocity.x * dt
             fish[i].position.y += fish[i].velocity.y * dt
+            if fish[i].thrown > 0 {
+                var flying = fish[i]
+                if world.bounce(&flying.position, &flying.velocity, from: start, radius: 14 * scale) {
+                    flying.angle = atan2(flying.velocity.y, flying.velocity.x)
+                    flying.speed = hypot(flying.velocity.x, flying.velocity.y)
+                    fish[i] = flying
+                    ripples.append(CompanionRipple(center: flying.position, duration: 0.7, maxRadius: 70 * scale,
+                                                   tint: .water))
+                }
+            }
             // Pond walls stop motion into them rather than letting it pile up
             let walled = keptInPond(fish[i].position)
             let bounce = fish[i].thrown > 0 ? -0.5 : 0.0

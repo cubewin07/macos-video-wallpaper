@@ -113,6 +113,12 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
     /// Movement of that surface not yet ridden out.
     var carry = CGPoint.zero
     var caughtInAir = false
+    /// Speed of a window carrying the fox, which it keeps when it comes off.
+    var drift = CGPoint.zero
+    /// Thrown and not yet settled: it bounces and tumbles.
+    var isThrown = false
+    /// Tumbling speed, radians per second.
+    var spin = 0.0
     var enteredLongAgo: Bool { activityTime > 8 }
 
     public init(bounds: CGSize, monitorIndex: Int = 0, seed: UInt64 = 0, variant: Int? = nil) {

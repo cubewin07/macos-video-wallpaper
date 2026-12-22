@@ -28,6 +28,58 @@ extension CompanionWorld {
         ledges.filter { $0.spans(point.x) && $0.y >= point.y - tolerance }.min { $0.y < $1.y }
     }
 
+    /// Where a flying body of `radius` going from `start` to `end` first strikes a window, and the
+    /// side it strikes. Nil on a clear path, or when it starts inside the window.
+    public func collision(from start: CGPoint, to end: CGPoint, radius: CGFloat)
+        -> (point: CGPoint, normal: CGVector)? {
+        guard isSolid else { return nil }
+        let dx = end.x - start.x, dy = end.y - start.y
+        var first: (time: CGFloat, normal: CGVector)?
+        for window in obstacles {
+            // A body let go right beside a window is only stopped by the window itself
+            let grown = window.insetBy(dx: -radius, dy: -radius)
+            let rect = grown.contains(start) ? window : grown
+            guard !rect.contains(start) else { continue }
+            var enter: CGFloat = 0, leave: CGFloat = 1
+            var normal = CGVector.zero
+            for (from, delta, low, high, axis) in [
+                (start.x, dx, rect.minX, rect.maxX, CGVector(dx: 1, dy: 0)),
+                (start.y, dy, rect.minY, rect.maxY, CGVector(dx: 0, dy: 1)),
+            ] {
+                if abs(delta) < 1e-9 {
+                    if from <= low || from >= high { leave = -1 }
+                    continue
+                }
+                let near = ((delta > 0 ? low : high) - from) / delta
+                let far = ((delta > 0 ? high : low) - from) / delta
+                if near >= enter {
+                    enter = near
+                    let sign: CGFloat = delta > 0 ? -1 : 1
+                    normal = CGVector(dx: axis.dx * sign, dy: axis.dy * sign)
+                }
+                leave = min(leave, far)
+            }
+            guard normal != .zero, enter <= leave, enter < first?.time ?? 2 else { continue }
+            first = (enter, normal)
+        }
+        guard let first else { return nil }
+        return (CGPoint(x: start.x + dx * first.time + first.normal.dx * 0.5,
+                        y: start.y + dy * first.time + first.normal.dy * 0.5), first.normal)
+    }
+
+    /// Bounces a thrown body off the window it flew into since `start`. True when it hit one.
+    func bounce(_ position: inout CGPoint, _ velocity: inout CGPoint, from start: CGPoint, radius: CGFloat,
+                restitution: Double = 0.55) -> Bool {
+        guard let hit = collision(from: start, to: position, radius: radius) else { return false }
+        position = hit.point
+        let into = velocity.x * hit.normal.dx + velocity.y * hit.normal.dy
+        if into < 0 {
+            velocity.x -= (1 + restitution) * into * hit.normal.dx
+            velocity.y -= (1 + restitution) * into * hit.normal.dy
+        }
+        return true
+    }
+
     /// The way out of the windows covering `point` (or within `margin` of it), and how urgent it
     /// is in `0...1`. Only exits that stay on a screen count.
     public func obstaclePush(at point: CGPoint, margin: CGFloat) -> (direction: CGVector, strength: Double)? {

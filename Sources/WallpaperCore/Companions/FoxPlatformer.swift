@@ -35,6 +35,8 @@ extension FoxCompanion {
         if let moved {
             let dx = moved.anchor.x - standing.anchor.x, dy = moved.anchor.y - standing.anchor.y
             if hypot(dx, dy) > 400 {
+                // Yanked out from under the paws: too quick to bring the fox along
+                drift = .zero
                 fall()
                 return
             }
@@ -43,6 +45,9 @@ extension FoxCompanion {
         }
         // Windows are only read a few times a second, so ride the move out smoothly
         let share = 1 - exp(-dt * 25)
+        let blend = 1 - exp(-dt * 12)
+        drift.x += (carry.x * share / dt - drift.x) * blend
+        drift.y += (carry.y * share / dt - drift.y) * blend
         position.x += carry.x * share
         carry.x -= carry.x * share
         carry.y -= carry.y * share
@@ -65,7 +70,10 @@ extension FoxCompanion {
     mutating func fall() {
         footing = nil
         carry = .zero
-        velocity.y = 0
+        // Coming off a moving window, it flies on the way the window was going
+        let kept = CompanionHold.clamped(drift)
+        velocity = CGPoint(x: velocity.x + kept.x, y: min(0, kept.y))
+        drift = .zero
         enter(.airborne)
     }
 
@@ -80,6 +88,7 @@ extension FoxCompanion {
         if abs(dx) > 3 { facing = dx >= 0 ? 1 : -1 }
         footing = nil
         carry = .zero
+        drift = .zero
         velocity = CGPoint(x: dx / airtime, y: -rise)
         squashVelocity -= 1.4
         enter(.airborne)
@@ -98,9 +107,19 @@ extension FoxCompanion {
             return
         }
         velocity.y += Self.leapGravity * scale * dt
+        tumble(dt: dt)
         let before = foot(scale)
+        let start = position
         position.x += velocity.x * dt
         position.y += velocity.y * dt
+        // Thrown, it bounces off a window's sides and underside; the top is there to land on
+        if isThrown, let hit = world.collision(from: start, to: position, radius: 18 * scale), hit.normal.dy >= 0 {
+            position = hit.point
+            if hit.normal.dx * velocity.x < 0 { velocity.x *= -0.5 }
+            if hit.normal.dy * velocity.y < 0 { velocity.y *= -0.3 }
+            spin *= -0.6
+            spawnBurst(at: hit.point, count: 3, kind: .star, speed: 60 * scale, size: 9 * scale)
+        }
         let kept = clampToSafeArea(position)
         // Bounces off the walls when thrown hard
         if kept.x != position.x { velocity.x = abs(velocity.x) > 500 ? -velocity.x * 0.45 : 0 }
@@ -128,6 +147,18 @@ extension FoxCompanion {
         let ground = crossed ?? CompanionLedge(id: 0, minX: region.minX, maxX: region.maxX, y: floor,
                                                anchor: region.origin)
         let impact = velocity.y
+        if isThrown && impact > 620 * scale {
+            // Hits hard enough to come up again, lower each time
+            position.y = ground.y - Self.footDrop * scale
+            velocity = CGPoint(x: velocity.x * 0.72, y: -impact * 0.36)
+            spin *= 0.5
+            land(impactSpeed: impact, scale: scale)
+            spawnBurst(at: CGPoint(x: position.x, y: ground.y - 4), count: 4, kind: .dust,
+                       speed: 55 * scale, size: 10 * scale)
+            return
+        }
+        isThrown = false
+        spin = 0
         footing = ground
         position.y = ground.y - Self.footDrop * scale
         velocity = CGPoint(x: velocity.x * 0.35, y: 0)
@@ -135,6 +166,57 @@ extension FoxCompanion {
         let happy = caughtInAir
         caughtInAir = false
         enter(!lures.isEmpty ? .running : (happy ? .celebrating : .idle))
+    }
+
+    /// Spins with the throw, then turns its paws down again on the way to the ground, as cats do.
+    private mutating func tumble(dt: Double) {
+        guard isThrown else { return }
+        if velocity.y > 0 {
+            let upright = (flipAngle / (2 * .pi)).rounded() * 2 * .pi
+            let omega = 16.0
+            spin += (omega * omega * (upright - flipAngle) - 2 * omega * spin) * dt
+        }
+        flipAngle += spin * dt
+    }
+
+    /// Two foxes on the same ground make room for each other, and one that is thrown bowls the
+    /// other over.
+    static func meet(_ a: inout FoxCompanion, _ b: inout FoxCompanion, dt: Double, scale: Double) {
+        let dx = a.position.x - b.position.x, dy = a.position.y - b.position.y
+        let reach = 58 * scale
+        guard a.hold == nil, b.hold == nil, hypot(dx, dy) < reach,
+              !a.world.isFrozen(a.position), !b.world.isFrozen(b.position) else { return }
+        let side: Double = dx == 0 ? 1 : (dx > 0 ? 1 : -1)
+        let closing = (a.velocity.x - b.velocity.x) * side
+        if a.isThrown != b.isThrown, closing < -260 {
+            if a.isThrown { a.bowl(over: &b, towards: -side) } else { b.bowl(over: &a, towards: side) }
+            return
+        }
+        let settled = [a.activity, b.activity].allSatisfy { $0 != .airborne && $0 != .pouncing }
+        guard settled, abs(dy) < 30 * scale else { return }
+        // A sleeper stays put and the other steps round it
+        let push = side * (reach - abs(dx)) * min(1, dt * 6)
+        a.sidle(by: a.activity == .sleeping ? 0 : push / 2)
+        b.sidle(by: b.activity == .sleeping ? 0 : -push / 2)
+    }
+
+    private mutating func bowl(over other: inout FoxCompanion, towards side: Double) {
+        let speed = min(700, abs(velocity.x) * 0.6)
+        velocity.x *= -0.35
+        other.footing = nil
+        other.carry = .zero
+        other.idleSinceClick = 0
+        other.enter(.airborne)
+        other.velocity = CGPoint(x: side * speed, y: world.isSolid ? -420 : 0)
+        other.isThrown = true
+        other.spin = side * 6
+        other.spawnBurst(at: other.position, count: 4, kind: .star, speed: 80, size: 11)
+    }
+
+    private mutating func sidle(by dx: Double) {
+        var x = position.x + dx
+        if let footing { x = min(max(x, footing.minX + 2), max(footing.minX + 2, footing.maxX - 2)) }
+        position = clampToSafeArea(CGPoint(x: x, y: position.y))
     }
 
     /// Thrown on a flat desk, seen from above: it slides to a stop, bouncing off the edges.
@@ -149,6 +231,7 @@ extension FoxCompanion {
         position = kept
         if hypot(velocity.x, velocity.y) < 70 {
             land(impactSpeed: 300, scale: scale)
+            isThrown = false
             enter(.idle)
         }
     }
@@ -161,6 +244,10 @@ extension FoxCompanion {
         guard hold != nil else { return }
         hold = nil
         velocity = CompanionHold.clamped(hand)
+        let force = hypot(velocity.x, velocity.y)
+        isThrown = force > 250
+        // Only a throw with some air under it leaves time to turn over
+        spin = world.isSolid && velocity.y < -250 ? (velocity.x >= 0 ? 1 : -1) * min(16, force / 90) : 0
         idleSinceClick = 0
     }
 
@@ -168,6 +255,10 @@ extension FoxCompanion {
     mutating func liftOff() {
         footing = nil
         carry = .zero
+        drift = .zero
+        isThrown = false
+        spin = 0
+        flipAngle = 0
         lures = []
         idleSinceClick = 0
         enter(.airborne)
