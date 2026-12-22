@@ -25,6 +25,20 @@ struct InteractiveWallpaperTests {
         #expect(legacySettings.interactive == standard)
     }
 
+    @Test func usingAStyleTurnsItOnAndOnlyItOff() {
+        var settings = InteractiveWallpaper(style: .fox, variant: 0)
+        settings.use(.koi)
+        #expect(settings.isOn && settings.style == .koi && settings.variant == 0)
+        // Turning off one that is not running leaves the running one alone
+        settings.use(.fox, on: false)
+        #expect(settings.isOn && settings.style == .koi)
+        settings.use(.koi, on: false)
+        #expect(!settings.isOn && settings.style == .koi)
+        // A click effect has no coats, so an old choice must not linger
+        settings.use(.ripple)
+        #expect(settings.isOn && settings.variant == nil)
+    }
+
     @Test func quartzPointConvertsPrimaryAndSecondaryDisplays() {
         // Primary display 1920x1080: AppKit bottom-left (0, 0) -> Quartz bottom-left (0, 1080).
         #expect(InteractiveWallpaper.quartzPoint(fromAppKit: CGPoint(x: 500, y: 200), primaryHeight: 1080)

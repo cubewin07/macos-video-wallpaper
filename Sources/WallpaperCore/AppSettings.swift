@@ -85,6 +85,17 @@ public struct AppSettings: Codable, Equatable, Sendable {
         lockScreen[path] = nil
     }
 
+    /// The file moved: everything that used the old path uses the new one, which keeps the old one's
+    /// place in the gallery. Its lock screen copy goes along, as the video is the same.
+    public mutating func replace(_ old: String, with new: String) {
+        guard old != new else { return }
+        library.removeAll { $0 == new }
+        if let index = library.firstIndex(of: old) { library[index] = new } else { library.append(new) }
+        videos = videos.mapValues { $0 == old ? new : $0 }
+        if panorama == old { panorama = new }
+        if let copy = lockScreen.removeValue(forKey: old), lockScreen[new] == nil { lockScreen[new] = copy }
+    }
+
     public static func file(in support: URL) -> URL { support.appending(path: "settings.json") }
 
     /// A missing file gives empty settings. An unreadable one is moved aside, not overwritten.
