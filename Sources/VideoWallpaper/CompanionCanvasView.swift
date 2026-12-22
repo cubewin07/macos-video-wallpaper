@@ -531,10 +531,13 @@ final class CompanionCanvasView: NSView {
         let motionFactor = isLeaping ? 1.0 : min(1.0, speedMag / 140.0)
         let bodyBob = isMobile ? sin(fox.stridePhase * 2) * 1.4 * motionFactor : breath * 0.65
 
-        let hindFarPose = isLeaping ? 0.55 : (isMobile ? sin(fox.stridePhase + 2.65) * 0.62 * motionFactor : -0.15)
-        let frontFarPose = isLeaping ? -0.58 : (isMobile ? sin(fox.stridePhase) * 0.62 * motionFactor : 0.06)
-        let hindNearPose = isLeaping ? 0.42 : (isMobile ? sin(fox.stridePhase + 3.20) * 0.62 * motionFactor : 0.12)
-        let frontNearPose = isLeaping ? -0.45 : (isMobile ? sin(fox.stridePhase + 0.55) * 0.62 * motionFactor : -0.05)
+        // Hanging from the hand, the legs dangle and paddle a little
+        let isHeld = fox.hold != nil
+        let paddle = sin(fox.stridePhase) * 0.2
+        let hindFarPose = isHeld ? 0.20 + paddle : isLeaping ? 0.55 : (isMobile ? sin(fox.stridePhase + 2.65) * 0.62 * motionFactor : -0.15)
+        let frontFarPose = isHeld ? -0.16 - paddle : isLeaping ? -0.58 : (isMobile ? sin(fox.stridePhase) * 0.62 * motionFactor : 0.06)
+        let hindNearPose = isHeld ? 0.05 - paddle : isLeaping ? 0.42 : (isMobile ? sin(fox.stridePhase + 3.20) * 0.62 * motionFactor : 0.12)
+        let frontNearPose = isHeld ? -0.04 + paddle : isLeaping ? -0.45 : (isMobile ? sin(fox.stridePhase + 0.55) * 0.62 * motionFactor : -0.05)
 
         // 1. Far legs
         drawTaperedFoxLeg(at: CGPoint(x: -18, y: 9 + bodyBob), thighAngle: hindFarPose, isHind: true, darker: true, palette: palette, in: ctx)

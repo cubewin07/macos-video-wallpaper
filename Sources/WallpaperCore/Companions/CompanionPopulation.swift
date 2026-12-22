@@ -54,8 +54,15 @@ public struct CompanionPopulation: Equatable, Sendable {
         }
     }
 
-    private enum Kind: Equatable, Sendable {
+    fileprivate enum Kind: Equatable, Sendable {
         case fox, koi, jellyfish, butterflies, dragon
+    }
+
+    /// One creature, wherever it has moved to since it was found.
+    public struct Creature: Equatable, Sendable {
+        fileprivate var kind: Kind
+        fileprivate var companion: Int
+        fileprivate var number: Int
     }
 
     /// Which companion is in the hand.
@@ -64,36 +71,49 @@ public struct CompanionPopulation: Equatable, Sendable {
     public var isHolding: Bool { holding != nil }
 
     /// The creature that would be picked up at `point`.
-    private func target(at point: CGPoint, scale: Double) -> (kind: Kind, companion: Int, creature: Int)? {
+    public func creature(at point: CGPoint, settings: InteractiveWallpaper) -> Creature? {
+        let scale = CompanionMath.scaleFactor(for: settings.size)
         for (n, fox) in foxes.enumerated() {
-            if let i = fox.grabbable(at: point, scale: scale) { return (.fox, n, i) }
+            if let i = fox.grabbable(at: point, scale: scale) { return Creature(kind: .fox, companion: n, number: i) }
         }
         for (n, dragon) in dragons.enumerated() {
-            if let i = dragon.grabbable(at: point, scale: scale) { return (.dragon, n, i) }
+            if let i = dragon.grabbable(at: point, scale: scale) { return Creature(kind: .dragon, companion: n, number: i) }
         }
-        if let i = koi?.grabbable(at: point, scale: scale) { return (.koi, 0, i) }
-        if let i = jellyfish?.grabbable(at: point, scale: scale) { return (.jellyfish, 0, i) }
-        if let i = butterflies?.grabbable(at: point, scale: scale) { return (.butterflies, 0, i) }
+        if let i = koi?.grabbable(at: point, scale: scale) { return Creature(kind: .koi, companion: 0, number: i) }
+        if let i = jellyfish?.grabbable(at: point, scale: scale) { return Creature(kind: .jellyfish, companion: 0, number: i) }
+        if let i = butterflies?.grabbable(at: point, scale: scale) { return Creature(kind: .butterflies, companion: 0, number: i) }
         return nil
     }
 
+    /// Any one creature, for previews.
+    public var firstCreature: Creature? {
+        let kinds: [(Kind, Bool)] = [(.fox, !foxes.isEmpty), (.dragon, !dragons.isEmpty), (.koi, koi != nil),
+                                     (.jellyfish, jellyfish != nil), (.butterflies, butterflies != nil)]
+        return kinds.first { $0.1 }.map { Creature(kind: $0.0, companion: 0, number: 0) }
+    }
+
     public func canGrab(at point: CGPoint, settings: InteractiveWallpaper) -> Bool {
-        target(at: point, scale: CompanionMath.scaleFactor(for: settings.size)) != nil
+        creature(at: point, settings: settings) != nil
     }
 
     /// Picks up the creature under `point`. False when there is none.
     @discardableResult
     public mutating func grab(at point: CGPoint, settings: InteractiveWallpaper) -> Bool {
-        guard let found = target(at: point, scale: CompanionMath.scaleFactor(for: settings.size)) else { return false }
+        guard let found = creature(at: point, settings: settings) else { return false }
+        grab(found, at: point)
+        return true
+    }
+
+    /// Picks up a creature found earlier, even if it has moved on; it is drawn to `point`.
+    public mutating func grab(_ found: Creature, at point: CGPoint) {
         holding = (found.kind, found.companion)
         switch found.kind {
-        case .fox: foxes[found.companion].grab(found.creature, at: point)
-        case .dragon: dragons[found.companion].grab(found.creature, at: point)
-        case .koi: koi?.grab(found.creature, at: point)
-        case .jellyfish: jellyfish?.grab(found.creature, at: point)
-        case .butterflies: butterflies?.grab(found.creature, at: point)
+        case .fox: foxes[found.companion].grab(found.number, at: point)
+        case .dragon: dragons[found.companion].grab(found.number, at: point)
+        case .koi: koi?.grab(found.number, at: point)
+        case .jellyfish: jellyfish?.grab(found.number, at: point)
+        case .butterflies: butterflies?.grab(found.number, at: point)
         }
-        return true
     }
 
     public mutating func drag(to point: CGPoint) {

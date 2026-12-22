@@ -115,6 +115,7 @@ final class CompanionStage: NSObject {
         let groups = settings.roams ? [Array(screens.indices)] : screens.indices.map { [$0] }
         if birth != born || scenes.count != groups.count {
             born = birth
+            dropHand()
             scenes = groups.map { group in
                 let homes = group.compactMap { index -> CompanionPopulation.Home? in
                     let (id, _, bounds) = screens[index]
@@ -143,7 +144,7 @@ final class CompanionStage: NSObject {
                                                    settings: settings)
                     view.wantsLayer = true
                     entry.window.contentView = view
-                    entry.window.orderFront(nil)
+                    fadeIn(entry.window)
                     entries[id]?.view = view
                     if linkHost !== view { invalidateLink() }
                 }
@@ -154,7 +155,7 @@ final class CompanionStage: NSObject {
         let anyPlaying = worldScreens.contains(where: \.isActive)
         if !anyPlaying {
             lastTick = nil
-            grabber.orderOut(nil)
+            dropHand()
         }
         link?.isPaused = !anyPlaying
     }
@@ -177,7 +178,7 @@ final class CompanionStage: NSObject {
     private func followPointer(dt: Double) {
         guard settings.followsCursor else {
             for scene in scenes { scene.world.pointer = nil }
-            grabber.orderOut(nil)
+            dropHand()
             return
         }
         let mouse = NSEvent.mouseLocation
@@ -200,11 +201,11 @@ final class CompanionStage: NSObject {
     private func press(at appKit: NSPoint) {
         let point = quartz(appKit)
         guard let scene = scenes.first(where: { $0.world.screens.contains { $0.frame.contains(point) } }) else { return }
-        hand = CompanionHand(pressing: point, in: scene)
+        hand = CompanionHand(pressing: point, in: scene, settings: settings)
     }
 
     private func dragHeld(to appKit: NSPoint) {
-        hand?.move(to: quartz(appKit), settings: settings)
+        hand?.move(to: quartz(appKit))
     }
 
     private func letGo(at appKit: NSPoint) {
@@ -215,18 +216,43 @@ final class CompanionStage: NSObject {
         redraw()
     }
 
-    func stop() {
-        grabber.orderOut(nil)
+    /// Ends a press whose release will never come: hiding the panel takes the button up with it.
+    private func dropHand() {
+        hand?.cancel()
         hand = nil
+        grabber.orderOut(nil)
+    }
+
+    func stop() {
+        dropHand()
         pointer.reset()
         invalidateLink()
         lastTick = nil
-        entries.values.forEach { $0.window.close() }
+        entries.values.forEach { fadeOut($0.window) }
         entries = [:]
         scenes = []
         born = nil
         displaySlots = [:]
         clock.reset()
+    }
+
+    /// Creatures come and go softly instead of popping in and out.
+    private func fadeIn(_ window: NSWindow) {
+        window.alphaValue = 0
+        window.orderFront(nil)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.6
+            window.animator().alphaValue = 1
+        }
+    }
+
+    private func fadeOut(_ window: NSWindow) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.35
+            window.animator().alphaValue = 0
+        } completionHandler: {
+            MainActor.assumeIsolated { window.close() }
+        }
     }
 
     private func invalidateLink() {

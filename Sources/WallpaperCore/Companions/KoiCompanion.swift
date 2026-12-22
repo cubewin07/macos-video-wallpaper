@@ -335,7 +335,7 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
                                    shoal.reduce(0.0) { $0 + cos($1.angle) })
 
         for i in fish.indices {
-            guard !world.isFrozen(fish[i].position) else { continue }
+            guard (hold?.index == i || !world.isFrozen(fish[i].position)) else { continue }
             let region = world.region(of: fish[i].position)
             let center = CGPoint(x: region.midX, y: region.midY)
             let minDim = min(region.width, region.height)
@@ -624,7 +624,7 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
         }
 
         resolveBodyContacts(scale: scale, dt: dt)
-        for i in fish.indices where !world.isFrozen(fish[i].position) { updateSpine(of: i, scale: scale) }
+        for i in fish.indices where (hold?.index == i || !world.isFrozen(fish[i].position)) { updateSpine(of: i, scale: scale) }
 
         for i in ripples.indices { ripples[i].age += dt }
         ripples.removeAll { $0.age >= $0.duration }
@@ -720,6 +720,14 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
                     fish[b].position.y -= ny * push
                     let closing = (fish[a].velocity.x - fish[b].velocity.x) * nx
                         + (fish[a].velocity.y - fish[b].velocity.y) * ny
+                    // One thrown or swung into the school sends whoever it strikes darting off
+                    for (striker, struck, side) in [(a, b, -1.0), (b, a, 1.0)]
+                    where closing < -220 && (fish[striker].thrown > 0 || hold?.index == striker)
+                        && hold?.index != struck && fish[struck].splashTimer == 0 {
+                        fish[struck].splashTimer = 0.8
+                        fish[struck].escapeHeading = atan2(ny * side, nx * side)
+                        ripples.append(CompanionRipple(center: pb, duration: 0.7, maxRadius: 70 * scale, tint: .water))
+                    }
                     if closing < 0 {
                         fish[a].velocity.x -= nx * closing * 0.5
                         fish[a].velocity.y -= ny * closing * 0.5
@@ -729,7 +737,7 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
                 }
             }
         }
-        for i in fish.indices where !world.isFrozen(fish[i].position) {
+        for i in fish.indices where (hold?.index == i || !world.isFrozen(fish[i].position)) {
             fish[i].position = keptInPond(fish[i].position)
         }
     }

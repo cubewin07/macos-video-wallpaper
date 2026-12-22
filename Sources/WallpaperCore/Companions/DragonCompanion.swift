@@ -208,7 +208,8 @@ public struct DragonCompanion: Equatable, DesktopCompanion {
 
     public mutating func step(dt rawDt: Double, world: CompanionWorld, settings: InteractiveWallpaper) {
         self.world = world
-        guard !world.isFrozen(position) else { return }
+        // One in the hand is moved by it even over a paused monitor, so it can be brought back
+        guard hold != nil || !world.isFrozen(position) else { return }
         let dt = min(max(rawDt, 0), 0.05)
         guard dt > 0 else { return }
 

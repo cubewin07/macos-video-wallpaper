@@ -86,6 +86,13 @@ enum Snapshots {
                 run(seconds)
                 write(view, over: windows, to: folder.appendingPathComponent("\(style.rawValue)-\(index).png"))
             }
+            // Swung to the right by the hand
+            guard let creature = scene.population.firstCreature else { continue }
+            scene.population.grab(creature, at: CGPoint(x: 300, y: 200))
+            run(1.5)
+            scene.population.drag(to: CGPoint(x: 900, y: 200))
+            run(0.12)
+            write(view, over: windows, to: folder.appendingPathComponent("\(style.rawValue)-held.png"))
         }
     }
 

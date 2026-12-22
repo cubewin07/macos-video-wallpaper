@@ -54,6 +54,18 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
         fileprivate var orbit = 1.0
         fileprivate var roaming = CompanionRoaming()
         fileprivate var thrown = 0.0
+        /// How far the soft bell is knocked out of shape: above 0 flattened, below 0 drawn out.
+        public private(set) var wobble = 0.0
+        private var wobbleVelocity = 0.0
+
+        /// A knock at `speed` points per second sets the bell wobbling.
+        fileprivate mutating func jolt(_ speed: Double) { wobbleVelocity += min(7, speed / 90) }
+
+        fileprivate mutating func settleBell(toward shape: Double, dt: Double) {
+            let omega = 15.0, damping = 0.16
+            wobbleVelocity += (omega * omega * (shape - wobble) - 2 * damping * omega * wobbleVelocity) * dt
+            wobble = min(0.32, max(-0.32, wobble + wobbleVelocity * dt))
+        }
         /// Per-joint tentacle velocities (points/s) so filaments trail, sway, and settle with inertia.
         fileprivate var tentacleVelocity: [[CGPoint]]
 
@@ -330,7 +342,7 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
         var jetPulses = [Double](repeating: 0, count: jellies.count)
 
         for i in jellies.indices {
-            guard !world.isFrozen(jellies[i].position) else { continue }
+            guard (hold?.index == i || !world.isFrozen(jellies[i].position)) else { continue }
             let region = world.region(of: jellies[i].position)
             let center = CGPoint(x: region.midX, y: region.midY)
             let minDim = min(region.width, region.height)
@@ -339,11 +351,20 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
             if let hold, hold.index == i {
                 var held = jellies[i]
                 hold.follow(&held.position, &held.velocity, dt: dt)
+                // Led by its bell, which is drawn out by the pull
+                let pulled = hypot(held.velocity.x, held.velocity.y)
+                if pulled > 80 {
+                    let way = atan2(held.velocity.y, held.velocity.x)
+                    held.heading += atan2(sin(way - held.heading), cos(way - held.heading)) * min(1, dt * 5)
+                }
+                held.angularVelocity = 0
+                held.settleBell(toward: -min(0.22, pulled / 4000), dt: dt)
                 jellies[i] = held
                 jellies[i].pulsePhase += dt * jellies[i].pulseSpeed * 2
                 jellies[i].glowBoost = 1
                 continue
             }
+            jellies[i].settleBell(toward: 0, dt: dt)
             jellies[i].glowBoost = max(0, jellies[i].glowBoost - dt * 0.85)
             if jellies[i].recoilTimer > 0 {
                 jellies[i].recoilTimer = max(0, jellies[i].recoilTimer - dt)
@@ -513,6 +534,7 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
                 if world.bounce(&flying.position, &flying.velocity, from: start, radius: flying.bellRadius * scale,
                                 restitution: 0.4) {
                     flying.glowBoost = 1
+                    flying.jolt(hypot(flying.velocity.x, flying.velocity.y) * 1.5)
                     jellies[i] = flying
                     ripples.append(CompanionRipple(center: flying.position, duration: 0.8, maxRadius: 80 * scale,
                                                    tint: .cyan))
@@ -540,7 +562,7 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
 
         resolveBellContacts(scale: scale, dt: dt)
         for i in jellies.indices {
-            guard !world.isFrozen(jellies[i].position) else { continue }
+            guard (hold?.index == i || !world.isFrozen(jellies[i].position)) else { continue }
             reboundFromWalls(i)
             updateTentacles(for: i, dt: dt, scale: scale, jetPulse: jetPulses[i], energy: energy)
         }
@@ -576,6 +598,18 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
                 jellies[b].position.y -= ny * push
                 let closing = (jellies[a].velocity.x - jellies[b].velocity.x) * nx
                     + (jellies[a].velocity.y - jellies[b].velocity.y) * ny
+                if closing < -40 {
+                    jellies[a].jolt(-closing)
+                    jellies[b].jolt(-closing)
+                }
+                // Struck by one that was thrown or swung, a jelly is sent drifting too
+                let isBlow = jellies[a].thrown > 0 || jellies[b].thrown > 0 || hold?.index == a || hold?.index == b
+                if isBlow, closing < -220 {
+                    for struck in [a, b] {
+                        jellies[struck].thrown = max(jellies[struck].thrown, 0.7)
+                        jellies[struck].glowBoost = 1
+                    }
+                }
                 if closing < 0 {
                     // Restitution 0.3: mostly absorbed by the soft bells
                     let impulse = -closing * (1.0 + 0.3) * 0.5
@@ -593,6 +627,7 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
         let restitution = 0.4
         let p = world.confine(jellies[i].position) { _ in .init(35) }
         var v = jellies[i].velocity
+        let arriving = v
         if p.x > jellies[i].position.x && v.x < 0 || p.x < jellies[i].position.x && v.x > 0 {
             v.x = -v.x * restitution
         }
@@ -601,6 +636,8 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
         }
         jellies[i].position = p
         jellies[i].velocity = v
+        let stopped = hypot(v.x - arriving.x, v.y - arriving.y)
+        if stopped > 60 { jellies[i].jolt(stopped) }
     }
 
     /// Tentacles as inextensible chains with per-joint velocity, sub-stepped at 120 Hz or finer.

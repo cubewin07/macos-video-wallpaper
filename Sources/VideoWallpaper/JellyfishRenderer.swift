@@ -171,8 +171,8 @@ extension CompanionCanvasView {
         ctx.saveGState()
         ctx.translateBy(x: jelly.position.x, y: jelly.position.y)
         ctx.rotate(by: jelly.heading + .pi * 0.5)
-        let radialScale = 1.0 - 0.18 * contraction
-        let axialScale = 1.0 + 0.15 * contraction
+        let radialScale = (1.0 - 0.18 * contraction) * (1 + jelly.wobble)
+        let axialScale = (1.0 + 0.15 * contraction) * (1 - jelly.wobble)
         ctx.scaleBy(x: CGFloat(radialScale), y: CGFloat(axialScale))
 
         let bell = CGMutablePath()

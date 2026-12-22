@@ -7,24 +7,35 @@ import WallpaperCore
 struct CompanionHand {
     let scene: CompanionScene
     private let start: CGPoint
+    /// Found when the button went down: a running fox has left the spot before a drag shows itself.
+    private let creature: CompanionPopulation.Creature?
     private var isDrag = false
     private var samples: [(point: CGPoint, time: CFTimeInterval)]
 
-    init(pressing point: CGPoint, in scene: CompanionScene) {
+    init(pressing point: CGPoint, in scene: CompanionScene, settings: InteractiveWallpaper) {
         self.scene = scene
         start = point
+        creature = scene.population.creature(at: point, settings: settings)
         samples = [(point, CACurrentMediaTime())]
     }
 
-    mutating func move(to point: CGPoint, settings: InteractiveWallpaper) {
+    mutating func move(to point: CGPoint) {
         if !isDrag, hypot(point.x - start.x, point.y - start.y) > 4 {
-            isDrag = scene.population.grab(at: start, settings: settings)
+            if let creature {
+                scene.population.grab(creature, at: point)
+                isDrag = true
+            }
         }
         guard isDrag else { return }
         scene.population.drag(to: point)
         let now = CACurrentMediaTime()
         samples.append((point, now))
         samples.removeAll { now - $0.time > 0.1 }
+    }
+
+    /// The press ended without a release (playback paused, the switch went off): lets go gently.
+    func cancel() {
+        if isDrag { scene.population.release(velocity: .zero) }
     }
 
     /// Throws what is held, or passes the press on as a click.
