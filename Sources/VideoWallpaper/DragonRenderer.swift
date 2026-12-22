@@ -131,7 +131,7 @@ extension CompanionCanvasView {
 
     func drawDragon(_ dragon: DragonCompanion, scale: Double, in ctx: CGContext) {
         let palette = DragonPalette.palette(for: dragon.element)
-        drawDragonTrail(dragon.trail, palette: palette, scale: scale, in: ctx)
+        drawDragonTrail(dragon.trail + (dragon.spine.last.map { [.init(position: $0, velocity: .zero)] } ?? []), palette: palette, scale: scale, in: ctx)
 
         let spine = dragon.spine
         guard spine.count >= DragonCompanion.segmentCount else { return }
@@ -317,11 +317,11 @@ extension CompanionCanvasView {
         }
 
         // Luminous inner starlight ribbon core
+        let points = trail.map(\.position)
         ctx.saveGState()
-        ctx.setLineCap(.round)
+        ctx.setLineCap(.butt)
         ctx.setLineJoin(.round)
         for i in 1..<trail.count {
-            let a = trail[i - 1]
             let b = trail[i]
             let life = max(0, 1.0 - b.age / max(0.01, b.duration))
             let t = Double(i) / Double(trail.count - 1)
@@ -329,9 +329,7 @@ extension CompanionCanvasView {
             guard alpha > 0.01 else { continue }
             ctx.setStrokeColor(palette.trailColor.withAlphaComponent(alpha).cgColor)
             ctx.setLineWidth(CGFloat((1.8 + 5.0 * t) * life * scale))
-            ctx.move(to: a.position)
-            ctx.addLine(to: b.position)
-            ctx.strokePath()
+            strokeTrail(points, at: i, in: ctx)
 
             if i % 5 == 0 && life > 0.4 {
                 drawStar(at: b.position, size: 4.5 * life * scale,
