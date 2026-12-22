@@ -128,6 +128,7 @@ private struct VideoInspector: View {
 
 private struct CompanionInspector: View {
     let store: GalleryStore
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
         let style = store.interactive.style
@@ -137,12 +138,26 @@ private struct CompanionInspector: View {
                 ZStack {
                     PreviewBackdrop()
                     CompanionPreview(style: style, variant: store.interactive.variant,
-                                     energy: store.interactive.strength, size: store.interactive.size, animates: true)
+                                     energy: store.interactive.strength, size: store.interactive.size, animates: true,
+                                     plays: !reducesMotion)
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if !reducesMotion {
+                        Text("Click, drag or throw")
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.6))
+                            .padding(7)
+                            .allowsHitTesting(false)
+                    }
                 }
             }
             TurnOnButton(store: store)
             InteractiveSliders(store: store)
             CompanionOptions(store: store)
+            Text(style.hint)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         } else {
             Text("Choose a companion to see it here.").foregroundStyle(.secondary)
         }
@@ -175,8 +190,12 @@ private struct EffectInspector: View {
     let effect: EffectChoice
 
     var body: some View {
-        Text(effect.title).font(.headline)
-        Text(effect.explanation).foregroundStyle(.secondary)
+        InspectorHeading(title: effect.title, detail: effect.explanation) {
+            ZStack {
+                PreviewBackdrop()
+                EffectPreview(effect: effect, animates: true)
+            }
+        }
         switch effect {
         case .ripple, .bloom, .sparks:
             if store.interactive.style == effect.style {

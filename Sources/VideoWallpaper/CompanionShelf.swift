@@ -83,16 +83,6 @@ enum EffectChoice: String, CaseIterable {
         }
     }
 
-    var icon: String {
-        switch self {
-        case .ripple: "dot.radiowaves.left.and.right"
-        case .bloom: "sun.max"
-        case .sparks: "sparkles"
-        case .windows: "macwindow.on.rectangle"
-        case .evening: "moon.stars"
-        }
-    }
-
     var explanation: String {
         switch self {
         case .ripple: "A ring of water where you click"
@@ -113,17 +103,9 @@ struct EffectShelf: View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 260), spacing: 14)], spacing: 14) {
                 ForEach(EffectChoice.allCases, id: \.self) { choice in
-                    ShelfCard(title: choice.title, detail: isOn(choice) ? "On" : choice.explanation,
-                              isSelected: effect == choice) {
+                    EffectCard(choice: choice, isOn: isOn(choice), isSelected: effect == choice) {
                         effect = choice
                         if let style = choice.style { store.setInteractive { $0.style = style } }
-                    } preview: {
-                        ZStack {
-                            PreviewBackdrop()
-                            Image(systemName: choice.icon)
-                                .font(.system(size: 34, weight: .light))
-                                .foregroundStyle(isOn(choice) ? Color.accentColor : .white.opacity(0.7))
-                        }
                     }
                 }
             }
@@ -138,6 +120,25 @@ struct EffectShelf: View {
         case .windows: store.windowAwareness.isOn
         case .evening: store.evening.isOn
         }
+    }
+}
+
+private struct EffectCard: View {
+    let choice: EffectChoice
+    let isOn: Bool
+    let isSelected: Bool
+    let select: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        ShelfCard(title: choice.title, detail: isOn ? "On" : choice.explanation, isSelected: isSelected,
+                  select: select) {
+            ZStack {
+                PreviewBackdrop()
+                EffectPreview(effect: choice, animates: isHovered)
+            }
+        }
+        .onHover { isHovered = $0 }
     }
 }
 

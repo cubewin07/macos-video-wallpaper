@@ -9,11 +9,18 @@ struct CompanionPreview: NSViewRepresentable {
     var energy = InteractiveWallpaper.standard.strength
     var size = InteractiveWallpaper.standard.size
     var animates = false
+    /// Takes clicks, drags and throws, like the desktop does.
+    var plays = false
+    /// Shows one creature close up instead of the whole scene.
+    var isPortrait = false
 
     func makeNSView(context: Context) -> PreviewView { PreviewView() }
 
     func updateNSView(_ view: PreviewView, context: Context) {
-        let settings = InteractiveWallpaper(isOn: true, style: style, strength: energy, size: size, variant: variant)
+        view.plays = plays
+        view.isPortrait = isPortrait
+        var settings = InteractiveWallpaper(isOn: true, style: style, strength: energy, size: size, variant: variant)
+        settings.followsCursor = plays
         view.show(settings, animates: animates && !context.environment.accessibilityReduceMotion)
     }
 
@@ -25,10 +32,68 @@ struct CompanionPreview: NSViewRepresentable {
         private var lastTick: CFTimeInterval?
         private var clock = FixedStepClock()
         private var animates = false
+        var plays = false
+        var isPortrait = false
+        private var hand: CompanionHand?
+        private var pointer = PointerTracker()
+        private var pointerSpot: CGPoint?
 
         override var isFlipped: Bool { true }
-        /// The card behind takes the click.
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        /// Unless it can be played with, the card behind takes the click.
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            plays && animates && super.hitTest(point) != nil ? self : nil
+        }
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            guard plays else { return }
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow,
+                                                                  .inVisibleRect], owner: self))
+        }
+
+        /// The bounds are scaled to the scene, so a point in them is a point in its world.
+        private func spot(_ event: NSEvent) -> CGPoint { convert(event.locationInWindow, from: nil) }
+
+        override func mouseMoved(with event: NSEvent) {
+            guard plays, animates else { return }
+            let point = spot(event)
+            pointerSpot = point
+            guard let canvas else { return }
+            let canGrab = canvas.scene.population.canGrab(at: point, settings: canvas.settings)
+            (canGrab ? NSCursor.openHand : .arrow).set()
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            pointerSpot = nil
+            if hand == nil { NSCursor.arrow.set() }
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            guard let canvas else { return }
+            let point = spot(event)
+            if canvas.scene.population.canGrab(at: point, settings: canvas.settings) { NSCursor.closedHand.set() }
+            hand = CompanionHand(pressing: point, in: canvas.scene)
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let canvas else { return }
+            // A creature cannot be carried out of its picture
+            let point = spot(event)
+            let inside = CGPoint(x: min(max(point.x, bounds.minX), bounds.maxX),
+                                 y: min(max(point.y, bounds.minY), bounds.maxY))
+            pointerSpot = inside
+            hand?.move(to: inside, settings: canvas.settings)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard let canvas else { return }
+            hand?.end(at: spot(event), settings: canvas.settings)
+            hand = nil
+            NSCursor.arrow.set()
+        }
 
         /// Big creatures need more room, so they are drawn smaller.
         private static func world(for style: InteractiveWallpaper.Style) -> CGSize {
@@ -48,6 +113,7 @@ struct CompanionPreview: NSViewRepresentable {
 
         private func born(_ settings: InteractiveWallpaper) {
             canvas?.removeFromSuperview()
+            hand = nil
             let size = Self.world(for: settings.style)
             let frame = CGRect(origin: .zero, size: size)
             let scene = CompanionScene(
@@ -71,10 +137,41 @@ struct CompanionPreview: NSViewRepresentable {
             guard let canvas, frame.width > 0 else { return }
             // Shrinking the bounds' scale shrinks the drawing with it
             let world = canvas.frame.size
+            if isPortrait {
+                let view = Self.portrait(of: canvas.scene.population, aspect: frame.height / frame.width)
+                setBoundsSize(view.size)
+                setBoundsOrigin(CGPoint(x: min(max(0, view.minX), world.width - view.width),
+                                        y: min(max(0, view.minY), world.height - view.height)))
+                canvas.needsDisplay = true
+                return
+            }
             let scale = max(frame.width / world.width, frame.height / world.height)
             setBoundsSize(CGSize(width: frame.width / scale, height: frame.height / scale))
             setBoundsOrigin(CGPoint(x: (world.width - bounds.width) / 2, y: (world.height - bounds.height) / 2))
             canvas.needsDisplay = true
+        }
+
+        /// The part of the scene around its first creature.
+        private static func portrait(of population: CompanionPopulation, aspect: CGFloat) -> CGRect {
+            var center = CGPoint.zero
+            var width: CGFloat = 120
+            if let fox = population.foxes.first {
+                center = CGPoint(x: fox.position.x - fox.facing * 14, y: fox.position.y - 8)
+            } else if let fish = population.koi?.fish.first {
+                center = fish.spine.count > 3 ? fish.spine[3] : fish.position
+            } else if let jelly = population.jellyfish?.jellies.first {
+                center = CGPoint(x: jelly.position.x - cos(jelly.heading) * 26,
+                                 y: jelly.position.y - sin(jelly.heading) * 26)
+                width = 150
+            } else if let butterfly = population.butterflies?.butterflies.first {
+                center = butterfly.position
+                width = 95
+            } else if let dragon = population.dragons.first {
+                center = dragon.spine.count > 5 ? dragon.spine[5] : dragon.position
+                width = 230
+            }
+            let size = CGSize(width: width, height: width * aspect)
+            return CGRect(x: center.x - width / 2, y: center.y - size.height / 2, width: width, height: size.height)
         }
 
         override func viewDidMoveToWindow() {
@@ -103,6 +200,9 @@ struct CompanionPreview: NSViewRepresentable {
             lastTick = link.timestamp
             // A closed window keeps its views; do not animate what nobody sees
             guard let canvas, window?.occlusionState.contains(.visible) == true else { return }
+            canvas.scene.world.pointer = canvas.settings.followsCursor
+                ? pointerSpot.map { pointer.update(to: $0, dt: dt) } : nil
+            if pointerSpot == nil { pointer.reset() }
             for _ in 0..<clock.steps(for: dt) {
                 canvas.scene.population.step(dt: FixedStepClock.step, world: canvas.scene.world,
                                              settings: canvas.settings)

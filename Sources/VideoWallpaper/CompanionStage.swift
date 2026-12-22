@@ -47,9 +47,8 @@ final class CompanionStage: NSObject {
         onPress: { [weak self] point in self?.press(at: point) },
         onDrag: { [weak self] point in self?.dragHeld(to: point) },
         onRelease: { [weak self] point in self?.letGo(at: point) })
-    /// The press in progress: where it began, and whether it became a drag.
-    private var press: (scene: CompanionScene, start: CGPoint, isDrag: Bool)?
-    private var handSamples: [(point: CGPoint, time: CFTimeInterval)] = []
+    /// The press in progress.
+    private var hand: CompanionHand?
 
     func updateWindows(_ snapshot: WindowSnapshot) {
         windows = snapshot
@@ -186,10 +185,10 @@ final class CompanionStage: NSObject {
         let tracked = pointer.update(to: point, dt: dt)
         let pressed = NSEvent.pressedMouseButtons != 0
         let scene = scenes.first { scene in scene.world.screens.contains { $0.isActive && $0.frame.contains(point) } }
-        let onDesktop = press != nil || (scene != nil && windows.isDesktopClick(point))
+        let onDesktop = hand != nil || (scene != nil && windows.isDesktopClick(point))
         for other in scenes { other.world.pointer = other === scene && onDesktop ? tracked : nil }
         // Never appear under a button already held: that is someone selecting or dragging files
-        if press == nil {
+        if hand == nil {
             if !pressed, onDesktop, let scene, scene.population.canGrab(at: point, settings: settings) {
                 grabber.show(at: mouse)
             } else if !pressed {
@@ -201,48 +200,24 @@ final class CompanionStage: NSObject {
     private func press(at appKit: NSPoint) {
         let point = quartz(appKit)
         guard let scene = scenes.first(where: { $0.world.screens.contains { $0.frame.contains(point) } }) else { return }
-        press = (scene, point, false)
-        handSamples = [(point, CACurrentMediaTime())]
+        hand = CompanionHand(pressing: point, in: scene)
     }
 
     private func dragHeld(to appKit: NSPoint) {
-        guard var current = press else { return }
-        let point = quartz(appKit)
-        if !current.isDrag, hypot(point.x - current.start.x, point.y - current.start.y) > 4 {
-            current.isDrag = current.scene.population.grab(at: current.start, settings: settings)
-            press = current
-        }
-        guard current.isDrag else { return }
-        current.scene.population.drag(to: point)
-        let now = CACurrentMediaTime()
-        handSamples.append((point, now))
-        handSamples.removeAll { now - $0.time > 0.1 }
+        hand?.move(to: quartz(appKit), settings: settings)
     }
 
     private func letGo(at appKit: NSPoint) {
-        guard let current = press else { return }
-        press = nil
-        let point = quartz(appKit)
-        if current.isDrag {
-            // The hand's speed over the last moments; a pause before letting go throws nothing
-            var velocity = CGPoint.zero
-            if let first = handSamples.first, let last = handSamples.last,
-               last.time - first.time > 0.01, CACurrentMediaTime() - last.time < 0.08 {
-                let span = last.time - first.time
-                velocity = CGPoint(x: (last.point.x - first.point.x) / span, y: (last.point.y - first.point.y) / span)
-            }
-            current.scene.population.release(velocity: velocity)
-        } else {
-            current.scene.population.handleClick(at: point, world: current.scene.world, settings: settings)
-        }
-        handSamples = []
+        guard let hand else { return }
+        self.hand = nil
+        hand.end(at: quartz(appKit), settings: settings)
         grabber.orderOut(nil)
         redraw()
     }
 
     func stop() {
         grabber.orderOut(nil)
-        press = nil
+        hand = nil
         pointer.reset()
         invalidateLink()
         lastTick = nil

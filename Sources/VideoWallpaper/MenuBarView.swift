@@ -9,7 +9,7 @@ struct MenuBarView: View {
 
         var title: String {
             switch self {
-            case .companion: "Interactive desktop"
+            case .companion: "Companions and click effects"
             case .evening: "Evening lighting"
             case .windows: "Window focus"
             case .lockScreen: "Lock screen"
@@ -176,7 +176,7 @@ struct MenuBarView: View {
     @ViewBuilder private func content(_ page: Page) -> some View {
         switch page {
         case .companion:
-            switchRow("Interactive desktop", store.interactiveStatus, isOn: Binding(
+            switchRow(store.interactive.style.title, store.interactive.isOn ? store.interactiveStatus : "Off", isOn: Binding(
                 get: { store.interactive.isOn }, set: { on in store.setInteractive { $0.isOn = on } }))
             InteractiveControls(store: store).disabled(!store.interactive.isOn)
         case .evening:

@@ -766,7 +766,7 @@ final class GalleryStore {
         if !model.settings.hasDesktopVideo { return "Waiting for a desktop video" }
         if powerConditions.onBattery { return "Off on battery power" }
         if powerConditions.disablesHeavyEffects { return "Off while your Mac is hot" }
-        return "Click desktop · \(interactive.style.title)"
+        return "On your desktop"
     }
 
     func setShowsInDock(_ shows: Bool) {

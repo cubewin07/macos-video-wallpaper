@@ -1,86 +1,74 @@
 import SwiftUI
 import WallpaperCore
 
-/// Inline style and tuning controls for interactive bare-desktop effects & companions (#17).
+/// Which companion or click effect, and its tuning (#17).
 struct InteractiveControls: View {
-    @Bindable var store: GalleryStore
+    private static let styles = InteractiveWallpaper.Style.allCases.filter(\.isCompanion)
+        + InteractiveWallpaper.Style.allCases.filter { !$0.isCompanion }
+    let store: GalleryStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text("Effects").font(.caption).frame(width: 64, alignment: .leading)
-                HStack(spacing: 4) {
-                    styleButton("Ripple", style: .ripple)
-                    styleButton("Bloom", style: .bloom)
-                    styleButton("Sparks", style: .sparks)
+        VStack(alignment: .leading, spacing: 12) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 8) {
+                ForEach(Self.styles, id: \.self) {
+                    choice($0)
                 }
             }
-
-            HStack(alignment: .top, spacing: 8) {
-                Text("Companion").font(.caption).frame(width: 64, alignment: .leading).padding(.top, 5)
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 4) {
-                    styleButton("Spirit Fox", icon: "pawprint.fill", style: .fox)
-                    styleButton("Koi Pond", icon: "fish.fill", style: .koi)
-                    styleButton("Jellyfish", icon: "drop.fill", style: .jellyfish)
-                    styleButton("Butterflies", icon: "leaf.fill", style: .butterflies)
-                    styleButton("Sky Dragon", icon: "sparkles", style: .dragon)
-                }
-            }
-
             InteractiveSliders(store: store)
             if store.interactive.style.isCompanion { CompanionOptions(store: store) }
-
-            Text(caption)
+            Text(store.interactive.style.hint)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.leading, 4)
         .padding(.top, 2)
     }
 
-    private var caption: String {
-        switch store.interactive.style {
-        case .fox:
-            "Click desktop to drop a firefly for the fox to chase, click the fox to pet it, or double-click to make it flip. Auto-off on battery or heat."
-        case .koi:
-            "Click desktop to drop treats for the koi school to chase, or click a koi to make it splash. Auto-off on battery or heat."
-        case .jellyfish:
-            "Click desktop to release glowing plankton, or tap a jellyfish to make it pulse and recoil. Each monitor shows distinct species and currents. Auto-off on battery or heat."
-        case .butterflies:
-            "Click desktop to bloom nectar flowers for butterflies to perch on, or tap a butterfly to scatter shimmer. Each monitor hosts unique species and flight patterns. Auto-off on battery or heat."
-        case .dragon:
-            "Click desktop to summon a Spirit Pearl for the sky dragon to swoop after, or tap the dragon for a starlight surge. Auto-off on battery or heat."
-        case .ripple, .bloom, .sparks:
-            "Click anywhere on bare desktop to trigger ripples, light pulses, or sparks. Auto-off on battery or heat."
-        }
-    }
-
-    private func styleButton(_ title: String, icon: String? = nil, style: InteractiveWallpaper.Style) -> some View {
+    private func choice(_ style: InteractiveWallpaper.Style) -> some View {
         let selected = store.interactive.style == style
         return Button {
             store.setInteractive { $0.style = style }
         } label: {
-            HStack(spacing: 3) {
-                if let icon { Image(systemName: icon) }
-                Text(title)
+            VStack(spacing: 3) {
+                ZStack {
+                    PreviewBackdrop()
+                    if style.isCompanion {
+                        CompanionPreview(style: style, variant: selected ? store.interactive.variant : nil,
+                                         isPortrait: true)
+                    } else if let effect = EffectChoice.allCases.first(where: { $0.style == style }) {
+                        EffectPreview(effect: effect)
+                    }
+                }
+                .frame(height: 46)
+                .clipShape(RoundedRectangle(cornerRadius: 7))
+                .padding(2)
+                .overlay(RoundedRectangle(cornerRadius: 9)
+                    .strokeBorder(Color.accentColor, lineWidth: 2)
+                    .opacity(selected ? 1 : 0))
+                Text(style.title)
+                    .font(.caption)
+                    .foregroundStyle(selected ? .primary : .secondary)
+                    .lineLimit(1)
             }
-            .font(.caption)
-            .lineLimit(1)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
-            .padding(.horizontal, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(selected ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.10))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 1)
-            )
-            .foregroundStyle(selected ? Color.accentColor : Color.primary)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(style.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+extension InteractiveWallpaper.Style {
+    /// What clicking does.
+    var hint: String {
+        switch self {
+        case .fox: "Click empty space to drop a firefly to chase. Click the fox to pet it, twice for a flip."
+        case .koi: "Click empty space to drop a treat. Click a koi and it splashes away."
+        case .jellyfish: "Click empty space to release plankton. Tap a jellyfish and it pulses away."
+        case .butterflies: "Click empty space to grow a flower. Tap a butterfly to scatter shimmer."
+        case .dragon: "Click empty space to call up a pearl. Tap the dragon for a burst of starlight."
+        case .ripple, .bloom, .sparks: "Appears where you click on the empty desktop."
+        }
     }
 }
 

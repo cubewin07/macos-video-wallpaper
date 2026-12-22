@@ -29,13 +29,14 @@ enum Snapshots {
             popover(nil)
             if scheme == .dark { MenuBarView.Page.allCases.forEach(popover) }
             func gallery(_ name: String, _ view: GalleryView) {
-                render(view, scheme: scheme, size: CGSize(width: 980, height: 720),
+                render(view, scheme: scheme, size: CGSize(width: 980, height: 760),
                        to: folder.appendingPathComponent("gallery-\(name)-\(suffix).png"))
             }
             store.selectedID = store.items.first?.id
             gallery("videos", GalleryView(store: store))
             gallery("companions", GalleryView(store: store, shelf: .companions))
             gallery("effects", GalleryView(store: store, shelf: .effects, effect: .windows))
+            gallery("ripple", GalleryView(store: store, shelf: .effects, effect: .ripple))
         }
     }
 
