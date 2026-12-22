@@ -1,33 +1,21 @@
 import SwiftUI
 import WallpaperCore
 
-/// Evening lighting (#11): one switch, what happens at each time tonight, and how strong it is.
-/// Shown in the menu bar popover and the gallery's settings.
+/// Evening lighting (#11): what happens at each time tonight, and how strong it is. Shown in the
+/// menu bar popover and the gallery's inspector, whose headings hold its switch.
 struct EveningControls: View {
     let store: GalleryStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Toggle(isOn: Binding(get: { store.evening.isOn }, set: { on in store.setEvening { $0.isOn = on } })) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Evening lighting")
-                    Text(store.evening.isOn ? store.eveningStatus : "Warms and dims desktop videos toward bedtime")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(store.evening.steps, id: \.title) { StepRow(store: store, step: $0) }
             }
-            .toggleStyle(.switch)
-            .controlSize(.small)
-
-            if store.evening.isOn {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(store.evening.steps, id: \.title) { StepRow(store: store, step: $0) }
-                }
-                .padding(.leading, 2)
-                strength
-            }
+            strength
         }
+        // Off, the schedule still shows what turning it on would do.
+        .disabled(!store.evening.isOn)
+        .onChange(of: store.evening.isOn) { if !store.evening.isOn { store.previewsBedtime = false } }
     }
 
     @State private var picksCustom = false
@@ -53,13 +41,8 @@ struct EveningControls: View {
                 slider("Darkness", \.dimming, in: 0...0.6)
             }
 
-            Toggle(isOn: Binding(get: { store.previewsBedtime }, set: { store.previewsBedtime = $0 })) {
-                Label(store.previewsBedtime ? "Showing the bedtime look" : "Preview the bedtime look",
-                      systemImage: store.previewsBedtime ? "eye.fill" : "eye")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .toggleStyle(.switch)
-            .controlSize(.mini)
+            SwitchRow(title: "Preview the bedtime look",
+                      isOn: Binding(get: { store.previewsBedtime }, set: { store.previewsBedtime = $0 }))
             .help("Shows on your desktop what bedtime will look like, until you turn it off")
         }
         .onDisappear { store.previewsBedtime = false }
@@ -67,18 +50,9 @@ struct EveningControls: View {
 
     private func slider(_ title: String, _ key: WritableKeyPath<EveningLighting, Double>,
                         in range: ClosedRange<Double>) -> some View {
-        HStack(spacing: 8) {
-            Text(title).font(.caption).frame(width: 56, alignment: .leading)
-            Slider(value: Binding(get: { store.evening[keyPath: key] },
-                                  set: { value in store.setEvening { $0[keyPath: key] = (value * 100).rounded() / 100 } }),
-                   in: range)
-                .controlSize(.mini)
-            Text("\(Int((store.evening[keyPath: key] / range.upperBound * 100).rounded()))%")
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .frame(width: 34, alignment: .trailing)
-        }
+        SliderRow(title: title, value: Binding(
+            get: { store.evening[keyPath: key] },
+            set: { value in store.setEvening { $0[keyPath: key] = (value * 100).rounded() / 100 } }), range: range)
     }
 }
 

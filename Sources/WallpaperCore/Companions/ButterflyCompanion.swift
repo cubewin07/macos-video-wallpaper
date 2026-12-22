@@ -605,7 +605,7 @@ public struct ButterflyCompanion: Equatable, DesktopCompanion {
 
         let snapshot = butterflies
         for i in butterflies.indices {
-            guard !world.isFrozen(butterflies[i].position) else { continue }
+            guard (hold?.index == i || !world.isFrozen(butterflies[i].position)) else { continue }
             let region = world.region(of: butterflies[i].position)
             let center = CGPoint(x: region.midX, y: region.midY)
             let minDim = min(region.width, region.height)

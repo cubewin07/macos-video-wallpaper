@@ -85,6 +85,28 @@ struct LibraryTests {
         #expect(settings.pausesOnBattery && settings.pausesWhenHot && settings.pausesWhenCovered && !settings.showsInDock)
     }
 
+    @Test func movedFileIsReplacedEverywhere() {
+        var settings = AppSettings(videos: ["A": "/old/a.mov", "B": "/v/b.mov"], library: ["/old/a.mov", "/v/b.mov"],
+                                   lockScreen: ["/old/a.mov": "ID"], panorama: "/old/a.mov")
+        settings.addToLibrary("/new/a.mov")
+        settings.replace("/old/a.mov", with: "/new/a.mov")
+        #expect(settings.library == ["/new/a.mov", "/v/b.mov"])
+        #expect(settings.videos == ["A": "/new/a.mov", "B": "/v/b.mov"])
+        #expect(settings.panorama == "/new/a.mov")
+        #expect(settings.lockScreen == ["/new/a.mov": "ID"])
+
+        let before = settings
+        settings.replace("/v/b.mov", with: "/v/b.mov")
+        #expect(settings == before)
+    }
+
+    @Test func anotherVideoDoesNotInheritTheLockScreenCopy() {
+        var settings = AppSettings(videos: ["A": "/old/a.mov"], library: ["/old/a.mov"], lockScreen: ["/old/a.mov": "ID"])
+        settings.replace("/old/a.mov", with: "/new/other.mov")
+        #expect(settings.videos == ["A": "/new/other.mov"])
+        #expect(settings.lockScreen.isEmpty)
+    }
+
     @Test func removedVideoStaysRemoved() throws {
         try library.restore()
         try library.remove("rain")

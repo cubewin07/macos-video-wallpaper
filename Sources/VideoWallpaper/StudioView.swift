@@ -35,6 +35,8 @@ final class StudioModel {
     var fitsMonitors = true
     var makesLockScreenVideo = false
     var isMaking = false
+    /// The sheet is gone; a scene still being made finishes without it.
+    private(set) var isClosed = false
 
     let player = AVPlayer()
     private var observer: Any?
@@ -58,6 +60,7 @@ final class StudioModel {
     }
 
     func stop() {
+        isClosed = true
         player.pause()
         if let observer { player.removeTimeObserver(observer) }
         observer = nil
@@ -124,12 +127,12 @@ struct StudioView: View {
                 .frame(width: 400)
                 settings
             }
+            .disabled(model.isMaking)
             Divider()
             footer
         }
         .padding(20)
         .frame(width: 760)
-        .disabled(model.isMaking)
         .onDisappear { model.stop() }
     }
 
@@ -180,6 +183,7 @@ struct StudioView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
         .frame(width: 300)
         .scrollDisabled(true)
     }
@@ -207,18 +211,20 @@ struct StudioView: View {
                 Text("Saved to My Videos as a scene.").foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Cancel", action: close)
+            // Making goes on without the sheet; the gallery shows how far it is.
+            Button(model.isMaking ? "Continue in Background" : "Cancel", action: close)
                 .keyboardShortcut(.cancelAction)
             Button("Make Scene") {
                 model.isMaking = true
                 model.player.pause()
                 store.makeScene(from: model.source, options: model.options) { made in
                     model.isMaking = false
+                    guard !model.isClosed else { return }
                     if made { close() } else { model.player.play() }
                 }
             }
             .keyboardShortcut(.defaultAction)
-            .disabled(model.nameProblem != nil || (try? model.plan.get()) == nil || store.progress != nil)
+            .disabled(model.isMaking || model.nameProblem != nil || (try? model.plan.get()) == nil || store.progress != nil)
         }
     }
 

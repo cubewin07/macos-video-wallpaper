@@ -83,6 +83,14 @@ struct PanoramaFitTests {
         #expect(settings.spannedDisplays(connected: ["A", "C"]) == ["A", "C"])
     }
 
+    @Test func panoramaOnUnpluggedMonitorsIsNotShown() {
+        var settings = AppSettings(videos: ["A": "/v/a.mov"], library: ["/v/a.mov"], panorama: "/v/wide.mov")
+        settings.panoramaDisplays = ["B", "C"]
+        let items = settings.gallery(lockVideos: [], connected: ["A"])
+        #expect(items.first { $0.path == "/v/wide.mov" }?.isPanorama == false)
+        #expect(items.first { $0.path == "/v/a.mov" }?.displays == ["A"])
+    }
+
     @Test func forgettingThePanoramaForgetsItsMonitors() {
         var settings = AppSettings(library: ["/v/wide.mov", "/v/b.mov"], panorama: "/v/wide.mov")
         settings.panoramaDisplays = ["A", "B"]

@@ -16,13 +16,13 @@ final class GalleryStore {
         let isMain: Bool
         let video: URL?
         let isMissing: Bool
-        /// 1, 2, … from left to right (top first when stacked), shown on the monitor and on video badges.
+        /// 1, 2, … from left to right (top first when stacked), the order monitors are listed in.
         var number = 0
     }
 
     private(set) var displays: [Display] = []
     /// The monitor that "Set on …" applies to.
-    var targetID: String?
+    var targetID: String? { didSet { if targetID != oldValue { lockPreviewID = nil } } }
     private(set) var items: [GalleryItem] = []
     var selectedID: String?
     private(set) var isCatalogUnreadable = false
@@ -52,7 +52,7 @@ final class GalleryStore {
     private(set) var powerConditions = PowerConditions(onBattery: false, thermalState: .nominal)
     /// Monitors paused because windows hide them.
     private(set) var coveredDisplays: Set<String> = []
-    /// The video spread across all monitors, if any.
+    /// The video spread across monitors, if it shows on any now.
     private(set) var panorama: URL?
     var isSpanning: Bool { panorama != nil }
     /// Connected monitors the panorama covers, left to right as listed.
@@ -74,6 +74,43 @@ final class GalleryStore {
 
     var target: Display? { displays.first { $0.id == targetID } }
     var selected: GalleryItem? { items.first { $0.id == selectedID } }
+
+    /// Which picture of the monitors the gallery shows and sets.
+    enum Side { case desktop, lockScreen }
+    var side = Side.desktop { didSet { if side != oldValue { lockPreviewID = nil } } }
+    /// The gallery's settings popover, also opened by the Settings… menu item.
+    var showsSettings = false
+    /// The page open in the menu bar popover; nil is its home page.
+    var popoverPage: MenuBarView.Page?
+
+    /// Selects a video. In the Lock Screen view that also tries it on the selected monitor,
+    /// which changes nothing until it is set.
+    func select(_ item: GalleryItem) {
+        selectedID = item.id
+        guard side == .lockScreen, let target else { return }
+        lockPreviewID = canPreviewOnLockScreen(item, on: target) ? item.id : nil
+    }
+
+    /// The inspector starts with what the selected monitor plays, not empty.
+    func selectSomething() {
+        guard selected == nil else { return }
+        selectedID = (items.first { $0.displays.contains(targetID ?? "") } ?? items.first)?.id
+    }
+
+    /// Double-click or Return: puts the video on the selected monitor, or across the spanned ones.
+    func place(_ item: GalleryItem) {
+        guard side == .desktop else { return select(item) }
+        guard item.path != nil, !isMissing(item) else { return NSSound.beep() }
+        if targetIsSpanned { span(item) } else if let targetID { setOnDesktop(item, display: targetID) }
+    }
+
+    /// The selected monitor shows its part of the panorama, not a video of its own.
+    var targetIsSpanned: Bool { spannedIDs.contains(targetID ?? "") }
+
+    /// The one name used for a monitor everywhere: where it stands, or its own name when alone.
+    func title(_ display: Display) -> String {
+        displays.count > 1 ? labels[display.id] ?? display.name : display.name
+    }
 
     func refresh() {
         displays = NSScreen.screens.compactMap { screen in
@@ -105,8 +142,14 @@ final class GalleryStore {
             LockScreenChoices(plist: $0, displays: connected, spacesByDisplay: spacesByDisplay)
         }
         aerialNames = (try? model.library.catalog.names()) ?? [:]
-        items = model.settings.gallery(lockVideos: lockVideos, connected: connected)
-        spannedIDs = model.settings.spannedDisplays(connected: connected)
+        // As the player does: a panorama whose file is gone gives way to each monitor's own video
+        var shown = model.settings
+        if let path = shown.panorama, WallpaperScene.Playback.video(URL(fileURLWithPath: path)) == nil {
+            shown.addToLibrary(path)
+            shown.panorama = nil
+        }
+        items = shown.gallery(lockVideos: lockVideos, connected: connected)
+        spannedIDs = shown.spannedDisplays(connected: connected)
         labels = Panorama.labels(displays.map { (id: $0.id, frame: $0.frame) })
         loadSizes()
         if selected == nil { selectedID = nil }
@@ -124,7 +167,7 @@ final class GalleryStore {
         interactive = model.settings.interactive
         powerConditions = model.power.conditions
         coveredDisplays = model.player.coveredDisplays
-        panorama = model.settings.panorama.map { URL(fileURLWithPath: $0) }
+        panorama = spannedIDs.isEmpty ? nil : shown.panorama.map { URL(fileURLWithPath: $0) }
         model.refreshPlayer()
     }
 
@@ -144,6 +187,48 @@ final class GalleryStore {
         refresh()
     }
 
+    /// Desktops with a video to play, counting a panorama once.
+    var playingCount: Int {
+        (isSpanning ? 1 : 0) + displays.filter {
+            !spannedIDs.contains($0.id) && $0.video != nil && !$0.isMissing
+        }.count
+    }
+
+    /// Why the monitor's video stands still, or nil while it plays or has none.
+    func pauseNote(_ display: Display) -> String? {
+        let isSpanned = spannedIDs.contains(display.id)
+        guard isSpanned || (display.video != nil && !display.isMissing) else { return nil }
+        if isPaused || (!isSpanned && pausedDisplays.contains(display.id)) { return "Paused" }
+        if powerPauses.contains(.heat) { return "Paused while your Mac is hot" }
+        if powerPauses.contains(.battery) { return "Paused on battery power" }
+        // A panorama plays on while any of its monitors can be seen
+        let hidden = isSpanned ? spannedIDs.allSatisfy(coveredDisplays.contains) : coveredDisplays.contains(display.id)
+        return hidden ? "Paused, hidden by a full-screen window" : nil
+    }
+
+    /// One line on what the desktops do now.
+    var playbackSummary: String {
+        if isPaused { return "Paused" }
+        if playingCount == 0 { return "No desktop videos playing" }
+        if powerPauses.contains(.heat) { return "Paused while your Mac is hot" }
+        if powerPauses.contains(.battery) { return "Paused on battery power" }
+        let playing = displays.filter {
+            !spannedIDs.contains($0.id) && $0.video != nil && !$0.isMissing && pauseNote($0) == nil
+        }
+        // A hidden span falls through to the count of the other monitors.
+        if isSpanning, !spannedIDs.isEmpty, !spannedIDs.allSatisfy(coveredDisplays.contains) {
+            let rest = playing.isEmpty ? "" : " + \(playing.count) more"
+            return "Spanning \(names(spannedIDs))\(rest)"
+        }
+        switch playing.count {
+        case 0 where displays.contains { coveredDisplays.contains($0.id) && pauseNote($0) != nil }:
+            return "Paused behind a full-screen app"
+        case 0: return "Paused"
+        case 1: return displays.count == 1 ? "Playing" : "Playing on 1 monitor"
+        default: return "Playing on \(playing.count) monitors"
+        }
+    }
+
     func lockThumbnail(_ id: String) -> URL {
         model.library.catalog.thumbnail(id)
     }
@@ -156,7 +241,7 @@ final class GalleryStore {
     // MARK: - Gallery
 
     func addVideos() {
-        guard let window else { return }
+        guard let window, window.attachedSheet == nil else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.movie, .wallpaperScene]
         panel.allowsMultipleSelection = true
@@ -168,7 +253,48 @@ final class GalleryStore {
         }
     }
 
-    private func add(_ urls: [URL]) async {
+    /// Files dropped on the library, or on one monitor to show the last of them there.
+    func drop(_ urls: [URL], on display: Display? = nil) -> Bool {
+        let files = urls.filter(\.isFileURL)
+        guard !files.isEmpty else { return false }
+        Task {
+            let known = Set(items.compactMap(\.path))
+            let paths = files.allSatisfy { known.contains($0.path) } ? files.map(\.path) : await add(files)
+            // Nothing playable: a nil here would match a lock screen video, which has no path
+            guard let last = paths.last, let item = items.first(where: { $0.path == last }) else { return }
+            if let display { targetID = display.id }
+            select(item)
+            guard let display, side == .desktop else { return }
+            if spannedIDs.contains(display.id) { span(item) } else { setOnDesktop(item, display: display.id) }
+        }
+        return true
+    }
+
+    /// Asks where a moved file is now, and uses it everywhere the old one was.
+    func locate(_ item: GalleryItem) {
+        guard let window, window.attachedSheet == nil, let path = item.path else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.movie, .wallpaperScene]
+        panel.prompt = "Use This File"
+        panel.message = "Find where \(URL(fileURLWithPath: path).lastPathComponent) is now."
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in
+                guard let self, await self.add([url]) == [url.path] else { return }
+                self.save { $0.replace(path, with: url.path) }
+                self.selectedID = url.path
+            }
+        }
+    }
+
+    func showInFinder(_ item: GalleryItem) {
+        guard let path = item.path else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+    }
+
+    /// Adds what can be played, reports the rest, and gives the paths added.
+    @discardableResult
+    private func add(_ urls: [URL]) async -> [String] {
         var playable: [String] = []
         var rejected: [String] = []
         var badScenes: [String] = []
@@ -202,6 +328,7 @@ final class GalleryStore {
             reasons.append("Could not add these scenes:\n" + badScenes.joined(separator: "\n"))
         }
         if !reasons.isEmpty { report(reasons.joined(separator: "\n\n")) }
+        return playable
     }
 
     func remove(_ item: GalleryItem) {
@@ -215,7 +342,7 @@ final class GalleryStore {
         var detail = isStudio ? "The scene was made in the studio, so it is moved to the Trash."
             : "The file itself is not deleted."
         if !item.displays.isEmpty {
-            let names = displays.filter { item.displays.contains($0.id) }.map(\.name)
+            let names = displays.filter { item.displays.contains($0.id) }.map(title)
             detail += names.isEmpty ? " It also stops playing on a disconnected monitor."
                 : " It also stops playing on \(ListFormatter.localizedString(byJoining: names))."
         }
@@ -263,12 +390,15 @@ final class GalleryStore {
         }
     }
 
-    /// Spreads the video across all monitors.
+    /// Puts the video on the spanned monitors, or starts a panorama across all of them.
     func span(_ item: GalleryItem) {
         guard let path = item.path, !isMissing(item) else { return }
+        let isNew = !isSpanning
         save { settings in
             settings.addToLibrary(path)
             settings.panorama = path
+            // Left from a panorama on monitors that are no longer connected
+            if isNew { settings.panoramaDisplays = nil }
         }
     }
 
@@ -335,6 +465,11 @@ final class GalleryStore {
         ids.map { labels[$0] ?? "Monitor" }.joined(separator: " + ")
     }
 
+    /// The same in a few words, for a row.
+    func fitShort(_ path: String) -> String? {
+        fit(path).map { "\(Int(($0.visible * 100).rounded()))% of the picture shows" }
+    }
+
     /// Plain words for how a video fits the spanned monitors.
     func fitText(_ path: String) -> String? {
         guard let fit = fit(path) else { return nil }
@@ -344,6 +479,11 @@ final class GalleryStore {
         let cut = Int(((1 - fit.visible) * 100).rounded())
         let edges = fit.cutsTopAndBottom ? "top and bottom" : "sides"
         return "This video is \(wide) wide. Across \(span), \(cut)% is cut off (\(edges))."
+    }
+
+    /// "3840 × 2160", once known.
+    func sizeText(_ path: String) -> String? {
+        videoSizes[path].map { "\(Int($0.width)) × \(Int($0.height))" }
     }
 
     private func loadSizes() {
@@ -368,10 +508,10 @@ final class GalleryStore {
             .map { ($0, lockChoices.isOnEverySpace(id, display: $0.id)) }
     }
 
-    /// "monitor 1" or "monitor 1 (some Spaces)" for each monitor showing the video; nil if none does.
+    /// "Left" or "Left (some Spaces)" for each monitor showing the video; nil if none does.
     func lockPlaces(_ id: String) -> String? {
         let places = lockUse(id).map { use in
-            let name = "monitor \(use.display.number)"
+            let name = title(use.display)
             return use.everySpace ? name : "\(name) (some Spaces)"
         }
         return places.isEmpty ? nil : places.joined(separator: ", ")
@@ -431,7 +571,7 @@ final class GalleryStore {
                 return ours.contains(asset) || aerialNames[asset] == nil ? name : "\(name) (not from this app)"
             }.sorted()
             let text = names.count > 1 ? "Differs by Space: " + names.joined(separator: ", ") : names.first ?? "Unknown"
-            return (display.id, "Monitor \(display.number)", text)
+            return (display.id, title(display), text)
         }
     }
 
@@ -498,6 +638,18 @@ final class GalleryStore {
         return WallpaperScene.resolve(ready, in: source)
     }
 
+    /// Why no lock screen can be chosen from the app, whichever video it is; nil when one can.
+    var lockProblem: String? {
+        if isCatalogUnreadable { return "Open Wallpaper Settings once, so macOS creates its video list." }
+        return lockChoices == nil ? "macOS's lock screen settings could not be read." : nil
+    }
+
+    /// Whether the video is the monitor's lock screen on all of its Spaces.
+    func isLockScreen(_ item: GalleryItem, on display: Display) -> Bool {
+        guard let id = item.lockID else { return false }
+        return lockUse(id).contains { $0.display.id == display.id && $0.everySpace }
+    }
+
     /// Whether the lock screen can be chosen from the app now.
     func canChooseLockScreen(_ item: GalleryItem) -> Bool {
         progress == nil && !isCatalogUnreadable && lockChoices != nil && !isMissing(item)
@@ -510,7 +662,7 @@ final class GalleryStore {
         guard canChooseLockScreen(item), !ids.isEmpty else { return }
         let library = model.library, spaces = spacesByDisplay
         let path = item.path, existing = item.lockID, base = item.name
-        let monitors = displays.filter { ids.contains($0.id) }.map { "monitor \($0.number)" }
+        let monitors = displays.filter { ids.contains($0.id) }.map(title)
         let places = ListFormatter.localizedString(byJoining: monitors)
         selectedID = item.id
         lockPreviewID = nil
@@ -618,8 +770,8 @@ final class GalleryStore {
 
     /// Opens the studio for a clip, asking for one when none is given.
     func openStudio(_ source: URL? = nil) {
+        guard let window, window.attachedSheet == nil else { return }
         if let source { return studio = StudioSource(url: source) }
-        guard let window else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.movie]
         panel.prompt = "Choose"
@@ -737,10 +889,15 @@ final class GalleryStore {
     }
 
     var windowAwarenessStatus: String {
+        effectsProblem ?? (windowAwareness.style == .backdrop ? "Backdrop on your desktop" : "Halo on your desktop")
+    }
+
+    /// Why window focus, companions and click effects stay off although switched on.
+    var effectsProblem: String? {
         if !model.settings.hasDesktopVideo { return "Waiting for a desktop video" }
         if powerConditions.onBattery { return "Off on battery power" }
         if powerConditions.disablesHeavyEffects { return "Off while your Mac is hot" }
-        return windowAwareness.style == .backdrop ? "Cinema backdrop active" : "Window halo active"
+        return nil
     }
 
     // MARK: - Interactive desktop
@@ -763,10 +920,14 @@ final class GalleryStore {
     }
 
     var interactiveStatus: String {
-        if !model.settings.hasDesktopVideo { return "Waiting for a desktop video" }
-        if powerConditions.onBattery { return "Off on battery power" }
-        if powerConditions.disablesHeavyEffects { return "Off while your Mac is hot" }
-        return "On your desktop"
+        effectsProblem ?? "On your desktop"
+    }
+
+    func isUsing(_ style: InteractiveWallpaper.Style) -> Bool { interactive.isOn && interactive.style == style }
+
+    /// Puts a companion or click effect on the desktop (one runs at a time), or takes it off.
+    func use(_ style: InteractiveWallpaper.Style, on: Bool = true) {
+        setInteractive { $0.use(style, on: on) }
     }
 
     func setShowsInDock(_ shows: Bool) {

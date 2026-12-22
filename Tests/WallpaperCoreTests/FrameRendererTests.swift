@@ -45,6 +45,7 @@ struct FrameRendererTests {
                         effects: VideoEffects = .none,
                         windowEffect: WindowEffect = .none,
                         interactiveEffect: InteractiveEffect = .none,
+                        orientation: VideoOrientation = .upright,
                         videoRect: CGRect? = nil,
                         at points: [(Int, Int)]) throws -> [(Int, Int, Int)] {
         let renderer = try #require(FrameRenderer())
@@ -57,7 +58,7 @@ struct FrameRendererTests {
         let rect = videoRect ?? CGRect(x: 0, y: 0, width: size.width, height: size.height)
         #expect(renderer.encode(buffer, into: target, videoRect: rect, effects: effects,
                                 windowEffect: windowEffect, interactiveEffect: interactiveEffect,
-                                commands: commands))
+                                orientation: orientation, commands: commands))
         commands.commit()
         commands.waitUntilCompleted()
         var bytes = [UInt8](repeating: 0, count: size.width * size.height * 4)
@@ -94,6 +95,21 @@ struct FrameRendererTests {
         let rect = CGRect(x: -64, y: 0, width: 128, height: 32)
         let pixels = try render(frame(left: Self.red, right: Self.blue), videoRect: rect, at: [(4, 16), (60, 16)])
         #expect(pixels.allSatisfy { near($0, (0, 0, 255), within: 12) }, "expected blue, got \(pixels)")
+    }
+
+    @Test func aSidewaysPhoneVideoIsDrawnUpright() throws {
+        let stored = try frame(left: Self.red, right: Self.blue)
+        // An upright iPhone clip: the stored left side is the top of the picture.
+        let portrait = VideoOrientation(CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 32, ty: 0))
+        #expect(portrait.shownSize(CGSize(width: 64, height: 32)) == CGSize(width: 32, height: 64))
+        let turned = try render(stored, orientation: portrait, at: [(8, 4), (56, 4), (8, 28), (56, 28)])
+        #expect(turned[0...1].allSatisfy { near($0, (255, 0, 0), within: 12) }, "top came out \(turned)")
+        #expect(turned[2...3].allSatisfy { near($0, (0, 0, 255), within: 12) }, "bottom came out \(turned)")
+        let upsideDown = VideoOrientation(CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 64, ty: 32))
+        #expect(!upsideDown.swapsSides)
+        #expect(near(try render(stored, orientation: upsideDown, at: [(4, 16)])[0], (0, 0, 255), within: 12))
+        // Anything but quarter turns and mirrors is drawn as stored.
+        #expect(VideoOrientation(CGAffineTransform(rotationAngle: 0.5)) == .upright)
     }
 
     @Test func pixelRectFlipsToTopLeft() {

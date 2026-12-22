@@ -8,6 +8,8 @@ import WallpaperCore
 /// would on an `AVPlayerLayer`.
 final class EffectLayer: CAMetalLayer {
     var displayID: String = ""
+    /// The view whose window shows this layer.
+    weak var host: NSView?
     var videoFrame: CGRect = .zero
     /// True: the picture is centred and cropped to fill `videoFrame` (`.resizeAspectFill`).
     /// False: `videoFrame` already has the picture's shape (`.resize`).
@@ -52,6 +54,11 @@ final class EffectSource: NSObject {
     private var reactions: [String: WindowReaction] = [:]
     private var simulations: [String: InteractiveSimulation] = [:]
     private var link: CADisplayLink?
+    private weak var linkHost: NSView?
+    /// How to turn the stored frames; nil until the file has told, and nothing is drawn before.
+    private var orientation: VideoOrientation?
+    /// A layer has nothing on it yet. Paused or not, it gets a frame before the refreshes stop.
+    private var needsFrame = true
     private var lastFrame: CVPixelBuffer?
     private var lastTick: CFTimeInterval?
 
@@ -103,11 +110,11 @@ final class EffectSource: NSObject {
                     redraw()
                 }
             }
-            link?.isPaused = isPaused
+            updateLink()
         }
     }
 
-    init(player: AVQueuePlayer, renderer: FrameRenderer, effects: VideoEffects,
+    init(player: AVQueuePlayer, video: URL, renderer: FrameRenderer, effects: VideoEffects,
          windowAwareness: WindowAwareness = .standard, windowEffectsActive: Bool = false,
          interactive: InteractiveWallpaper = .standard, interactiveEffectsActive: Bool = false,
          allowZoom: Bool = true) {
@@ -120,6 +127,25 @@ final class EffectSource: NSObject {
         self.interactiveEffectsActive = interactiveEffectsActive
         self.allowZoom = allowZoom
         super.init()
+        Task { [weak self] in
+            let track = try? await AVURLAsset(url: video).loadTracks(withMediaType: .video).first
+            let transform = try? await track?.load(.preferredTransform)
+            self?.orientation = transform.map { VideoOrientation($0) } ?? .upright
+        }
+    }
+
+    private func updateLink() { link?.isPaused = isPaused && !needsFrame }
+
+    /// The refresh callbacks come from one window's monitor, and stop with it.
+    private func startLink(on view: NSView) {
+        link?.invalidate()
+        let link = view.displayLink(target: self, selector: #selector(tick))
+        // Videos have at most 60 new frames a second; a 120 or 144 Hz monitor would call twice as often for nothing.
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 24, maximum: 60, preferred: 60)
+        link.add(to: .main, forMode: .common)
+        self.link = link
+        linkHost = view
+        updateLink()
     }
 
     private func output(for item: AVPlayerItem) -> AVPlayerItemVideoOutput {
@@ -140,18 +166,26 @@ final class EffectSource: NSObject {
         layer.device = renderer.device
         layer.pixelFormat = .bgra8Unorm
         layer.contentsScale = view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1
+        // What macOS tags HD video as, so colours stay the same when effects take over
+        if #available(macOS 15.0, *) {
+            layer.colorspace = CGColorSpace(name: CGColorSpace.coreMedia709)
+        } else {
+            layer.colorspace = CGColorSpace(name: CGColorSpace.itur_709)
+        }
         layer.backgroundColor = .black
+        layer.host = view
         view.layer?.addSublayer(layer)
         layers.append(layer)
-        if link == nil {
-            let link = view.displayLink(target: self, selector: #selector(tick))
-            // Videos have at most 60 new frames a second; a 120 or 144 Hz monitor would call twice as often for nothing.
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: 24, maximum: 60, preferred: 60)
-            link.add(to: .main, forMode: .common)
-            link.isPaused = isPaused
-            self.link = link
-        }
+        needsFrame = true
+        if link == nil { startLink(on: view) } else { updateLink() }
         return layer
+    }
+
+    /// Before a panorama's window closes: the other windows carry on without it.
+    func removeLayer(in view: NSView) {
+        for layer in layers where layer.host === view { layer.removeFromSuperlayer() }
+        layers.removeAll { $0.host === view || $0.host == nil }
+        if linkHost === view, let next = layers.first?.host { startLink(on: next) }
     }
 
     func updateWindows(
@@ -215,6 +249,7 @@ final class EffectSource: NSObject {
     func stop() {
         link?.invalidate()
         link = nil
+        linkHost = nil
         lastTick = nil
         for (item, output) in outputs.values { item.remove(output) }
         outputs = [:]
@@ -227,10 +262,10 @@ final class EffectSource: NSObject {
 
     @objc private func tick(_ link: CADisplayLink) {
         let dt = lastTick.map { max(0, link.timestamp - $0) } ?? 0
-        lastTick = link.timestamp
+        lastTick = isPaused ? nil : link.timestamp
 
         var effectChanged = false
-        if windowEffectsActive {
+        if windowEffectsActive, !isPaused {
             for layer in layers where !layer.displayID.isEmpty {
                 guard var reaction = reactions[layer.displayID] else { continue }
                 let next = reaction.step(dt: dt, settings: windowAwareness, allowZoom: allowZoom)
@@ -241,7 +276,7 @@ final class EffectSource: NSObject {
                 }
             }
         }
-        if interactiveEffectsActive {
+        if interactiveEffectsActive, !isPaused {
             for layer in layers where !layer.displayID.isEmpty {
                 if var sim = simulations[layer.displayID] {
                     let next = sim.step(dt: dt, settings: interactive, scale: layer.contentsScale)
@@ -270,7 +305,7 @@ final class EffectSource: NSObject {
                 return
             }
         }
-        if effectChanged, let lastFrame {
+        if effectChanged || needsFrame, let lastFrame {
             draw(lastFrame)
         }
     }
@@ -281,18 +316,24 @@ final class EffectSource: NSObject {
     }
 
     private func draw(_ frame: CVPixelBuffer) {
-        guard let commands = renderer.queue.makeCommandBuffer() else { return }
-        let picture = CGSize(width: CVPixelBufferGetWidth(frame), height: CVPixelBufferGetHeight(frame))
+        guard let orientation, let commands = renderer.queue.makeCommandBuffer() else { return }
+        let picture = orientation.shownSize(CGSize(width: CVPixelBufferGetWidth(frame),
+                                                   height: CVPixelBufferGetHeight(frame)))
         var drawables: [CAMetalDrawable] = []
         for layer in layers where layer.drawableSize.width > 0 {
             guard let drawable = layer.nextDrawable() else { continue }
             if renderer.encode(frame, into: drawable.texture, videoRect: layer.pixelRect(for: picture),
                                effects: effects, windowEffect: layer.windowEffect,
-                               interactiveEffect: layer.interactiveEffect, commands: commands) {
+                               interactiveEffect: layer.interactiveEffect,
+                               orientation: orientation, commands: commands) {
                 drawables.append(drawable)
             }
         }
         drawables.forEach { commands.present($0) }
         commands.commit()
+        if needsFrame, !layers.isEmpty, drawables.count == layers.count {
+            needsFrame = false
+            updateLink()
+        }
     }
 }

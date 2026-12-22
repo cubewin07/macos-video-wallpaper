@@ -140,9 +140,9 @@ final class Player {
     }()
 
     /// An effect source for a new player, or nil while no Metal effect is active.
-    private func makeEffect(_ player: AVQueuePlayer, allowZoom: Bool = true) -> EffectSource? {
+    private func makeEffect(_ player: AVQueuePlayer, _ playback: WallpaperScene.Playback, allowZoom: Bool = true) -> EffectSource? {
         guard usesMetal, let renderer else { return nil }
-        return EffectSource(player: player, renderer: renderer, effects: effects,
+        return EffectSource(player: player, video: playback.video, renderer: renderer, effects: effects,
                             windowAwareness: windowAwareness, windowEffectsActive: windowEffectsActive,
                             interactive: interactive, interactiveEffectsActive: interactiveShaderActive,
                             allowZoom: allowZoom)
@@ -158,7 +158,7 @@ final class Player {
             guard let view = output.window.contentView else { continue }
             output.effect?.stop()
             output.layer.removeFromSuperlayer()
-            output.effect = makeEffect(output.player, allowZoom: true)
+            output.effect = makeEffect(output.player, output.playback, allowZoom: true)
             output.layer = output.effect?.makeLayer(in: view, displayID: id) ?? {
                 let layer = AVPlayerLayer(player: output.player)
                 view.layer?.addSublayer(layer)
@@ -169,7 +169,7 @@ final class Player {
         }
         if var span {
             span.effect?.stop()
-            span.effect = makeEffect(span.player, allowZoom: false)
+            span.effect = makeEffect(span.player, span.playback, allowZoom: false)
             for (id, window) in span.windows {
                 guard let view = window.contentView else { continue }
                 view.layer?.sublayers?.forEach { $0.removeFromSuperlayer() }
@@ -378,7 +378,7 @@ final class Player {
         if span?.url != url || span?.playback != playback {
             closeSpan()
             let (player, looper) = makePlayer(playback)
-            span = Span(url: url, player: player, looper: looper, effect: makeEffect(player, allowZoom: false), playback: playback)
+            span = Span(url: url, player: player, looper: looper, effect: makeEffect(player, playback, allowZoom: false), playback: playback)
             loadSize(playback) { [weak self] size in
                 guard let self, self.span?.playback == playback else { return }
                 self.span?.videoSize = size
@@ -423,6 +423,7 @@ final class Player {
         }
         CATransaction.commit()
         for (id, window) in span.windows where !screens.contains(where: { $0.0 == id }) {
+            if let view = window.contentView { span.effect?.removeLayer(in: view) }
             window.close()
             span.windows[id] = nil
         }
@@ -472,7 +473,7 @@ final class Player {
         view.wantsLayer = true
         view.layer?.backgroundColor = .black
         window.contentView = view
-        let effect = makeEffect(player)
+        let effect = makeEffect(player, playback)
         let layer: CALayer
         if let effect {
             layer = effect.makeLayer(in: view, displayID: displayID)

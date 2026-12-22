@@ -97,9 +97,11 @@ extension FoxCompanion {
     /// Airborne: held by the pointer, or leaping, falling or thrown.
     mutating func fly(dt: Double, scale: Double) {
         if let hold {
+            let before = velocity.x
             hold.follow(&position, &velocity, dt: dt)
+            dangle(pull: (velocity.x - before) / dt, dt: dt, scale: scale)
             if abs(velocity.x) > 60 { facing = velocity.x >= 0 ? 1 : -1 }
-            stridePhase += dt * 14
+            stridePhase += dt * 9
             return
         }
         if !world.isSolid {
@@ -168,15 +170,32 @@ extension FoxCompanion {
         enter(!lures.isEmpty ? .running : (happy ? .celebrating : .idle))
     }
 
+    /// Hangs from the hand like a pendulum: it lags behind as the hand speeds up and swings on
+    /// when it stops.
+    private mutating func dangle(pull: Double, dt: Double, scale: Double) {
+        let length = 60 * scale
+        let limit = 8000 * scale
+        let sideways = min(limit, max(-limit, pull))
+        let swing = (sideways * cos(flipAngle) - Self.leapGravity * scale * sin(flipAngle)) / length
+        spin = (spin + swing * dt) * exp(-3.2 * dt)
+        flipAngle += spin * dt
+        if abs(flipAngle) > 1.3 {
+            flipAngle = flipAngle > 0 ? 1.3 : -1.3
+            spin = 0
+        }
+    }
+
     /// Spins with the throw, then turns its paws down again on the way to the ground, as cats do.
     private mutating func tumble(dt: Double) {
-        guard isThrown else { return }
-        if velocity.y > 0 {
-            let upright = (flipAngle / (2 * .pi)).rounded() * 2 * .pi
-            let omega = 16.0
-            spin += (omega * omega * (upright - flipAngle) - 2 * omega * spin) * dt
-        }
+        guard isThrown || flipAngle != 0 else { return }
+        if velocity.y > 0 { rightItself(dt: dt) }
         flipAngle += spin * dt
+    }
+
+    private mutating func rightItself(dt: Double) {
+        let upright = (flipAngle / (2 * .pi)).rounded() * 2 * .pi
+        let omega = 16.0
+        spin += (omega * omega * (upright - flipAngle) - 2 * omega * spin) * dt
     }
 
     /// Two foxes on the same ground make room for each other, and one that is thrown bowls the
@@ -223,13 +242,18 @@ extension FoxCompanion {
     private mutating func skid(dt: Double, scale: Double) {
         let keep = exp(-2.6 * dt)
         velocity = CGPoint(x: velocity.x * keep, y: velocity.y * keep)
+        rightItself(dt: dt)
+        flipAngle += spin * dt
         position.x += velocity.x * dt
         position.y += velocity.y * dt
         let kept = clampToSafeArea(position)
         if kept.x != position.x { velocity.x *= -0.5 }
         if kept.y != position.y { velocity.y *= -0.5 }
         position = kept
-        if hypot(velocity.x, velocity.y) < 70 {
+        // Let go while it swung, it finishes turning its paws down first
+        let tilt = abs(flipAngle.remainder(dividingBy: 2 * .pi))
+        if hypot(velocity.x, velocity.y) < 70, tilt < 0.05 {
+            spin = 0
             land(impactSpeed: 300, scale: scale)
             isThrown = false
             enter(.idle)
@@ -243,11 +267,13 @@ extension FoxCompanion {
     public mutating func release(velocity hand: CGPoint) {
         guard hold != nil else { return }
         hold = nil
+        // The hand may have carried it past the edge of the desk
+        position = clampToSafeArea(position)
         velocity = CompanionHold.clamped(hand)
         let force = hypot(velocity.x, velocity.y)
         isThrown = force > 250
         // Only a throw with some air under it leaves time to turn over
-        spin = world.isSolid && velocity.y < -250 ? (velocity.x >= 0 ? 1 : -1) * min(16, force / 90) : 0
+        spin = world.isSolid && velocity.y < -250 ? (velocity.x >= 0 ? 1 : -1) * min(16, force / 90) : spin
         idleSinceClick = 0
     }
 

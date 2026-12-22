@@ -235,6 +235,8 @@ final class AppModel {
     func refreshPlayer() { applySettings() }
 
     private func applySettings() {
+        // Drawing the interface to files must not put windows on the desktop.
+        guard !Snapshots.isActive else { return }
         // Panorama first, so per-monitor windows are not opened just to be closed.
         player.panoramaDisplays = settings.panoramaDisplays.map(Set.init)
         player.panorama = settings.panorama.map { URL(fileURLWithPath: $0) }

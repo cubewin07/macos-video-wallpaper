@@ -293,7 +293,7 @@ final class CompanionCanvasView: NSView {
 
     private func drawFox(_ fox: FoxCompanion, scale: CGFloat, in ctx: CGContext) {
         let palette = FoxPalette.palette(for: fox.coat)
-        drawFoxTrail(fox.trail, palette: palette, scale: scale, in: ctx)
+        drawFoxTrail(fox.trail + (fox.tailSpine.last.map { [.init(position: $0)] } ?? []), palette: palette, scale: scale, in: ctx)
 
         // Ground contact shadow + ambient spirit aura
         let shadowScale = max(0.35, 1.0 - fox.jumpHeight / (155.0 * scale))
@@ -305,7 +305,8 @@ final class CompanionCanvasView: NSView {
         )
         ctx.saveGState()
         ctx.setFillColor(NSColor(red: 0.03, green: 0.02, blue: 0.07, alpha: 0.36 * shadowScale).cgColor)
-        ctx.fillEllipse(in: shadowRect)
+        // In the air there is no ground right under it to shade
+        if fox.activity != .airborne { ctx.fillEllipse(in: shadowRect) }
 
         let auraCenter = CGPoint(x: fox.position.x, y: fox.position.y - fox.jumpHeight - 4 * scale)
         let auraRadius = 56 * scale
@@ -349,13 +350,24 @@ final class CompanionCanvasView: NSView {
         }
     }
 
+    /// One stretch of a light trail, curved through the points around it. Neighbouring stretches
+    /// meet at the midpoints, so a fast sweep reads as one ribbon.
+    func strokeTrail(_ points: [CGPoint], at i: Int, in ctx: CGContext) {
+        func middle(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
+        let isLast = i == points.count - 1
+        ctx.move(to: i == 1 ? points[0] : middle(points[i - 2], points[i - 1]))
+        ctx.addQuadCurve(to: middle(points[i - 1], points[i]), control: points[i - 1])
+        if isLast { ctx.addLine(to: points[i]) }
+        ctx.strokePath()
+    }
+
     private func drawFoxTrail(_ trail: [FoxCompanion.TrailPoint], palette: FoxPalette, scale: Double, in ctx: CGContext) {
         guard trail.count >= 2 else { return }
+        let points = trail.map(\.position)
         ctx.saveGState()
-        ctx.setLineCap(.round)
+        ctx.setLineCap(.butt)
         ctx.setLineJoin(.round)
         for i in 1..<trail.count {
-            let a = trail[i - 1]
             let b = trail[i]
             let life = max(0, 1.0 - b.age / max(0.01, b.duration))
             let t = Double(i) / Double(trail.count - 1)
@@ -363,9 +375,7 @@ final class CompanionCanvasView: NSView {
             guard alpha > 0.01 else { continue }
             ctx.setStrokeColor(palette.trailColor.withAlphaComponent(alpha).cgColor)
             ctx.setLineWidth(CGFloat((3.0 + 9.0 * t) * life * scale))
-            ctx.move(to: a.position)
-            ctx.addLine(to: b.position)
-            ctx.strokePath()
+            strokeTrail(points, at: i, in: ctx)
         }
         ctx.restoreGState()
     }
@@ -531,10 +541,13 @@ final class CompanionCanvasView: NSView {
         let motionFactor = isLeaping ? 1.0 : min(1.0, speedMag / 140.0)
         let bodyBob = isMobile ? sin(fox.stridePhase * 2) * 1.4 * motionFactor : breath * 0.65
 
-        let hindFarPose = isLeaping ? 0.55 : (isMobile ? sin(fox.stridePhase + 2.65) * 0.62 * motionFactor : -0.15)
-        let frontFarPose = isLeaping ? -0.58 : (isMobile ? sin(fox.stridePhase) * 0.62 * motionFactor : 0.06)
-        let hindNearPose = isLeaping ? 0.42 : (isMobile ? sin(fox.stridePhase + 3.20) * 0.62 * motionFactor : 0.12)
-        let frontNearPose = isLeaping ? -0.45 : (isMobile ? sin(fox.stridePhase + 0.55) * 0.62 * motionFactor : -0.05)
+        // Hanging from the hand, the legs dangle and paddle a little
+        let isHeld = fox.hold != nil
+        let paddle = sin(fox.stridePhase) * 0.2
+        let hindFarPose = isHeld ? 0.20 + paddle : isLeaping ? 0.55 : (isMobile ? sin(fox.stridePhase + 2.65) * 0.62 * motionFactor : -0.15)
+        let frontFarPose = isHeld ? -0.16 - paddle : isLeaping ? -0.58 : (isMobile ? sin(fox.stridePhase) * 0.62 * motionFactor : 0.06)
+        let hindNearPose = isHeld ? 0.05 - paddle : isLeaping ? 0.42 : (isMobile ? sin(fox.stridePhase + 3.20) * 0.62 * motionFactor : 0.12)
+        let frontNearPose = isHeld ? -0.04 + paddle : isLeaping ? -0.45 : (isMobile ? sin(fox.stridePhase + 0.55) * 0.62 * motionFactor : -0.05)
 
         // 1. Far legs
         drawTaperedFoxLeg(at: CGPoint(x: -18, y: 9 + bodyBob), thighAngle: hindFarPose, isHind: true, darker: true, palette: palette, in: ctx)

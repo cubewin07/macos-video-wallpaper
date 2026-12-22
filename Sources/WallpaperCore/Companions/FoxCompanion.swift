@@ -304,7 +304,8 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
 
     public mutating func step(dt rawDt: Double, world: CompanionWorld, settings: InteractiveWallpaper) {
         self.world = world
-        guard !world.isFrozen(position) else { return }
+        // One in the hand is moved by it even over a paused monitor, so it can be brought back
+        guard hold != nil || !world.isFrozen(position) else { return }
         let dt = min(max(rawDt, 0), 0.05)
         guard dt > 0 else { return }
 
@@ -359,7 +360,9 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
         switch activity {
         case .airborne:
             fly(dt: dt, scale: scale)
-            targetPitch = min(0.34, max(-0.34, atan2(velocity.y, max(160, abs(velocity.x))) * 0.4))
+            // In the hand its whole body swings instead
+            targetPitch = hold != nil ? 0
+                : min(0.34, max(-0.34, atan2(velocity.y, max(160, abs(velocity.x))) * 0.4))
             squashTarget = -0.08
             jumpHeight = 0
 
@@ -830,8 +833,9 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
 
         let dirX = -facingSmooth
         let liftY = isMobile ? -0.18 : -0.45
-        let restX = dirX * (isMobile ? 0.90 : 0.92)
-        let restY = isMobile ? liftY * 0.45 : liftY
+        // Held up, the tail hangs
+        let restX = dirX * (hold != nil ? 0.35 : isMobile ? 0.90 : 0.92)
+        let restY = hold != nil ? 0.94 : isMobile ? liftY * 0.45 : liftY
         let wagAmp = activity == .petted || activity == .celebrating ? 0.30 : 0.14
         // Thick root is stiff, the fluffy tip is loose and lags; light damping lets the plume overshoot
         let rootOmega = isMobile ? 15.0 : 24.0

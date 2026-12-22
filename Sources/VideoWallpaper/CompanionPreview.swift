@@ -75,17 +75,16 @@ struct CompanionPreview: NSViewRepresentable {
             guard let canvas else { return }
             let point = spot(event)
             if canvas.scene.population.canGrab(at: point, settings: canvas.settings) { NSCursor.closedHand.set() }
-            hand = CompanionHand(pressing: point, in: canvas.scene)
+            hand = CompanionHand(pressing: point, in: canvas.scene, settings: canvas.settings)
         }
 
         override func mouseDragged(with event: NSEvent) {
-            guard let canvas else { return }
             // A creature cannot be carried out of its picture
             let point = spot(event)
             let inside = CGPoint(x: min(max(point.x, bounds.minX), bounds.maxX),
                                  y: min(max(point.y, bounds.minY), bounds.maxY))
             pointerSpot = inside
-            hand?.move(to: inside, settings: canvas.settings)
+            hand?.move(to: inside)
         }
 
         override func mouseUp(with event: NSEvent) {

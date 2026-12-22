@@ -442,5 +442,7 @@ Converted copies follow use: after a change, at launch, and when the gallery win
 
 **Lock Screen view (same day).** The gallery's monitors can be shown as lock screens: each monitor draws the still of its lock screen copy (the converted thumbnail, so the same crop the lock screen plays) under a drawn clock and account, and a video can be previewed on one monitor before setting it.
 
+**Changed 2026-12-22.** Monitors are named by place (Left, Right) everywhere instead of numbered, badges included. Clicking a video in the Lock Screen view tries it at once, and the popover's Lock screen page can set one. Checked with synthetic clicks and keys on a test catalog, not on the real lock screen.
+
 - **Not shown:** Apple wallpapers' pictures (only their names; their stills are not in the user's catalog).
 - **Not checked:** the view by eye, and how close the drawn clock is to the real lock screen.

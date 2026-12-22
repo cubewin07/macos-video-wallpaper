@@ -4,39 +4,59 @@ import WallpaperCore
 
 /// Development aid: with `VWALL_SNAPSHOT_DIR` set, draws companion scenes to PNG files and quits,
 /// so their look can be checked without touching the desktop. With `VWALL_ROOT` set too, it also
-/// draws the popover and gallery as that folder's settings would fill it.
+/// draws the popover and gallery as that folder's settings would fill it. `VWALL_SNAPSHOT_ONLY` is
+/// a regular expression that picks files by name, so several runs can share the work.
 @MainActor
 enum Snapshots {
+    private static let environment = ProcessInfo.processInfo.environment
+    static var isActive: Bool { environment["VWALL_SNAPSHOT_DIR"] != nil }
+
     static func runIfAsked() {
-        guard let path = ProcessInfo.processInfo.environment["VWALL_SNAPSHOT_DIR"] else { return }
+        guard let path = environment["VWALL_SNAPSHOT_DIR"] else { return }
         let folder = URL(fileURLWithPath: path)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         companions(into: folder)
         // Only from a test folder, never from the user's own settings
-        if ProcessInfo.processInfo.environment["VWALL_ROOT"] != nil { interface(into: folder) }
+        if environment["VWALL_ROOT"] != nil { interface(into: folder) }
         exit(0)
+    }
+
+    private static func isWanted(_ name: String) -> Bool {
+        environment["VWALL_SNAPSHOT_ONLY"].map { name.range(of: $0, options: .regularExpression) != nil } ?? true
     }
 
     private static func interface(into folder: URL) {
         let store = GalleryStore(model: AppModel())
         store.refresh()
+        // Picture sizes are read in the background
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
         for scheme in [ColorScheme.dark, .light] {
             let suffix = scheme == .dark ? "dark" : "light"
-            func popover(_ page: MenuBarView.Page?) {
-                render(MenuBarView(store: store, page: page) {}, scheme: scheme,
-                       to: folder.appendingPathComponent("popover-\(page?.rawValue ?? "home")-\(suffix).png"))
+            func draw(_ name: String, _ view: @autoclosure () -> some View, size: CGSize? = nil) {
+                guard isWanted("\(name)-\(suffix)") else { return }
+                render(view(), scheme: scheme, size: size, to: folder.appendingPathComponent("\(name)-\(suffix).png"))
             }
-            popover(nil)
-            if scheme == .dark { MenuBarView.Page.allCases.forEach(popover) }
-            func gallery(_ name: String, _ view: GalleryView) {
-                render(view, scheme: scheme, size: CGSize(width: 980, height: 760),
-                       to: folder.appendingPathComponent("gallery-\(name)-\(suffix).png"))
+            for page in [nil] + MenuBarView.Page.allCases.map(Optional.some) {
+                store.popoverPage = page
+                draw("popover-\(page?.rawValue ?? "home")", MenuBarView(store: store) {})
             }
+            let window = CGSize(width: 980, height: 760)
             store.selectedID = store.items.first?.id
-            gallery("videos", GalleryView(store: store))
-            gallery("companions", GalleryView(store: store, shelf: .companions))
-            gallery("effects", GalleryView(store: store, shelf: .effects, effect: .windows))
-            gallery("ripple", GalleryView(store: store, shelf: .effects, effect: .ripple))
+            draw("gallery-videos", GalleryView(store: store), size: window)
+            draw("gallery-companions", GalleryView(store: store, shelf: .companions), size: window)
+            draw("gallery-other", GalleryView(store: store, shelf: .companions, companion: .koi), size: window)
+            draw("gallery-windows", GalleryView(store: store, shelf: .effects, effect: .windows), size: window)
+            draw("gallery-evening", GalleryView(store: store, shelf: .effects, effect: .evening), size: window)
+            draw("gallery-ripple", GalleryView(store: store, shelf: .effects, effect: .ripple), size: window)
+            draw("gallery-small", GalleryView(store: store), size: CGSize(width: 920, height: 620))
+            store.side = .lockScreen
+            draw("gallery-lock", GalleryView(store: store), size: window)
+            if let item = store.items.last { store.select(item) }
+            draw("gallery-preview", GalleryView(store: store), size: window)
+            store.side = .desktop
+            if let path = store.desktopVideos.first?.path {
+                draw("studio", StudioView(store: store, source: URL(fileURLWithPath: path)) {})
+            }
         }
     }
 
@@ -70,7 +90,7 @@ enum Snapshots {
             WindowInfo(id: CGWindowID(index + 1), ownerPID: 1, ownerName: "App", layer: 0, bounds: rect, alpha: 1)
         }).companionSurfaces(on: world.screens)
 
-        for style in InteractiveWallpaper.Style.allCases where style.isCompanion {
+        for style in InteractiveWallpaper.Style.allCases where style.isCompanion && isWanted(style.rawValue) {
             let settings = InteractiveWallpaper(isOn: true, style: style)
             let scene = CompanionScene(
                 population: CompanionPopulation(style: style, homes: [.init(frame: screen, slot: 0, seed: 7)]),
@@ -86,6 +106,13 @@ enum Snapshots {
                 run(seconds)
                 write(view, over: windows, to: folder.appendingPathComponent("\(style.rawValue)-\(index).png"))
             }
+            // Swung to the right by the hand
+            guard let creature = scene.population.firstCreature else { continue }
+            scene.population.grab(creature, at: CGPoint(x: 300, y: 200))
+            run(1.5)
+            scene.population.drag(to: CGPoint(x: 900, y: 200))
+            run(0.12)
+            write(view, over: windows, to: folder.appendingPathComponent("\(style.rawValue)-held.png"))
         }
     }
 

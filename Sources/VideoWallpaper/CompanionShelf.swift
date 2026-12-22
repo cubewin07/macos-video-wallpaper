@@ -1,15 +1,17 @@
 import SwiftUI
 import WallpaperCore
 
-/// The five companions, each shown as it looks. Choosing one puts it on the desktop when they are on.
+/// The five companions, each shown as it looks. Clicking one opens it in the inspector, whose
+/// switch puts it on the desktop.
 struct CompanionShelf: View {
     let store: GalleryStore
+    @Binding var selection: InteractiveWallpaper.Style
 
     var body: some View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 260), spacing: 14)], spacing: 14) {
-                ForEach(InteractiveWallpaper.Style.allCases.filter(\.isCompanion), id: \.self) {
-                    CompanionCard(store: store, style: $0)
+                ForEach(InteractiveWallpaper.Style.allCases.filter(\.isCompanion), id: \.self) { style in
+                    CompanionCard(store: store, style: style, isSelected: selection == style) { selection = style }
                 }
             }
             .padding(.vertical, 4)
@@ -21,32 +23,36 @@ struct CompanionShelf: View {
 private struct CompanionCard: View {
     let store: GalleryStore
     let style: InteractiveWallpaper.Style
+    let isSelected: Bool
+    let select: () -> Void
     @State private var isHovered = false
 
-    private var isSelected: Bool { store.interactive.style == style }
-
     var body: some View {
-        ShelfCard(title: style.title, detail: detail, isSelected: isSelected) {
-            store.setInteractive { $0.style = style }
-        } preview: {
+        ShelfCard(title: style.title, detail: style.summary, isOn: store.isUsing(style), isSelected: isSelected,
+                  select: select, use: { store.use(style) }) {
             ZStack {
                 PreviewBackdrop()
-                CompanionPreview(style: style, variant: isSelected ? store.interactive.variant : nil,
+                CompanionPreview(style: style, variant: store.interactive.style == style ? store.interactive.variant : nil,
                                  animates: isHovered)
             }
         }
         .onHover { isHovered = $0 }
     }
 
-    private var detail: String {
-        if isSelected { return store.interactive.isOn ? "On your desktop" : "Chosen" }
-        return switch style {
+}
+
+extension InteractiveWallpaper.Style {
+    /// What it is like, in a few words.
+    var summary: String {
+        switch self {
         case .fox: "Runs, naps and chases fireflies"
         case .koi: "Three fish that school and feed"
         case .jellyfish: "Slow drifters that glow"
         case .butterflies: "Perch on flowers and windows"
         case .dragon: "Sweeps the sky after pearls"
-        case .ripple, .bloom, .sparks: ""
+        case .ripple: "A ring of water where you click"
+        case .bloom: "A soft pulse of light"
+        case .sparks: "A burst of bright particles"
         }
     }
 }
@@ -85,9 +91,7 @@ enum EffectChoice: String, CaseIterable {
 
     var explanation: String {
         switch self {
-        case .ripple: "A ring of water where you click"
-        case .bloom: "A soft pulse of light"
-        case .sparks: "A burst of bright particles"
+        case .ripple, .bloom, .sparks: style?.summary ?? ""
         case .windows: "Blurs and dims around your window"
         case .evening: "Warms and dims toward bedtime"
         }
@@ -101,24 +105,41 @@ struct EffectShelf: View {
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 260), spacing: 14)], spacing: 14) {
-                ForEach(EffectChoice.allCases, id: \.self) { choice in
-                    EffectCard(choice: choice, isOn: isOn(choice), isSelected: effect == choice) {
-                        effect = choice
-                        if let style = choice.style { store.setInteractive { $0.style = style } }
-                    }
-                }
+            VStack(alignment: .leading, spacing: 8) {
+                GroupHeading("Where you click the desktop, one at a time")
+                grid(EffectChoice.allCases.filter { $0.style != nil })
+                GroupHeading("On the videos themselves").padding(.top, 10)
+                grid(EffectChoice.allCases.filter { $0.style == nil })
             }
             .padding(.vertical, 4)
             .padding(.horizontal, 3)
         }
     }
 
-    private func isOn(_ choice: EffectChoice) -> Bool {
+    private func grid(_ choices: [EffectChoice]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 260), spacing: 14)], spacing: 14) {
+            ForEach(choices, id: \.self) { choice in
+                EffectCard(choice: choice, isOn: store.isOn(choice), isSelected: effect == choice,
+                           select: { effect = choice }, use: { store.set(choice, on: true) })
+            }
+        }
+    }
+}
+
+extension GalleryStore {
+    func isOn(_ choice: EffectChoice) -> Bool {
         switch choice {
-        case .ripple, .bloom, .sparks: store.interactive.isOn && store.interactive.style == choice.style
-        case .windows: store.windowAwareness.isOn
-        case .evening: store.evening.isOn
+        case .ripple, .bloom, .sparks: choice.style.map(isUsing) ?? false
+        case .windows: windowAwareness.isOn
+        case .evening: evening.isOn
+        }
+    }
+
+    func set(_ choice: EffectChoice, on: Bool) {
+        switch choice {
+        case .ripple, .bloom, .sparks: if let style = choice.style { use(style, on: on) }
+        case .windows: setWindowAwareness { $0.isOn = on }
+        case .evening: setEvening { $0.isOn = on }
         }
     }
 }
@@ -128,11 +149,12 @@ private struct EffectCard: View {
     let isOn: Bool
     let isSelected: Bool
     let select: () -> Void
+    let use: () -> Void
     @State private var isHovered = false
 
     var body: some View {
-        ShelfCard(title: choice.title, detail: isOn ? "On" : choice.explanation, isSelected: isSelected,
-                  select: select) {
+        ShelfCard(title: choice.title, detail: choice.explanation, isOn: isOn, isSelected: isSelected,
+                  select: select, use: use) {
             ZStack {
                 PreviewBackdrop()
                 EffectPreview(effect: choice, animates: isHovered)
@@ -142,12 +164,15 @@ private struct EffectCard: View {
     }
 }
 
-/// A picture with a name and a line under it, ringed when selected.
+/// A picture with a name and a line under it, ringed when selected and marked while it is on.
+/// Double-click turns it on.
 private struct ShelfCard<Preview: View>: View {
     let title: String
     let detail: String
+    let isOn: Bool
     let isSelected: Bool
     let select: () -> Void
+    let use: () -> Void
     @ViewBuilder let preview: Preview
 
     var body: some View {
@@ -157,6 +182,17 @@ private struct ShelfCard<Preview: View>: View {
                     .aspectRatio(16 / 10, contentMode: .fit)
                     .overlay { preview }
                     .clipShape(RoundedRectangle(cornerRadius: 9))
+                    .overlay(alignment: .topTrailing) {
+                        if isOn {
+                            Label("On", systemImage: "checkmark")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(Color.accentColor, in: Capsule())
+                                .padding(6)
+                        }
+                    }
                     .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.primary.opacity(0.12)))
                     .padding(3)
                     .overlay(RoundedRectangle(cornerRadius: 12)
@@ -171,7 +207,8 @@ private struct ShelfCard<Preview: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(title), \(detail)")
+        .simultaneousGesture(TapGesture(count: 2).onEnded(use))
+        .accessibilityLabel("\(title), \(isOn ? "on" : "off"), \(detail)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

@@ -96,6 +96,18 @@ public struct InteractiveWallpaper: Codable, Equatable, Sendable {
 
     public static let standard = InteractiveWallpaper()
 
+    /// Switches to a style, or turns it off if it is the one running. A coat or colour the new
+    /// style does not have goes back to one per monitor.
+    public mutating func use(_ style: Style, on: Bool = true) {
+        guard on else {
+            if self.style == style { isOn = false }
+            return
+        }
+        if self.style != style, let variant, !style.variantNames.indices.contains(variant) { self.variant = nil }
+        self.style = style
+        isOn = true
+    }
+
     /// Keys added in later versions may be missing.
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
