@@ -4,30 +4,46 @@ import SwiftUI
 import WallpaperCore
 
 struct GalleryView: View {
+    /// What the library under the monitors lists.
+    enum Shelf: String, CaseIterable {
+        case videos = "Videos", companions = "Companions", effects = "Effects"
+    }
+
     let store: GalleryStore
     @State private var showsSettings = false
     @State private var showsLockScreen = false
+    @State private var shelf: Shelf
+    @State private var effect: EffectChoice
+
+    init(store: GalleryStore, shelf: Shelf = .videos, effect: EffectChoice = .ripple) {
+        self.store = store
+        _shelf = State(initialValue: shelf)
+        _effect = State(initialValue: effect)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             monitors
                 .padding([.horizontal, .top], 20)
-            gallery
-                .padding(.horizontal, 20)
-                .padding(.top, 18)
+                .padding(.bottom, 12)
             Divider()
-            ActionBar(store: store)
-                .padding(.horizontal, 20)
-                .frame(height: 68)
-                .background(.bar)
+            HStack(spacing: 0) {
+                library
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+                Divider()
+                Inspector(store: store, shelf: shelf, effect: effect)
+                    .frame(width: 270)
+                    .background(.bar)
+            }
         }
-        .frame(minWidth: 760, minHeight: 580)
+        .frame(minWidth: 920, minHeight: 620)
         .sheet(item: Binding(get: { store.studio }, set: { store.studio = $0 })) { source in
             StudioView(store: store, source: source.url) { store.studio = nil }
         }
     }
 
-    /// A header like "My Videos" below (title, then the view and settings), the monitors, and
+    /// A header (title, then the view and settings), the monitors, and
     /// one line under them: what the selected monitor shows, then what can be done in this view.
     private var monitors: some View {
         VStack(spacing: 10) {
@@ -95,32 +111,26 @@ struct GalleryView: View {
         return parts.joined(separator: " · ")
     }
 
-    private var gallery: some View {
+    private var library: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("My Videos").font(.title3.weight(.semibold))
+                Picker("Library", selection: $shelf) {
+                    ForEach(Shelf.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
                 Spacer()
-                Button("New Scene…", systemImage: "wand.and.stars") { store.openStudio() }
-                    .help("Trim a clip, make it loop without a jump, and save it as a scene")
-                Button("Add Videos…", systemImage: "plus") { store.addVideos() }
+                if shelf == .videos {
+                    Button("New Scene…", systemImage: "wand.and.stars") { store.openStudio() }
+                        .help("Trim a clip, make it loop without a jump, and save it as a scene")
+                    Button("Add Videos…", systemImage: "plus") { store.addVideos() }
+                }
             }
-            if store.items.isEmpty {
-                ContentUnavailableView {
-                    Label("No videos yet", systemImage: "film.stack")
-                } description: {
-                    Text("Add an MP4 or MOV, then put it on a monitor or the lock screen.")
-                } actions: {
-                    Button("Add Videos…") { store.addVideos() }.buttonStyle(.borderedProminent)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 180, maximum: 260), spacing: 14)], spacing: 14) {
-                        ForEach(store.items) { VideoCard(store: store, item: $0) }
-                    }
-                    .padding(.vertical, 4)
-                    .padding(.horizontal, 3)
-                }
+            switch shelf {
+            case .videos: VideoShelf(store: store)
+            case .companions: CompanionShelf(store: store)
+            case .effects: EffectShelf(store: store, effect: $effect)
             }
         }
     }
@@ -441,296 +451,9 @@ struct VideoFrame: View {
     }
 }
 
-// MARK: - Gallery
-
-private struct VideoCard: View {
-    let store: GalleryStore
-    let item: GalleryItem
-
-    private var isSelected: Bool { store.selectedID == item.id }
-
-    var body: some View {
-        Button { store.selectedID = item.id } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                preview
-                    .aspectRatio(16 / 9, contentMode: .fit)
-                    .overlay {
-                        let isSetting = store.steps?.itemID == item.id
-                        if isSetting || store.finishedItemID == item.id {
-                            CardProgressOverlay(steps: isSetting ? store.steps : nil, finished: !isSetting)
-                        }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 9))
-                    .overlay(alignment: .topTrailing) {
-                        if let id = item.lockID { LockBadge(store: store, id: id) }
-                    }
-                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.primary.opacity(0.12)))
-                    .padding(3)
-                    .overlay(RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(Color.accentColor, lineWidth: 3)
-                        .opacity(isSelected ? 1 : 0))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.name)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    WhereShown(store: store, item: item)
-                }
-                .padding(.horizontal, 3)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        // Double-click puts the video on the selected monitor.
-        .simultaneousGesture(TapGesture(count: 2).onEnded {
-            guard item.path != nil, !store.isMissing(item) else { return NSSound.beep() }
-            if store.isSpanning {
-                store.span(item)
-            } else if let display = store.targetID {
-                store.setOnDesktop(item, display: display)
-            }
-        })
-        .contextMenu {
-            if item.path != nil {
-                ForEach(store.displays) { display in
-                    Button("Set on \(display.name)") { store.setOnDesktop(item, display: display.id) }
-                        .disabled(store.isMissing(item))
-                }
-                // While spanning, this swaps the video on the monitors already spanned.
-                Button(store.isSpanning ? "Span Instead" : "Span Across All Monitors") { store.span(item) }
-                    .disabled(store.isMissing(item) || item.isPanorama || store.displays.count < 2)
-            }
-            LockScreenMenu(store: store, item: item)
-            if let path = item.path, !WallpaperScene.isBundle(URL(fileURLWithPath: path)) {
-                Button("Make Scene…") { store.openStudio(URL(fileURLWithPath: path)) }
-                    .disabled(store.isMissing(item))
-            }
-            if let path = item.path {
-                Button("Show in Finder") {
-                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
-                }
-                Divider()
-                Button("Remove from My Videos…", role: .destructive) { store.remove(item) }
-                    .disabled(store.progress != nil)
-            }
-        }
-        .accessibilityLabel(item.name)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    @ViewBuilder private var preview: some View {
-        if let path = item.path {
-            if store.isMissing(item) {
-                Color.black.opacity(0.35).overlay {
-                    Label("File not found", systemImage: "exclamationmark.triangle").font(.caption)
-                }
-            } else {
-                VideoFrame(url: URL(fileURLWithPath: path))
-            }
-        } else {
-            if let id = item.lockID { VideoFrame(url: store.lockThumbnail(id)) } else { Color.black }
-        }
-    }
-
-}
-
-/// Chooses which monitors' lock screens show the video, on every Space of each.
-private struct LockScreenMenu: View {
-    let store: GalleryStore
-    let item: GalleryItem
-
-    var body: some View {
-        let monitors = store.displays.sorted { $0.number < $1.number }
-        Menu("Lock Screen") {
-            ForEach(monitors) { display in
-                // Turning one off does nothing: a lock screen always shows something, so pick another video.
-                Toggle("Monitor \(display.number) · \(display.name)", isOn: Binding(
-                    get: { isShown(on: display.id) },
-                    set: { if $0 { store.showOnLockScreen(item, displays: [display.id]) } }))
-            }
-            if monitors.count > 1 {
-                Divider()
-                Button("All Monitors") { store.showOnLockScreen(item, displays: monitors.map(\.id)) }
-                    .disabled(monitors.allSatisfy { isShown(on: $0.id) })
-            }
-        }
-        .disabled(!store.canChooseLockScreen(item))
-        .help(help)
-    }
-
-    private func isShown(on display: String) -> Bool {
-        guard let id = item.lockID else { return false }
-        return store.lockUse(id).contains { $0.display.id == display && $0.everySpace }
-    }
-
-    private var help: String {
-        if store.isCatalogUnreadable { return "Open Wallpaper Settings once first, so macOS creates its video list." }
-        if store.lockChoices == nil { return "The lock screen settings could not be read." }
-        if item.lockID == nil { return "Shows it on a monitor's lock screen. The first time, a copy is converted for macOS." }
-        return "Shows it on a monitor's lock screen, on all of that monitor's Spaces."
-    }
-}
-
-/// One short line under a card's name: where the video shows on the desktop.
-private struct WhereShown: View {
-    let store: GalleryStore
-    let item: GalleryItem
-
-    /// The monitors showing it, left to right as the stage draws them.
-    private var monitors: [GalleryStore.Display] {
-        store.displays.filter { item.displays.contains($0.id) }
-    }
-
-    private var places: [String] {
-        var places: [String] = []
-        if !monitors.isEmpty {
-            let names = store.names(monitors.map(\.id))
-            places.append(item.isPanorama ? "Spanned: \(names)" : names == "Desktop" ? "Desktop" : "On \(names)")
-        }
-        return places
-    }
-
-    var body: some View {
-        let places = places
-        Text(places.isEmpty ? "Not on desktop" : places.joined(separator: " · "))
-            .font(.caption)
-            .foregroundStyle(places.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color.accentColor))
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .help(tooltip)
-    }
-
-    private var tooltip: String {
-        var lines = monitors.map { item.isPanorama ? "Spanned across \($0.name)" : "Plays on \($0.name)" }
-        if let id = item.lockID {
-            lines.append(store.lockPlaces(id).map { "Lock screen on \($0)" }
-                ?? "Converted for the lock screen, but not shown on one")
-        }
-        return lines.isEmpty ? "Not on any desktop or lock screen" : lines.joined(separator: "\n")
-    }
-}
-
-/// A lock and the numbers of the monitors whose lock screen shows the video.
-/// A filled number means every Space of that monitor; an outlined one, only some.
-private struct LockBadge: View {
-    let store: GalleryStore
-    let id: String
-
-    var body: some View {
-        let use = store.lockUse(id)
-        if !use.isEmpty {
-            HStack(spacing: 4) {
-                Image(systemName: "lock.fill")
-                ForEach(use, id: \.display.id) { entry in
-                    Text("\(entry.display.number)")
-                        .monospacedDigit()
-                        .foregroundStyle(entry.everySpace ? .black : .white)
-                        .frame(width: 16, height: 16)
-                        .background(entry.everySpace ? .white : .clear, in: Circle())
-                        .overlay(Circle().strokeBorder(.white, lineWidth: 1))
-                }
-            }
-            .font(.caption2.weight(.bold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 4)
-            .background(.black.opacity(0.65), in: Capsule())
-            .padding(6)
-            .help("Lock screen on \(store.lockPlaces(id) ?? "")")
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Lock screen on \(store.lockPlaces(id) ?? "")")
-        }
-    }
-}
-
-/// What can be done with the selected video.
-private struct ActionBar: View {
-    let store: GalleryStore
-
-    var body: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-                if let item = store.selected {
-                    Text(item.name).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
-                }
-                status
-            }
-            Spacer(minLength: 12)
-            if let item = store.selected { buttons(item) }
-        }
-        .controlSize(.large)
-    }
-
-    @ViewBuilder private var status: some View {
-        if let steps = store.steps {
-            StepTracker(steps: steps)
-                .font(.callout)
-        } else if store.progress != nil {
-            ProgressLine(store: store)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-        } else if let item = store.selected {
-            if let places = item.lockID.flatMap(store.lockPlaces), !store.isMissing(item) {
-                Text((item.displays.isEmpty ? "" : "On your desktop · ") + "Lock screen on \(places)")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            } else {
-                Text(store.isMissing(item) ? "File not found. Move it back, or remove it here."
-                     : item.isPanorama ? (item.path.flatMap(store.fitText) ?? "Spread across your monitors")
-                     : store.isSpanning && item.displays.isEmpty ? (item.path.flatMap(store.fitText).map { "If spanned: \($0)" } ?? "Not in use")
-                     : item.displays.isEmpty ? "Not in use" : "On your desktop")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-        } else if !store.items.isEmpty {
-            Text("Select a video to put it on a monitor or the lock screen.")
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    @ViewBuilder private func buttons(_ item: GalleryItem) -> some View {
-        let isBusy = store.progress != nil
-        if item.path != nil {
-            Button { store.remove(item) } label: { Image(systemName: "trash") }
-                .help("Remove from My Videos")
-                .accessibilityLabel("Remove from My Videos")
-                .disabled(isBusy)
-        }
-        LockScreenMenu(store: store, item: item)
-            .fixedSize()
-        if item.path != nil, store.isSpanning {
-            if let display = store.target, !store.spannedIDs.contains(display.id), !item.displays.contains(display.id) {
-                Button("Set on \(store.labels[display.id] ?? display.name)") {
-                    store.setOnDesktop(item, display: display.id)
-                }
-                .disabled(store.isMissing(item))
-            }
-            if item.isPanorama {
-                Button("Spanning", systemImage: "checkmark") {}
-                    .labelStyle(.titleAndIcon)
-                    .disabled(true)
-            } else {
-                Button("Span Across Monitors") { store.span(item) }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(store.isMissing(item))
-            }
-        } else if item.path != nil, let display = store.target {
-            if item.displays.contains(display.id) {
-                Button("On \(display.name)", systemImage: "checkmark") {}
-                    .labelStyle(.titleAndIcon)
-                    .disabled(true)
-            } else {
-                Button("Set on \(display.name)") { store.setOnDesktop(item, display: display.id) }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(store.isMissing(item))
-            }
-        }
-    }
-}
-
 // MARK: - Settings
 
-/// The switches shared by the gallery's gear popover and the menu bar popover.
+/// The app switches shared by the gallery's gear popover and the menu bar popover.
 struct SettingsControls: View {
     let store: GalleryStore
 
@@ -750,43 +473,9 @@ struct SettingsControls: View {
             row("Pause behind full-screen apps",
                 isOn: Binding(get: { store.pausesWhenCovered }, set: { store.setPausesWhenCovered($0) }))
             row("Show in Dock", isOn: Binding(get: { store.showsInDock }, set: { store.setShowsInDock($0) }))
-            row("React to windows", isOn: Binding(
-                get: { store.windowAwareness.isOn },
-                set: { on in store.setWindowAwareness { $0.isOn = on } }))
-                .help("Frames the active window with a blurred backdrop or halo, and subtly reveals uncovered desktop")
-            if store.windowAwareness.isOn {
-                HStack(spacing: 6) {
-                    Text(store.windowAwarenessStatus).font(.caption).foregroundStyle(.secondary)
-                    Spacer(minLength: 4)
-                    Button(showsWindowAware ? "Hide" : "Adjust") { showsWindowAware.toggle() }
-                        .buttonStyle(.link)
-                        .font(.caption)
-                }
-                if showsWindowAware {
-                    WindowAwareControls(store: store)
-                }
-            }
-            row("Interactive desktop", isOn: Binding(
-                get: { store.interactive.isOn },
-                set: { on in store.setInteractive { $0.isOn = on } }))
-                .help("Click bare desktop for ripples, light pulses, sparks, or interactive desktop companions")
-            if store.interactive.isOn {
-                HStack(spacing: 6) {
-                    Text(store.interactiveStatus).font(.caption).foregroundStyle(.secondary)
-                    Spacer(minLength: 4)
-                    Button(showsInteractive ? "Hide" : "Adjust") { showsInteractive.toggle() }
-                        .buttonStyle(.link)
-                        .font(.caption)
-                }
-                if showsInteractive {
-                    InteractiveControls(store: store)
-                }
-            }
         }
     }
 
-    @State private var showsWindowAware = false
-    @State private var showsInteractive = false
     /// Label on the left, switch on the right edge.
     private func row(_ title: String, isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {
@@ -803,8 +492,6 @@ private struct SettingsPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             SettingsControls(store: store)
-            Divider()
-            EveningControls(store: store)
             Divider()
             Text("Desktop videos play while Video Wallpaper is running.")
             Text(verbatim: "Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development")")

@@ -32,6 +32,31 @@ public struct InteractiveWallpaper: Codable, Equatable, Sendable {
         }
 
         public var isCompanion: Bool { !usesMetalShader }
+
+        public var title: String {
+            switch self {
+            case .ripple: "Ripple"
+            case .bloom: "Bloom"
+            case .sparks: "Sparks"
+            case .fox: "Spirit Fox"
+            case .koi: "Koi Pond"
+            case .jellyfish: "Jellyfish"
+            case .butterflies: "Butterflies"
+            case .dragon: "Sky Dragon"
+            }
+        }
+
+        /// What `variant` chooses between, in its order: a coat, an element or a set of colours.
+        public var variantNames: [String] {
+            switch self {
+            case .fox: FoxCompanion.Coat.allCases.map { $0.rawValue.capitalized }
+            case .dragon: DragonCompanion.Element.allCases.map { $0.rawValue.capitalized }
+            case .koi: ["Classic", "Silver", "Autumn"]
+            case .jellyfish: ["Moonlit", "Ember", "Lagoon"]
+            case .butterflies: ["Morpho", "Luna", "Blossom"]
+            case .ripple, .bloom, .sparks: []
+            }
+        }
     }
 
     public var isOn: Bool

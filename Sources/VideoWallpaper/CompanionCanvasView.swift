@@ -21,6 +21,8 @@ final class CompanionCanvasView: NSView {
     /// This view's top left corner in the world's coordinates.
     var origin: CGPoint
     var settings: InteractiveWallpaper
+    /// False over a backdrop of its own, which clearing would wipe.
+    var clears = true
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
@@ -37,7 +39,7 @@ final class CompanionCanvasView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        ctx.clear(bounds)
+        if clears { ctx.clear(bounds) }
         ctx.translateBy(x: -origin.x, y: -origin.y)
         let scale = CompanionMath.scaleFactor(for: settings.size)
         let population = scene.population

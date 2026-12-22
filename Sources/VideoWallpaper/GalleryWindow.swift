@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The app's one window: monitors on top, the video gallery below.
+/// The app's one window: monitors on top, the library and its inspector below.
 @MainActor
 final class GalleryWindow {
     private let store: GalleryStore
@@ -16,7 +16,7 @@ final class GalleryWindow {
         window = NSWindow(contentViewController: host)
         window.title = "Video Wallpaper"
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 860, height: 660))
+        window.setContentSize(NSSize(width: 980, height: 760))
         window.isReleasedWhenClosed = false
         store.window = window
 

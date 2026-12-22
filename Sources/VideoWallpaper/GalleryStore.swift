@@ -766,17 +766,7 @@ final class GalleryStore {
         if !model.settings.hasDesktopVideo { return "Waiting for a desktop video" }
         if powerConditions.onBattery { return "Off on battery power" }
         if powerConditions.disablesHeavyEffects { return "Off while your Mac is hot" }
-        let styleLabel = switch interactive.style {
-        case .ripple: "Ripple"
-        case .bloom: "Bloom"
-        case .sparks: "Sparks"
-        case .fox: "Spirit Fox"
-        case .koi: "Koi Pond"
-        case .jellyfish: "Jellyfish"
-        case .butterflies: "Butterflies"
-        case .dragon: "Sky Dragon"
-        }
-        return "Click desktop · \(styleLabel)"
+        return "On your desktop"
     }
 
     func setShowsInDock(_ shows: Bool) {
