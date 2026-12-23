@@ -6,6 +6,8 @@ import WallpaperCore
 /// behind them, and what is near or lies on the ledges in front.
 extension CompanionCanvasView {
     private static let snowShades = [0.55, 0.78, 0.95].map { NSColor(red: 0.95, green: 0.97, blue: 1, alpha: $0).cgColor }
+    private static let snowRim = NSColor(red: 0.90, green: 0.94, blue: 1, alpha: 0.22).cgColor
+    private static let splash = NSColor(red: 0.84, green: 0.92, blue: 1, alpha: 0.6).cgColor
     private static let rainShades = [0.20, 0.32, 0.46].map { NSColor(red: 0.80, green: 0.89, blue: 1, alpha: $0).cgColor }
     private static let leafColors: [(NSColor, NSColor)] = [
         (NSColor(red: 0.86, green: 0.36, blue: 0.13, alpha: 1), NSColor(red: 0.58, green: 0.20, blue: 0.08, alpha: 1)),
@@ -21,49 +23,38 @@ extension CompanionCanvasView {
     func drawFalling(_ sky: WeatherSky, near: Bool, in ctx: CGContext) {
         guard !sky.drops.isEmpty else { return }
         let shown = shown
-        // One path for each shade: hundreds of pieces cost a few fills
-        let soft = CGMutablePath()
-        let snow = (0..<3).map { _ in CGMutablePath() }, rain = (0..<3).map { _ in CGMutablePath() }
-        for drop in sky.drops where (drop.depth > 0.6) == near && shown.contains(drop.position) {
-            let shade = min(2, Int(drop.depth * 3))
-            switch drop.kind {
-            case .snow:
-                if drop.size > 1.8 {
-                    let blur = drop.size * 1.7
-                    soft.addEllipse(in: CGRect(x: drop.position.x - blur, y: drop.position.y - blur, width: blur * 2, height: blur * 2))
-                }
-                snow[shade].addEllipse(in: CGRect(x: drop.position.x - drop.size, y: drop.position.y - drop.size,
-                                                  width: drop.size * 2, height: drop.size * 2))
-            case .rain:
-                let length = 0.012 + drop.depth * 0.012
-                rain[shade].move(to: drop.position)
-                rain[shade].addLine(to: CGPoint(x: drop.position.x - drop.velocity.x * length,
-                                                y: drop.position.y - drop.velocity.y * length))
-            case .leaves:
-                drawLeaf(at: drop.position, size: drop.size, angle: drop.angle, look: drop.look,
-                         face: cos(drop.angle * 0.8 + Double(drop.look)), opacity: 1, in: ctx)
-            }
-        }
-        // Near flakes are out of focus: a pale rim around each
-        if !soft.isEmpty {
-            ctx.setFillColor(NSColor(red: 0.90, green: 0.94, blue: 1, alpha: 0.22).cgColor)
-            ctx.addPath(soft)
-            ctx.fillPath()
-        }
+        // Each piece is filled by itself: one path of hundreds spread over the screen costs far more
+        ctx.setLineCap(.round)
         for shade in 0..<3 {
-            if !snow[shade].isEmpty {
-                ctx.setFillColor(Self.snowShades[shade])
-                ctx.addPath(snow[shade])
-                ctx.fillPath()
-            }
-            if !rain[shade].isEmpty {
-                ctx.setStrokeColor(Self.rainShades[shade])
-                ctx.setLineWidth(0.8 + Double(shade) * 0.35)
-                ctx.setLineCap(.round)
-                ctx.addPath(rain[shade])
-                ctx.strokePath()
+            ctx.setFillColor(Self.snowShades[shade])
+            ctx.setStrokeColor(Self.rainShades[shade])
+            ctx.setLineWidth(0.8 + Double(shade) * 0.35)
+            for drop in sky.drops where min(2, Int(drop.depth * 3)) == shade && (drop.depth > 0.6) == near
+                && shown.contains(drop.position) {
+                switch drop.kind {
+                case .snow:
+                    if drop.size > 1.8 {
+                        // Near flakes are out of focus: a pale rim around each
+                        ctx.setFillColor(Self.snowRim)
+                        ctx.fillEllipse(in: circle(at: drop.position, radius: drop.size * 1.7))
+                        ctx.setFillColor(Self.snowShades[shade])
+                    }
+                    ctx.fillEllipse(in: circle(at: drop.position, radius: drop.size))
+                case .rain:
+                    let length = 0.012 + drop.depth * 0.012
+                    ctx.strokeLineSegments(between: [drop.position, CGPoint(x: drop.position.x - drop.velocity.x * length,
+                                                                            y: drop.position.y - drop.velocity.y * length)])
+                case .leaves:
+                    drawLeaf(at: drop.position, size: drop.size, angle: drop.angle, look: drop.look,
+                             face: cos(drop.angle * 0.8 + Double(drop.look)), opacity: 1, in: ctx)
+                    ctx.setLineCap(.round)
+                }
             }
         }
+    }
+
+    private func circle(at center: CGPoint, radius: Double) -> CGRect {
+        CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
     }
 
     func drawLying(_ sky: WeatherSky, in ctx: CGContext) {
@@ -73,16 +64,9 @@ extension CompanionCanvasView {
             drawLeaf(at: CGPoint(x: leaf.position.x, y: leaf.position.y - 2), size: leaf.size, angle: leaf.angle,
                      look: leaf.look, face: 0.42, opacity: leaf.opacity, in: ctx)
         }
-        if !sky.splashes.isEmpty {
-            let path = CGMutablePath()
-            for splash in sky.splashes where shown.contains(splash.position) {
-                let radius = 0.6 + splash.opacity
-                path.addEllipse(in: CGRect(x: splash.position.x - radius, y: splash.position.y - radius,
-                                           width: radius * 2, height: radius * 2))
-            }
-            ctx.setFillColor(NSColor(red: 0.84, green: 0.92, blue: 1, alpha: 0.6).cgColor)
-            ctx.addPath(path)
-            ctx.fillPath()
+        ctx.setFillColor(Self.splash)
+        for splash in sky.splashes where shown.contains(splash.position) {
+            ctx.fillEllipse(in: circle(at: splash.position, radius: 0.6 + splash.opacity))
         }
     }
 
