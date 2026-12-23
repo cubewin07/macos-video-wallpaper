@@ -123,6 +123,10 @@ public protocol DesktopCompanion: Sendable {
     var hold: CompanionHold? { get set }
     /// Lets go of the held creature with the hand's velocity.
     mutating func release(velocity: CGPoint)
+    /// The round parts toys run into.
+    func bodies(scale: Double) -> [CompanionBody]
+    /// A toy ran into creature `number` and changed its velocity by `change`.
+    mutating func bump(_ number: Int, by change: CGPoint, scale: Double)
 }
 
 extension DesktopCompanion {

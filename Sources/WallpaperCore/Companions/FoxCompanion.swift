@@ -27,6 +27,8 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
         case waking
         /// Leaping or falling between ledges.
         case airborne
+        /// After a toy.
+        case playing
     }
 
     public struct Lure: Equatable, Sendable {
@@ -119,6 +121,14 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
     var isThrown = false
     /// Tumbling speed, radians per second.
     var spin = 0.0
+    /// Seconds until it feels like playing with a toy again.
+    var playCooldown = 3.0
+    /// What is left of this bout of play.
+    var playLeft = 0.0
+    /// A moment after batting a toy, in which it watches it fly.
+    var batPause = 0.0
+    /// In the air after a toy.
+    var isPlayLeap = false
     var enteredLongAgo: Bool { activityTime > 8 }
 
     public init(bounds: CGSize, monitorIndex: Int = 0, seed: UInt64 = 0, variant: Int? = nil) {
@@ -294,7 +304,7 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
                        count: 3, kind: .dust, speed: 45 * scale, size: 10 * scale)
         case .pouncing, .flipping, .zoomies, .airborne:
             break
-        case .idle, .alert, .celebrating, .petted, .wandering:
+        case .idle, .alert, .celebrating, .petted, .wandering, .playing:
             enter(.alert)
             spawnParticle(at: CGPoint(x: position.x, y: position.y - 54 * scale),
                           vx: 0, vy: -28, duration: 0.65, size: 15 * scale, kind: .alert)
@@ -318,7 +328,7 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
         breathePhase += dt * (activity == .sleeping ? 1.8 : 2.8)
         let tailRate: Double = switch activity {
         case .petted, .celebrating: 10.5
-        case .running, .pouncing, .flipping, .zoomies, .airborne: 9.0
+        case .running, .pouncing, .flipping, .zoomies, .airborne, .playing: 9.0
         case .sleeping: 1.2
         default: 3.4
         }
@@ -356,6 +366,7 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
             footing = nil
         }
         noticePointer(dt: dt, scale: scale)
+        noticeToys(dt: dt, scale: scale)
 
         switch activity {
         case .airborne:
@@ -369,6 +380,10 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
         case .running where world.isSolid:
             chaseOnLedges(dt: dt, scale: scale, energy: energy)
             gaitSquash = 0.085 * sin(stridePhase * 2.0)
+
+        case .playing:
+            play(dt: dt, scale: scale, energy: energy)
+            gaitSquash = 0.07 * sin(stridePhase * 2.0) * min(1, abs(velocity.x) / 200)
 
         case .wandering where world.isSolid:
             idleSinceClick += dt
@@ -678,7 +693,7 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
 
         // Emit spirit trail ribbon from the tail tip during high-energy motion
         switch activity {
-        case .running, .pouncing, .flipping, .zoomies, .airborne:
+        case .running, .pouncing, .flipping, .zoomies, .airborne, .playing:
             trailAccumulator += dt
             if trailAccumulator >= 0.025, let tip = tailSpine.last {
                 trailAccumulator = 0
@@ -803,7 +818,7 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
         }
 
         let isMobile = activity == .running || activity == .pouncing || activity == .flipping
-            || activity == .zoomies || activity == .wandering || activity == .airborne
+            || activity == .zoomies || activity == .wandering || activity == .airborne || activity == .playing
         let hx = -21 * facingSmooth * scale
         let hy = (isMobile ? 3.0 : 6.0) * scale
         let newRoot: CGPoint

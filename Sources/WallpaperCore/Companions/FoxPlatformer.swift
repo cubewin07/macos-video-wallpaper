@@ -167,7 +167,9 @@ extension FoxCompanion {
         land(impactSpeed: impact, scale: scale)
         let happy = caughtInAir
         caughtInAir = false
-        enter(!lures.isEmpty ? .running : (happy ? .celebrating : .idle))
+        let plays = isPlayLeap
+        isPlayLeap = false
+        enter(!lures.isEmpty ? .running : plays ? .playing : (happy ? .celebrating : .idle))
     }
 
     /// Hangs from the hand like a pendulum: it lags behind as the hand speeds up and swings on
@@ -283,6 +285,7 @@ extension FoxCompanion {
         carry = .zero
         drift = .zero
         isThrown = false
+        isPlayLeap = false
         spin = 0
         flipAngle = 0
         lures = []
@@ -406,7 +409,7 @@ extension FoxCompanion {
         abs((ledge.minX + ledge.maxX) / 2 - target.x) + max(0, ledge.y - target.y)
     }
 
-    private mutating func run(towards x: CGFloat, speed: Double, dt: Double, scale: Double) {
+    mutating func run(towards x: CGFloat, speed: Double, dt: Double, scale: Double) {
         let dx = x - position.x
         if abs(dx) > 3 { facing = dx >= 0 ? 1 : -1 }
         let wish = max(-speed, min(speed, dx * 6))

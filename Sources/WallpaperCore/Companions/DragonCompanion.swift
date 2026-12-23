@@ -206,6 +206,29 @@ public struct DragonCompanion: Equatable, DesktopCompanion {
         thrown = 1.0
     }
 
+    public func bodies(scale: Double) -> [CompanionBody] {
+        let velocity = CGPoint(x: cos(angle) * speed, y: sin(angle) * speed)
+        // It butts what it chases with its head; the rest of it only gets in the way
+        return stride(from: 0, to: spine.count, by: 2).map { (joint: Int) -> CompanionBody in
+            let taper = 13.0 - 8.0 * Double(joint) / Double(spine.count)
+            let radius = joint == 0 ? 20.0 : taper
+            return CompanionBody(number: 0, position: spine[joint], velocity: velocity, radius: radius * scale,
+                                 mass: 14, bat: joint == 0 && isPlayful ? 620 : nil)
+        }
+    }
+
+    public mutating func bump(_ number: Int, by change: CGPoint, scale: Double) {
+        guard hold == nil else { return }
+        let across = -change.x * sin(angle) + change.y * cos(angle)
+        angularVelocity += max(-1.5, min(1.5, across / 60))
+        speed = max(baseSpeed * 0.45, speed + change.x * cos(angle) + change.y * sin(angle))
+        guard hypot(change.x, change.y) > 40 else { return }
+        ripples.append(CompanionRipple(center: position, duration: 0.6, maxRadius: 60 * scale, tint: elementalRippleTint))
+    }
+
+    /// In the mood to go after a toy, for some seconds of every half minute.
+    private var isPlayful: Bool { pearls.isEmpty && surgeTimer == 0 && sin(wanderPhase * 0.2) > 0.2 }
+
     public mutating func step(dt rawDt: Double, world: CompanionWorld, settings: InteractiveWallpaper) {
         self.world = world
         // One in the hand is moved by it even over a paused monitor, so it can be brought back
@@ -344,6 +367,17 @@ public struct DragonCompanion: Equatable, DesktopCompanion {
                                                         pull >= 0 ? radial + .pi : radial, weight: abs(pull))
                 maxOmega = 2.2 * energy
             }
+        }
+
+        // A toy is a pearl of another kind: it swoops at one now and then and butts it skyward
+        if isPlayful, let toy = world.toys.min(by: {
+            hypot($0.position.x - position.x, $0.position.y - position.y)
+                < hypot($1.position.x - position.x, $1.position.y - position.y)
+        }), hypot(toy.position.x - position.x, toy.position.y - position.y) < 700 * scale {
+            desiredAngle = atan2(toy.position.y - position.y, toy.position.x - position.x)
+            targetSpeed = baseSpeed * 1.35 * energy
+            torqueGain = 9.0 * energy
+            maxOmega = 2.1 * energy
         }
 
         // Now and then the dragon sails off to another screen

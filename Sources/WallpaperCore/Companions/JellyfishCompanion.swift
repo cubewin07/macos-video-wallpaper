@@ -320,6 +320,23 @@ public struct JellyfishCompanion: Equatable, DesktopCompanion {
         }
     }
 
+    public func bodies(scale: Double) -> [CompanionBody] {
+        jellies.indices.map {
+            CompanionBody(number: $0, position: jellies[$0].position, velocity: jellies[$0].velocity,
+                          radius: jellies[$0].bellRadius * scale, mass: 3)
+        }
+    }
+
+    public mutating func bump(_ number: Int, by change: CGPoint, scale: Double) {
+        guard jellies.indices.contains(number), hold?.index != number else { return }
+        jellies[number].velocity.x += change.x
+        jellies[number].velocity.y += change.y
+        let force = hypot(change.x, change.y)
+        guard force > 25 else { return }
+        jellies[number].jolt(force * 2)
+        jellies[number].glowBoost = 1
+    }
+
     public mutating func step(dt rawDt: Double, world: CompanionWorld, settings: InteractiveWallpaper) {
         self.world = world
         let dt = min(max(rawDt, 0), 0.05)
