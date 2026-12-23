@@ -896,7 +896,7 @@ final class GalleryStore {
         effectsProblem ?? (windowAwareness.style == .backdrop ? "Backdrop on your desktop" : "Halo on your desktop")
     }
 
-    /// Why window focus, companions and click effects stay off although switched on.
+    /// Why window focus, companions, toys, weather and click effects stay off although switched on.
     var effectsProblem: String? {
         if !model.settings.hasDesktopVideo { return "Waiting for a desktop video" }
         if powerConditions.onBattery { return "Off on battery power" }
