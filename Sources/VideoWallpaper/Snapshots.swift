@@ -40,6 +40,7 @@ enum Snapshots {
                 store.popoverPage = page
                 draw("popover-\(page?.rawValue ?? "home")", MenuBarView(store: store) {})
             }
+            draw("recap-card", RecapCard(content: .example, day: .now, isStill: true))
             let window = CGSize(width: 980, height: 760)
             store.selectedID = store.items.first?.id
             draw("gallery-videos", GalleryView(store: store), size: window)

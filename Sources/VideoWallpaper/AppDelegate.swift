@@ -76,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
             let pause = menu.addItem(withTitle: store.isPaused ? "Resume All Monitors" : "Pause All Monitors",
                                      action: #selector(togglePause), keyEquivalent: "")
             pause.target = self
+            menu.addItem(withTitle: "Play Daily Recap", action: #selector(playRecap), keyEquivalent: "").target = self
             menu.addItem(withTitle: "Open Gallery…", action: #selector(showGallery), keyEquivalent: "").target = self
             menu.addItem(.separator())
             menu.addItem(withTitle: "Quit Video Wallpaper", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
@@ -184,6 +185,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
                 model.lockScreenRefresher.noteExternalReset()
             }
             store.removeUnusedLockVideos()
+        }
+    }
+
+    /// Nothing pops up when there is no day to show, so its page opens to say why.
+    @objc private func playRecap() {
+        store.playRecap { [weak self] in
+            guard let self, let button = self.statusItem?.button, !self.popover.isShown else { return }
+            self.store.refresh()
+            self.store.popoverPage = .recap
+            NSApp.activate()
+            self.popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
     }
 
