@@ -435,7 +435,7 @@ public struct WeatherSky: Equatable, Sendable {
         switch drop.kind {
         case .snow:
             if let i = drifts.firstIndex(where: { $0.ledge == ledge }) {
-                drifts[i].add(drop.size * drop.size * 0.55, at: drop.position.x)
+                drifts[i].add(drop.size * drop.size * 1.1, at: drop.position.x)
             }
         case .rain:
             guard splashes.count < 260 else { return }
@@ -499,7 +499,7 @@ public struct WeatherSky: Equatable, Sendable {
             let volume = chunk.reduce(0) { $0 + drifts[i].heights[$1] * share } * Drift.cell
             for cell in chunk { drifts[i].heights[cell] *= 1 - share }
             guard volume > 4, drops.count < Self.maxDrops + 300 else { continue }
-            let size = min(7, (volume / 0.55).squareRoot())
+            let size = min(6, (volume / 1.1).squareRoot())
             let x = drifts[i].x(first) + rng.nextDouble(in: 0...Drift.cell * 4)
             var clump = Drop(kind: .snow, position: CGPoint(x: x, y: y - rng.nextDouble(in: 1...8)), size: size, depth: 1,
                              angle: 0, look: 0, phase: rng.nextDouble(in: 0...6), home: home, isLoose: true)

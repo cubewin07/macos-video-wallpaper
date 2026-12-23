@@ -68,6 +68,12 @@ public struct CompanionPopulation: Equatable, Sendable {
         if held && toyBox.hold == nil { holding = nil }
     }
 
+    /// Takes over the toys of the population that lived here before.
+    public mutating func adopt(_ box: ToyBox) {
+        toyBox = box
+        toyBox.hold = nil
+    }
+
     /// Water or an open floor seen from above, or air over a floor seen from the side.
     func medium(in world: CompanionWorld) -> ToyBox.Medium {
         if koi != nil { return .flat(drag: 0.8) }
