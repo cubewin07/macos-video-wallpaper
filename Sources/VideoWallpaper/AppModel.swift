@@ -109,11 +109,15 @@ final class AppModel {
         interactiveEffectsActive && settings.interactive.style.isCompanion
     }
 
+    var toysActive: Bool {
+        settings.toys.isOn && !power.conditions.disablesHeavyEffects && settings.hasDesktopVideo
+    }
+
     /// Reads windows only while it can matter: full-screen pause or window-aware effects are on,
     /// a desktop has a video, and playback is active (stops polling while locked, sleeping or paused).
     private func applyWindowWatching() {
         // Also to tell bare desktop from windows under the pointer
-        let companionsNeedWindows = companionEffectsActive
+        let companionsNeedWindows = toysActive || companionEffectsActive
             && (settings.interactive.usesWindows || settings.interactive.followsCursor)
         let needed = (settings.pausesWhenCovered || windowEffectsActive || companionsNeedWindows)
             && settings.hasDesktopVideo && player.isPlaying
@@ -153,7 +157,7 @@ final class AppModel {
     private func applyInteractive() {
         player.interactive = settings.interactive
         player.interactiveEffectsActive = interactiveEffectsActive
-        let shouldListen = interactiveEffectsActive && player.isPlaying
+        let shouldListen = (interactiveEffectsActive || toysActive) && player.isPlaying
         if shouldListen && !clicks.isRunning { clicks.start() }
         if !shouldListen && clicks.isRunning { clicks.stop() }
         syncCompanions()
@@ -161,7 +165,8 @@ final class AppModel {
 
     private func syncCompanions() {
         companions.sync(
-            active: companionEffectsActive,
+            companion: companionEffectsActive,
+            toys: toysActive ? settings.toys : .standard,
             displayIDs: player.activeDisplayIDs,
             pausedDisplays: player.pausedOrHiddenDisplays,
             settings: settings.interactive
@@ -172,6 +177,11 @@ final class AppModel {
     func previewInteractive(_ value: InteractiveWallpaper) {
         player.interactive = value
         companions.settings = value
+    }
+
+    /// Shows slider edits live, as `previewInteractive` does.
+    func previewToys(_ value: DeskToys) {
+        if toysActive { companions.toys = value }
     }
 
     func applyDockPolicy() {

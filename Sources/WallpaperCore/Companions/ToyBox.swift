@@ -335,7 +335,7 @@ public struct ToyBox: Equatable, Sendable {
             if toy.kind == .balloon {
                 // Lifted toward the height it hangs at, with a slow bob
                 let region = world.region(of: toy.position)
-                let level = region.minY + region.height * (0.3 + 0.05 * sin(time * 0.5))
+                let level = region.minY + region.height * (0.22 + 0.05 * sin(time * 0.5))
                 toys[i].velocity.y += max(-200, min(140, (level - toy.position.y) * 1.2)) * dt
                 toys[i].velocity.x += sin(time * 0.37) * 12 * dt
                 let still = exp(-0.9 * dt)

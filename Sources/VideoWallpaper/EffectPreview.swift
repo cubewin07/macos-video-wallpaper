@@ -1,12 +1,28 @@
 import SwiftUI
+import WallpaperCore
 
 /// A small drawing of what an effect does. Still at a telling moment unless it animates.
 struct EffectPreview: View {
     let effect: EffectChoice
     var animates = false
+    /// For a banner rather than a card.
+    var isWide = false
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
+        if effect == .toys {
+            ZStack {
+                PreviewBackdrop()
+                CompanionPreview(style: nil, toys: DeskToys(isOn: true),
+                                 room: isWide ? CGSize(width: 640, height: 190) : nil, animates: animates)
+            }
+            .accessibilityHidden(true)
+        } else {
+            drawing
+        }
+    }
+
+    private var drawing: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !animates || reducesMotion)) { timeline in
             Canvas { context, size in
                 let time = timeline.date.timeIntervalSinceReferenceDate
@@ -19,6 +35,8 @@ struct EffectPreview: View {
                     let spot = CGPoint(x: size.width * (0.5 + 0.16 * sin(turn * 2.4)),
                                        y: size.height * (0.5 + 0.14 * sin(turn * 1.7)))
                     click(effect, at: spot, phase: phase, in: &context, size: size)
+                case .toys:
+                    break
                 case .windows:
                     windows(moving ? 0.5 - 0.5 * cos(time * 1.4) : 1, in: &context, size: size)
                 case .evening:

@@ -14,7 +14,8 @@ final class CompanionStage: NSObject {
 
     /// What the companions were born from; any change to it starts them afresh.
     private struct Birth: Equatable {
-        var style: InteractiveWallpaper.Style
+        /// Nil while only toys are out.
+        var style: InteractiveWallpaper.Style?
         var variant: Int?
         var roams: Bool
         var displays: [String]
@@ -29,6 +30,18 @@ final class CompanionStage: NSObject {
             }
         }
     }
+
+    /// The toys that are out, whoever lives on the desk.
+    var toys = DeskToys.standard {
+        didSet {
+            guard toys != oldValue else { return }
+            scenes.forEach { $0.population.stock(toys, in: $0.world) }
+        }
+    }
+    private var hasCompanion = false
+    /// A companion's own choices hold only while it is there.
+    private var usesWindows: Bool { !hasCompanion || settings.usesWindows }
+    private var roams: Bool { !hasCompanion || settings.roams }
 
     private var entries: [String: Entry] = [:]
     private var scenes: [CompanionScene] = []
@@ -61,18 +74,21 @@ final class CompanionStage: NSObject {
 
     private func furnished(_ screens: [CompanionWorld.Screen]) -> CompanionWorld {
         var world = CompanionWorld(screens: screens)
-        if settings.usesWindows { world.furnish(with: windows) }
+        if usesWindows { world.furnish(with: windows) }
         return world
     }
 
     func sync(
-        active: Bool,
+        companion: Bool,
+        toys: DeskToys,
         displayIDs: Set<String>,
         pausedDisplays: Set<String>,
         settings: InteractiveWallpaper
     ) {
+        hasCompanion = companion && settings.style.isCompanion
         self.settings = settings
-        guard active, !displayIDs.isEmpty, settings.style.isCompanion else {
+        self.toys = toys
+        guard hasCompanion || toys.isOn, !displayIDs.isEmpty else {
             stop()
             return
         }
@@ -107,9 +123,9 @@ final class CompanionStage: NSObject {
             CompanionWorld.Screen(frame: item.bounds, floorY: primaryHeight - item.screen.visibleFrame.minY,
                                   isActive: !pausedDisplays.contains(item.id))
         }
-        let birth = Birth(style: settings.style, variant: settings.variant, roams: settings.roams,
-                          displays: screens.map(\.id))
-        let groups = settings.roams ? [Array(screens.indices)] : screens.indices.map { [$0] }
+        let birth = Birth(style: hasCompanion ? settings.style : nil, variant: hasCompanion ? settings.variant : nil,
+                          roams: roams, displays: screens.map(\.id))
+        let groups = roams ? [Array(screens.indices)] : screens.indices.map { [$0] }
         if birth != born || scenes.count != groups.count {
             born = birth
             dropHand()
@@ -120,7 +136,7 @@ final class CompanionStage: NSObject {
                     return .init(frame: bounds, slot: slot, seed: CompanionSeed.hash(id))
                 }
                 return CompanionScene(
-                    population: CompanionPopulation(style: settings.style, homes: homes, variant: settings.variant),
+                    population: CompanionPopulation(style: birth.style, homes: homes, variant: birth.variant),
                     world: furnished(group.map { worldScreens[$0] }))
             }
             entries.keys.forEach { entries[$0]?.view = nil }
@@ -128,6 +144,7 @@ final class CompanionStage: NSObject {
 
         for (group, scene) in zip(groups, scenes) {
             scene.world = furnished(group.map { worldScreens[$0] })
+            scene.population.stock(toys, in: scene.world)
             for index in group {
                 let (id, screen, bounds) = screens[index]
                 guard let entry = entries[id] else { continue }
@@ -173,7 +190,7 @@ final class CompanionStage: NSObject {
     /// Tells each desk where the pointer is, and puts the grab panel under it while it is over a
     /// creature, so a press there reaches the creature instead of the desktop.
     private func followPointer(dt: Double) {
-        guard settings.followsCursor else {
+        guard (hasCompanion && settings.followsCursor) || toys.isOn else {
             for scene in scenes { scene.world.pointer = nil }
             dropHand()
             return
@@ -184,10 +201,12 @@ final class CompanionStage: NSObject {
         let pressed = NSEvent.pressedMouseButtons != 0
         let scene = scenes.first { scene in scene.world.screens.contains { $0.isActive && $0.frame.contains(point) } }
         let onDesktop = hand != nil || (scene != nil && windows.isDesktopClick(point))
-        for other in scenes { other.world.pointer = other === scene && onDesktop ? tracked : nil }
+        let isNoticed = onDesktop && (!hasCompanion || settings.followsCursor)
+        for other in scenes { other.world.pointer = other === scene && isNoticed ? tracked : nil }
         // Never appear under a button already held: that is someone selecting or dragging files
         if hand == nil {
-            if !pressed, onDesktop, let scene, scene.population.canGrab(at: point, settings: settings) {
+            if !pressed, onDesktop, let scene, let creature = scene.population.creature(at: point, settings: settings),
+               creature.isToy || settings.followsCursor {
                 grabber.show(at: mouse)
             } else if !pressed {
                 grabber.orderOut(nil)
@@ -198,7 +217,9 @@ final class CompanionStage: NSObject {
     private func press(at appKit: NSPoint) {
         let point = quartz(appKit)
         guard let scene = scenes.first(where: { $0.world.screens.contains { $0.frame.contains(point) } }) else { return }
-        hand = CompanionHand(pressing: point, in: scene, settings: settings)
+        // Shown over a toy, the panel must not pick up a companion that is not to be played with
+        hand = CompanionHand(pressing: point, in: scene, settings: settings,
+                             toysOnly: !hasCompanion || !settings.followsCursor)
     }
 
     private func dragHeld(to appKit: NSPoint) {
@@ -284,7 +305,7 @@ final class CompanionStage: NSObject {
     @objc private func tick(_ link: CADisplayLink) {
         let dt = lastTick.map { max(0, link.timestamp - $0) } ?? 0
         lastTick = link.timestamp
-        if settings.usesWindows && NSEvent.pressedMouseButtons != 0 && link.timestamp - lastWindowRead > 0.1 {
+        if usesWindows && NSEvent.pressedMouseButtons != 0 && link.timestamp - lastWindowRead > 0.1 {
             lastWindowRead = link.timestamp
             readWindows?()
         }

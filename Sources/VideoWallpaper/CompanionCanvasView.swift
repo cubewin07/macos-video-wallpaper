@@ -74,6 +74,9 @@ final class CompanionCanvasView: NSView {
             drawDragon(dragon, scale: scale, in: ctx)
             drawParticles(dragon.particles, in: ctx)
         }
+        drawToys(population.toyBox, world: scene.world, in: ctx)
+        drawRipples(population.toyBox.ripples, in: ctx)
+        drawParticles(population.toyBox.particles, in: ctx)
     }
 
     // MARK: - Spirit Fox

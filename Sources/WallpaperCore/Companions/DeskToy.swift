@@ -29,12 +29,14 @@ public struct DeskToys: Codable, Equatable, Sendable {
         scale = min(1.8, max(0.6, try values.decodeIfPresent(Double.self, forKey: .scale) ?? 1))
     }
 
-    /// Takes a toy out or puts it away. The last one put away switches the toys off.
+    /// Takes a toy out or puts it away. The last one put away switches the toys off, and the first
+    /// one taken out after that switches them on again.
     public mutating func set(_ kind: DeskToy.Kind, out: Bool) {
+        let wasEmpty = kinds.isEmpty
         kinds.removeAll { $0 == kind }
         if out { kinds.append(kind) }
         kinds.sort { $0.order < $1.order }
-        if kinds.isEmpty { isOn = false } else if out { isOn = true }
+        if kinds.isEmpty { isOn = false } else if wasEmpty { isOn = true }
     }
 }
 

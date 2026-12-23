@@ -80,6 +80,8 @@ public struct CompanionPopulation: Equatable, Sendable {
         fileprivate var kind: Kind
         fileprivate var companion: Int
         fileprivate var number: Int
+
+        public var isToy: Bool { kind == .toy }
     }
 
     /// Which companion is in the hand.

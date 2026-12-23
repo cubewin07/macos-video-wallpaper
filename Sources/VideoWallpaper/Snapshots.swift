@@ -47,6 +47,7 @@ enum Snapshots {
             draw("gallery-other", GalleryView(store: store, shelf: .companions, companion: .koi), size: window)
             draw("gallery-windows", GalleryView(store: store, shelf: .effects, effect: .windows), size: window)
             draw("gallery-evening", GalleryView(store: store, shelf: .effects, effect: .evening), size: window)
+            draw("gallery-toys", GalleryView(store: store, shelf: .effects, effect: .toys), size: window)
             draw("gallery-ripple", GalleryView(store: store, shelf: .effects, effect: .ripple), size: window)
             draw("gallery-small", GalleryView(store: store), size: CGSize(width: 920, height: 620))
             store.side = .lockScreen
@@ -89,6 +90,7 @@ enum Snapshots {
             WindowInfo(id: CGWindowID(index + 1), ownerPID: 1, ownerName: "App", layer: 0, bounds: rect, alpha: 1)
         }))
 
+        if isWanted("toys") { toys(world, over: windows, into: folder) }
         for style in InteractiveWallpaper.Style.allCases where style.isCompanion && isWanted(style.rawValue) {
             let settings = InteractiveWallpaper(isOn: true, style: style)
             let scene = CompanionScene(
@@ -112,6 +114,22 @@ enum Snapshots {
             scene.population.drag(to: CGPoint(x: 900, y: 200))
             run(0.12)
             write(view, over: windows, to: folder.appendingPathComponent("\(style.rawValue)-held.png"))
+        }
+    }
+
+    /// The toys falling, then at rest with a fox among them.
+    private static func toys(_ world: CompanionWorld, over windows: [CGRect], into folder: URL) {
+        let settings = InteractiveWallpaper(isOn: true, style: .fox)
+        let home = CompanionPopulation.Home(frame: world.screens[0].frame, slot: 0, seed: 7)
+        let scene = CompanionScene(population: CompanionPopulation(style: .fox, homes: [home]), world: world)
+        scene.population.stock(DeskToys(isOn: true, scale: 1.3), in: world)
+        let view = CompanionCanvasView(frame: NSRect(origin: .zero, size: home.frame.size), scene: scene, origin: .zero,
+                                       settings: settings)
+        for (index, seconds) in [0.35, 0.4, 2.0, 4.0].enumerated() {
+            for _ in 0..<Int(seconds * 120) {
+                scene.population.step(dt: FixedStepClock.step, world: world, settings: settings)
+            }
+            write(view, over: windows, to: folder.appendingPathComponent("toys-\(index).png"))
         }
     }
 

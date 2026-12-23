@@ -162,7 +162,7 @@ import Testing
                 #expect(hypot(a.x - b.x, a.y - b.y) < cord.segment * 1.6)
             }
         }
-        #expect(box.toys[0].position.y > 150 && box.toys[0].position.y < 450)
+        #expect(box.toys[0].position.y > 100 && box.toys[0].position.y < 450)
     }
 
     @Test func twoBallsTradeMomentum() {
@@ -224,6 +224,10 @@ import Testing
         #expect(toys.kinds == [.yarn] && toys.gravity == 1.5 && toys.scale == 1)
         toys.set(.beachBall, out: true)
         #expect(toys.kinds == [.beachBall, .yarn])
+        toys.isOn = false
+        toys.set(.balloon, out: true)
+        #expect(!toys.isOn, "choosing among toys that are put away leaves them there")
+        toys.set(.balloon, out: false)
         toys.set(.beachBall, out: false)
         toys.set(.yarn, out: false)
         #expect(!toys.isOn)

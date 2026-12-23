@@ -12,10 +12,12 @@ struct CompanionHand {
     private var isDrag = false
     private var samples: [(point: CGPoint, time: CFTimeInterval)]
 
-    init(pressing point: CGPoint, in scene: CompanionScene, settings: InteractiveWallpaper) {
+    init(pressing point: CGPoint, in scene: CompanionScene, settings: InteractiveWallpaper,
+         toysOnly: Bool = false) {
         self.scene = scene
         start = point
-        creature = scene.population.creature(at: point, settings: settings)
+        let found = scene.population.creature(at: point, settings: settings)
+        creature = toysOnly && found?.isToy == false ? nil : found
         samples = [(point, CACurrentMediaTime())]
     }
 
