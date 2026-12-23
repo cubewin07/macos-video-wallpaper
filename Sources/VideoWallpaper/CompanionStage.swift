@@ -61,10 +61,7 @@ final class CompanionStage: NSObject {
 
     private func furnished(_ screens: [CompanionWorld.Screen]) -> CompanionWorld {
         var world = CompanionWorld(screens: screens)
-        world.isSolid = settings.usesWindows
-        if settings.usesWindows {
-            (world.ledges, world.obstacles) = windows.companionSurfaces(on: screens)
-        }
+        if settings.usesWindows { world.furnish(with: windows) }
         return world
     }
 

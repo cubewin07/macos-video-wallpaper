@@ -85,10 +85,9 @@ enum Snapshots {
         let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
         let windows = [CGRect(x: 150, y: 560, width: 420, height: 270), CGRect(x: 700, y: 330, width: 520, height: 300)]
         var world = CompanionWorld(screens: [.init(frame: screen, floorY: 830)])
-        world.isSolid = true
-        (world.ledges, world.obstacles) = WindowSnapshot(windows: windows.enumerated().map { index, rect in
+        world.furnish(with: WindowSnapshot(windows: windows.enumerated().map { index, rect in
             WindowInfo(id: CGWindowID(index + 1), ownerPID: 1, ownerName: "App", layer: 0, bounds: rect, alpha: 1)
-        }).companionSurfaces(on: world.screens)
+        }))
 
         for style in InteractiveWallpaper.Style.allCases where style.isCompanion && isWanted(style.rawValue) {
             let settings = InteractiveWallpaper(isOn: true, style: style)

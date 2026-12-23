@@ -22,8 +22,11 @@ public struct CompanionPopulation: Equatable, Sendable {
     public private(set) var jellyfish: JellyfishCompanion?
     public private(set) var butterflies: ButterflyCompanion?
     public private(set) var dragons: [DragonCompanion] = []
+    public private(set) var toyBox = ToyBox()
 
-    public init(style: InteractiveWallpaper.Style, homes: [Home], variant: Int? = nil) {
+    /// A nil style leaves the desk to its toys.
+    public init(style: InteractiveWallpaper.Style?, homes: [Home], variant: Int? = nil) {
+        guard let style else { return }
         func born<T: DesktopCompanion>(_ make: (Home) -> T, at home: Home) -> T {
             var companion = make(home)
             companion.translate(by: home.frame.origin)
@@ -55,7 +58,21 @@ public struct CompanionPopulation: Equatable, Sendable {
     }
 
     fileprivate enum Kind: Equatable, Sendable {
-        case fox, koi, jellyfish, butterflies, dragon
+        case fox, koi, jellyfish, butterflies, dragon, toy
+    }
+
+    /// Takes toys out or puts them away; the creatures stay as they are.
+    public mutating func stock(_ toys: DeskToys, in world: CompanionWorld) {
+        let held = holding?.kind == .toy
+        toyBox.stock(toys, in: world.screens.filter(\.isActive).map(\.frame))
+        if held && toyBox.hold == nil { holding = nil }
+    }
+
+    /// Water or an open floor seen from above, or air over a floor seen from the side.
+    func medium(in world: CompanionWorld) -> ToyBox.Medium {
+        if koi != nil { return .flat(drag: 0.8) }
+        if jellyfish != nil { return .flat(drag: 1.1) }
+        return foxes.isEmpty || world.isSolid ? .air : .flat(drag: 1.6)
     }
 
     /// One creature, wherever it has moved to since it was found.
@@ -73,6 +90,7 @@ public struct CompanionPopulation: Equatable, Sendable {
     /// The creature that would be picked up at `point`.
     public func creature(at point: CGPoint, settings: InteractiveWallpaper) -> Creature? {
         let scale = CompanionMath.scaleFactor(for: settings.size)
+        if let i = toyBox.grabbable(at: point) { return Creature(kind: .toy, companion: 0, number: i) }
         for (n, fox) in foxes.enumerated() {
             if let i = fox.grabbable(at: point, scale: scale) { return Creature(kind: .fox, companion: n, number: i) }
         }
@@ -113,6 +131,7 @@ public struct CompanionPopulation: Equatable, Sendable {
         case .koi: koi?.grab(found.number, at: point)
         case .jellyfish: jellyfish?.grab(found.number, at: point)
         case .butterflies: butterflies?.grab(found.number, at: point)
+        case .toy: toyBox.grab(found.number, at: point)
         }
     }
 
@@ -124,6 +143,7 @@ public struct CompanionPopulation: Equatable, Sendable {
         case .koi: koi?.drag(to: point)
         case .jellyfish: jellyfish?.drag(to: point)
         case .butterflies: butterflies?.drag(to: point)
+        case .toy: toyBox.hold?.target = point
         }
     }
 
@@ -135,16 +155,19 @@ public struct CompanionPopulation: Equatable, Sendable {
         case .koi: koi?.release(velocity: velocity)
         case .jellyfish: jellyfish?.release(velocity: velocity)
         case .butterflies: butterflies?.release(velocity: velocity)
+        case .toy: toyBox.release(velocity: velocity)
         }
         self.holding = nil
     }
 
     public static func == (a: CompanionPopulation, b: CompanionPopulation) -> Bool {
         a.foxes == b.foxes && a.koi == b.koi && a.jellyfish == b.jellyfish
-            && a.butterflies == b.butterflies && a.dragons == b.dragons
+            && a.butterflies == b.butterflies && a.dragons == b.dragons && a.toyBox == b.toyBox
     }
 
     public mutating func step(dt: Double, world: CompanionWorld, settings: InteractiveWallpaper) {
+        var world = world
+        world.toys = toyBox.sights
         for i in foxes.indices { foxes[i].step(dt: dt, world: world, settings: settings) }
         let scale = CompanionMath.scaleFactor(for: settings.size)
         for i in foxes.indices {
@@ -158,10 +181,45 @@ public struct CompanionPopulation: Equatable, Sendable {
         koi?.step(dt: dt, world: world, settings: settings)
         jellyfish?.step(dt: dt, world: world, settings: settings)
         butterflies?.step(dt: dt, world: world, settings: settings)
+        if !toyBox.isEmpty { stepToys(dt: dt, world: world, scale: scale) }
     }
 
-    /// A school gets the click as a whole; of several foxes or dragons, the nearest one does.
+    /// Toys move after the creatures, and what they run into feels it.
+    private mutating func stepToys(dt: Double, world: CompanionWorld, scale: Double) {
+        var bodies: [CompanionBody] = []
+        var owners: [(kind: Kind, companion: Int)] = []
+        func add(_ companion: some DesktopCompanion, _ kind: Kind, _ number: Int) {
+            let own = companion.bodies(scale: scale)
+            bodies += own
+            owners += own.map { _ in (kind, number) }
+        }
+        for (n, fox) in foxes.enumerated() { add(fox, .fox, n) }
+        for (n, dragon) in dragons.enumerated() { add(dragon, .dragon, n) }
+        if let koi { add(koi, .koi, 0) }
+        if let jellyfish { add(jellyfish, .jellyfish, 0) }
+        if let butterflies { add(butterflies, .butterflies, 0) }
+        let ripples = (koi?.ripples ?? []) + (jellyfish?.ripples ?? [])
+        for knock in toyBox.step(dt: dt, world: world, medium: medium(in: world), bodies: bodies,
+                                 shove: ripples.filter { $0.push > 0 }) {
+            let number = bodies[knock.body].number
+            switch owners[knock.body].kind {
+            case .fox: foxes[owners[knock.body].companion].bump(number, by: knock.change, scale: scale)
+            case .dragon: dragons[owners[knock.body].companion].bump(number, by: knock.change, scale: scale)
+            case .koi: koi?.bump(number, by: knock.change, scale: scale)
+            case .jellyfish: jellyfish?.bump(number, by: knock.change, scale: scale)
+            case .butterflies: butterflies?.bump(number, by: knock.change, scale: scale)
+            case .toy: break
+            }
+        }
+    }
+
+    /// A toy under the pointer takes the click. Otherwise a school gets it as a whole; of several
+    /// foxes or dragons, the nearest one does.
     public mutating func handleClick(at point: CGPoint, world: CompanionWorld, settings: InteractiveWallpaper) {
+        if let toy = toyBox.grabbable(at: point) {
+            toyBox.handleClick(on: toy, at: point, medium: medium(in: world))
+            return
+        }
         if let i = foxes.indices.min(by: { foxes[$0].distance(to: point) < foxes[$1].distance(to: point) }) {
             foxes[i].handleClick(at: point, world: world, settings: settings)
         }

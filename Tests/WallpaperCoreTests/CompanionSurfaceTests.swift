@@ -15,8 +15,7 @@ import Testing
 
     static func world(_ windows: [WindowInfo]) -> CompanionWorld {
         var world = CompanionWorld(screens: [.init(frame: screen, floorY: floor)])
-        world.isSolid = true
-        (world.ledges, world.obstacles) = WindowSnapshot(windows: windows).companionSurfaces(on: world.screens)
+        world.furnish(with: WindowSnapshot(windows: windows))
         return world
     }
 

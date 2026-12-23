@@ -306,6 +306,26 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
         }
     }
 
+    public func bodies(scale: Double) -> [CompanionBody] {
+        fish.indices.flatMap { i in
+            [0, 3, 6].filter { $0 < fish[i].spine.count }.map { joint in
+                CompanionBody(number: i, position: fish[i].spine[joint], velocity: fish[i].velocity,
+                              radius: (joint == 3 ? 15 : 10) * scale, mass: 5)
+            }
+        }
+    }
+
+    public mutating func bump(_ number: Int, by change: CGPoint, scale: Double) {
+        guard fish.indices.contains(number), hold?.index != number else { return }
+        fish[number].velocity.x += change.x
+        fish[number].velocity.y += change.y
+        let force = hypot(change.x, change.y)
+        if force > 60, fish[number].splashTimer == 0 {
+            startle(number, from: CGPoint(x: fish[number].position.x - change.x, y: fish[number].position.y - change.y))
+            ripples.append(CompanionRipple(center: fish[number].position, duration: 0.7, maxRadius: 70 * scale, tint: .water))
+        }
+    }
+
     public mutating func step(dt rawDt: Double, world: CompanionWorld, settings: InteractiveWallpaper) {
         self.world = world
         let dt = min(max(rawDt, 0), 0.05)
@@ -445,6 +465,14 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
                         desiredAngle = CompanionMath.blendAngle(desiredAngle, atan2(dy, dx), weight: 0.16)
                     }
                 }
+            }
+
+            // Curious by turns, it noses a floating toy along
+            if cruising, sin(fish[i].wanderPhase * 0.35 + Double(i) * 2.1) > 0.35,
+               let toy = world.toys.filter({ !$0.isHeld }).min(by: { near($0, fish[i]) < near($1, fish[i]) }),
+               near(toy, fish[i]) < 460 * scale {
+                desiredAngle = atan2(toy.position.y - fish[i].position.y, toy.position.x - fish[i].position.x)
+                targetSpeed *= 1.25
             }
 
             // A pointer rushing past scares it; one that rests draws it over to look
@@ -740,6 +768,10 @@ public struct KoiCompanion: Equatable, DesktopCompanion {
         for i in fish.indices where (hold?.index == i || !world.isFrozen(fish[i].position)) {
             fish[i].position = keptInPond(fish[i].position)
         }
+    }
+
+    private func near(_ toy: ToySight, _ fish: Fish) -> Double {
+        hypot(toy.position.x - fish.position.x, toy.position.y - fish.position.y)
     }
 
     private func keptInPond(_ point: CGPoint) -> CGPoint {
