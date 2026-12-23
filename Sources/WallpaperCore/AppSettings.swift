@@ -28,6 +28,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var windowAwareness: WindowAwareness = .standard
     /// Reacts to bare-desktop clicks with ripples, bloom pulses, or sparks (issue #17).
     public var interactive: InteractiveWallpaper = .standard
+    /// Shows dev status along the screen edges, above all windows (issue #15).
+    public var edgeGlow: EdgeGlow = .standard
 
     public init(videos: [String: String] = [:], library: [String] = [], lockScreen: [String: String] = [:],
                 showsInDock: Bool = false, pausesOnBattery: Bool = true, pausesWhenHot: Bool = true,
@@ -67,6 +69,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         evening = try values.decodeIfPresent(EveningLighting.self, forKey: .evening) ?? .standard
         windowAwareness = try values.decodeIfPresent(WindowAwareness.self, forKey: .windowAwareness) ?? .standard
         interactive = try values.decodeIfPresent(InteractiveWallpaper.self, forKey: .interactive) ?? .standard
+        edgeGlow = try values.decodeIfPresent(EdgeGlow.self, forKey: .edgeGlow) ?? .standard
     }
 
     public mutating func addToLibrary(_ path: String) {

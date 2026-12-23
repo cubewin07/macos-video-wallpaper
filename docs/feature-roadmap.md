@@ -36,7 +36,7 @@ Each item links to its GitHub issue.
 ## Phase 3: Dev weather
 
 - **[#14](https://github.com/cubewin07/macos-video-wallpaper/issues/14) Dev weather (desktop).** Map F1 events → scene effects: rain intensity, glow, particle speed, color shift. Effects decay back to calm over time.
-- **[#15](https://github.com/cubewin07/macos-video-wallpaper/issues/15) Edge glow overlay.** A thin 2–6px animated gradient along screen edges on the F2 overlay, so status stays visible when windows cover the desktop. States: calm / running / needs-attention / failed.
+- **[#15](https://github.com/cubewin07/macos-video-wallpaper/issues/15) Edge glow overlay.** A thin 2–6px animated gradient along screen edges on the F2 overlay, so status stays visible when windows cover the desktop. States: calm / running / needs-attention / failed. **Done 2026-12-23:** `EdgeGlowController` listens to Pulse (F1) through `PulseKit`; `DevActivity` in the core picks the state; a Pulse focus session turns it off, and it can show only on the monitor in use.
 - **[#16](https://github.com/cubewin07/macos-video-wallpaper/issues/16) Wallpaper-layer widgets.** Translucent clock, next meeting, focus timer and commit count rendered into the wallpaper layer (never above windows). Theme comes from the scene pack.
 
 ## Phase 4: Playful & interactive

@@ -2,10 +2,10 @@ import SwiftUI
 import WallpaperCore
 
 /// Quick controls behind the menu bar icon, so the gallery window is needed only to add videos.
-/// The home page stays short: what each monitor plays, then four tiles that open the rest.
+/// The home page stays short: what each monitor plays, then tiles that open the rest.
 struct MenuBarView: View {
     enum Page: String, CaseIterable {
-        case companion, evening, windows, lockScreen, settings
+        case companion, evening, windows, lockScreen, edgeGlow, settings
 
         var title: String {
             switch self {
@@ -13,6 +13,7 @@ struct MenuBarView: View {
             case .evening: "Evening lighting"
             case .windows: "Window focus"
             case .lockScreen: "Lock screen"
+            case .edgeGlow: "Edge glow"
             case .settings: "Settings"
             }
         }
@@ -119,6 +120,11 @@ struct MenuBarView: View {
                         ?? (store.windowAwareness.style == .backdrop ? "Backdrop" : "Halo"))
                 tile(.lockScreen, "Lock screen", icon: "lock.fill", state: lockWord)
             }
+            GridRow {
+                tile(.edgeGlow, "Edge glow", icon: "rectangle.dashed",
+                     state: store.edgeGlow.isOn ? store.edgeGlowStatus : "Off")
+                    .gridCellColumns(2)
+            }
         }
     }
 
@@ -176,6 +182,7 @@ struct MenuBarView: View {
         case .companion: Binding(get: { store.interactive.isOn }, set: { on in store.setInteractive { $0.isOn = on } })
         case .evening: Binding(get: { store.evening.isOn }, set: { on in store.setEvening { $0.isOn = on } })
         case .windows: Binding(get: { store.windowAwareness.isOn }, set: { on in store.setWindowAwareness { $0.isOn = on } })
+        case .edgeGlow: Binding(get: { store.edgeGlow.isOn }, set: { on in store.setEdgeGlow { $0.isOn = on } })
         case .lockScreen, .settings: nil
         }
     }
@@ -244,6 +251,12 @@ struct MenuBarView: View {
                 store.side = .lockScreen
                 openGallery()
             }
+        case .edgeGlow:
+            Text(store.edgeGlow.isOn ? "\(store.edgeGlowStatus)."
+                 : "A thin line along the screen edges, above all windows, shows how your projects are doing.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            EdgeGlowControls(store: store)
         case .settings:
             SettingsControls(store: store)
         }

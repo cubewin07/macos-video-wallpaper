@@ -13,6 +13,7 @@ final class AppModel {
     let lockScreenRefresher = LockScreenRefresher()
     /// Shown only by features that draw above other apps.
     let overlays = OverlayWindows()
+    private(set) lazy var edgeGlow = EdgeGlowController(overlays: overlays)
     /// Called after power conditions or covered monitors change, so open views can update.
     var onPlaybackChange: (() -> Void)?
     private let file: URL
@@ -60,9 +61,11 @@ final class AppModel {
             self?.applyPowerPauses()
             self?.applyWindowWatching()
             self?.applyInteractive()
+            self?.applyEdgeGlow()
             self?.onPlaybackChange?()
         }
         power.start()
+        applyEdgeGlow()
         applyPowerPauses()
         windows.onChange = { [weak self] in self?.applyWindowState() }
         companions.readWindows = { [weak self] in
@@ -174,6 +177,14 @@ final class AppModel {
         companions.settings = value
     }
 
+    /// Works without a desktop video, and on battery too, only calmer.
+    private func applyEdgeGlow() { previewEdgeGlow(settings.edgeGlow) }
+
+    /// Applies slider edits live without writing settings or refreshing.
+    func previewEdgeGlow(_ value: EdgeGlow) {
+        edgeGlow.sync(value, savesPower: power.conditions.disablesHeavyEffects)
+    }
+
     func applyDockPolicy() {
         NSApp.setActivationPolicy(settings.showsInDock ? .regular : .accessory)
     }
@@ -192,6 +203,7 @@ final class AppModel {
         applyPowerPauses()
         applyWindowWatching()
         applyInteractive()
+        applyEdgeGlow()
     }
 
     /// Battery and heat each pause playback until they clear; the user's own pause is separate.
