@@ -31,6 +31,7 @@ A small menu bar app. No `sudo`, no SIP changes, nothing touched outside your ho
 | 🪟 **React to windows** | Frames the active window with a blurred cinema backdrop + soft glow (or frosted halo) and reveals uncovered desktop regions. Off on battery or heat. |
 | 💧 **Interactive desktop** | Click bare desktop for ripples, bloom or sparks, or keep a companion there (**fox, koi, jellyfish, butterflies or sky dragon**) that you can drag and throw, that stands on your windows and roams between monitors. Add **toys** (ball, yarn, balloon) and **weather** (snow, rain, leaves, wind) that behave like the real thing. Off on battery or heat. |
 | 🔋 **Saves power** | Pauses on battery, when the Mac runs hot, and on a monitor hidden behind a full-screen app. No Screen Recording permission needed. |
+| 🚦 **Edge glow** | A thin line along the screen edges, above all windows, shows when a coding agent works (blue), needs you (amber) or something failed (red). Needs Pulse, a local event bus that is not public yet. |
 | ⌨️ **`vwall` command line** | Add, list, remove and set lock screen videos, and make scenes, from a script. |
 
 ## Get started
@@ -45,7 +46,7 @@ ditto "dist/Video Wallpaper.app" "/Applications/Video Wallpaper.app"   # optiona
 
 Then:
 
-1. **Click the sun icon** in the menu bar for quick controls: change or pause each monitor's video, pause everything, and tiles (**Companion**, **Evening lighting**, **Window focus**, **Lock screen**, **Toys**, **Weather**), each with its own page. The gear holds the app settings. Right-click the icon to pause, open the gallery or quit.
+1. **Click the sun icon** in the menu bar for quick controls: change or pause each monitor's video, pause everything, and tiles (**Companion**, **Evening lighting**, **Window focus**, **Lock screen**, **Toys**, **Weather**, **Edge glow**), each with its own page. The gear holds the app settings. Right-click the icon to pause, open the gallery or quit.
 2. **Open Gallery…** and drop MP4 or MOV files in, or click **Add Videos…**. The app remembers where they are and never copies or changes them.
 3. **Desktop:** drag a video onto a monitor. Or select it and click *Set* beside a monitor on the right, or double-click it for the selected monitor.
 4. **Lock screen:** click *Set* under *Lock screen* on the right, or pick a video on the popover's *Lock screen* page.
@@ -71,6 +72,7 @@ Then:
 - **Toys:** a beach ball, a ball of yarn and a balloon on a string, with or without a companion. Drag and throw them, or click to knock them up. They spin, roll and bounce off windows, walls, creatures and each other, and a window you drag bats or carries them. Foxes chase and bat them, koi and dragons go after them. Pick which are out, their size and the gravity on the *Toys* page.
 - **Weather:** snow piles up on window tops and the floor, slides off when it gets steep, and falls when you move the window. Rain splashes, leaves tumble and settle. Gusts of wind push all of it, the balloon and the butterflies; sweep the pointer or click to blow it about. On a pond the drops make rings instead. Like companions, toys and weather need a desktop video and are off on battery or when the Mac is hot.
 - **Saving power:** each pause rule (battery, heat, hidden monitor) can be turned off in the popover's or the gallery's gear. The last frame stays on screen while paused.
+- **Edge glow:** off by default; turn it on with the *Edge glow* tile in the popover. It follows Pulse, a local event bus that is not public yet, so Pulse and its hooks must be installed; without Pulse nothing shows. A slow blue drift means a coding agent or CI is running, an amber pulse that an agent waits for you, a red pulse (5 seconds) that a test or build just failed, and steady red (up to 5 minutes) that CI failed. Nothing glows when all is calm or during a Pulse focus session (`pulse focus start 50m`); macOS does not let apps read Do Not Disturb. *Show* on its page previews each color. You can set the thickness (2 to 6 points) and show it only on the monitor in use. It never takes clicks. On battery or when the Mac is hot the blue stands still, and with *Reduce motion* everything does.
 - **Settings (gear, the same in both places):** start at login, show in Dock and the pause rules. Move the app to its permanent folder, such as `/Applications`, before turning this on.
 
 </details>
@@ -150,6 +152,7 @@ killall WallpaperAgent WallpaperAerialsExtension
 ```text
 Sources/WallpaperCore/   lock screen catalog, conversion, saved settings, scene format
 Sources/VideoWallpaper/  menu bar app and desktop player
+Sources/PulseKit/        client for Pulse, copied from its repository; do not edit it here
 Sources/vwall/           command line for lock screen videos and scenes
 Sources/RenderBench/     compares render pipelines (docs/render-pipeline.md)
 Tests/                   swift test (uses a throwaway catalog)
