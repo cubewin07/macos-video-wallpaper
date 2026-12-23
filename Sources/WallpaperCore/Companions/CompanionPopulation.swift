@@ -186,6 +186,22 @@ public struct CompanionPopulation: Equatable, Sendable {
         if !toyBox.isEmpty { stepToys(dt: dt, world: world, scale: scale) }
     }
 
+    /// What wades through the weather.
+    public func movers(settings: InteractiveWallpaper) -> [WeatherMover] {
+        let scale = CompanionMath.scaleFactor(for: settings.size)
+        // A fox treads with its paws, well below its middle
+        let paws = foxes.filter { $0.activity != .airborne || $0.velocity.y > 0 }.map {
+            WeatherMover(position: CGPoint(x: $0.position.x, y: $0.position.y - $0.jumpHeight + 11 * scale),
+                         velocity: $0.velocity, radius: 13 * scale)
+        }
+        return paws + toyBox.toys.filter(\.isOut).map {
+            WeatherMover(position: $0.position, velocity: $0.velocity, radius: $0.radius)
+        }
+    }
+
+    /// Rain rings on it wherever it falls.
+    public var isPond: Bool { koi != nil }
+
     /// Toys move after the creatures, and what they run into feels it.
     private mutating func stepToys(dt: Double, world: CompanionWorld, scale: Double) {
         var bodies: [CompanionBody] = []

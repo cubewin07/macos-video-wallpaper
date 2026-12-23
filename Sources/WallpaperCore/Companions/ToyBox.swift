@@ -552,12 +552,13 @@ extension CompanionWorld {
         screens.first { $0.frame == region }?.floorY ?? region.maxY
     }
 
-    /// How the air moves at `point`: a pointer rushing past drags some along.
+    /// How the air moves at `point`: the wind, and what a pointer rushing past drags along.
     public func air(at point: CGPoint) -> CGPoint {
-        guard let pointer, pointer.speed > 250 else { return .zero }
+        let wind = wind.velocity(at: point)
+        guard let pointer, pointer.speed > 250 else { return wind }
         let near = 1 - pointer.distance(to: point) / 170
-        guard near > 0 else { return .zero }
+        guard near > 0 else { return wind }
         let share = near * near * (3 - 2 * near) * 0.7
-        return CGPoint(x: pointer.velocity.x * share, y: pointer.velocity.y * share)
+        return CGPoint(x: wind.x + pointer.velocity.x * share, y: wind.y + pointer.velocity.y * share)
     }
 }
