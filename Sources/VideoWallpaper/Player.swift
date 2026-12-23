@@ -58,9 +58,9 @@ final class Player {
     var panorama: URL? { didSet { if panorama != oldValue { apply() } } }
     /// The monitors the panorama covers; nil means all.
     var panoramaDisplays: Set<String>? { didSet { if panoramaDisplays != oldValue { apply() } } }
-    /// A scene variant kind to play where a scene has it, such as "night" during the wind-down
-    /// (#11); other scenes and plain videos are not touched.
-    var preferredVariant: String? { didSet { if preferredVariant != oldValue { apply() } } }
+    /// Scene variant kinds to play, best first, such as "night" during the wind-down (#11) or
+    /// "dusk" with the sun (#10); scenes without them and plain videos are not touched.
+    var preferredVariants: [String] = [] { didSet { if preferredVariants != oldValue { apply() } } }
     private var outputs: [String: Output] = [:]
     private var span: Span?
     private var lastWindowState: (snapshot: WindowSnapshot, focusedWindow: WindowInfo?, spaceGeneration: Int) = (
@@ -304,8 +304,10 @@ final class Player {
             wanted[id] = (screen, url, playback)
         }
 
+        var leaving: [String: Output] = [:]
         for (id, output) in outputs where wanted[id]?.url != output.url || wanted[id]?.playback != output.playback {
-            close(output)
+            // Another version of the same scene fades in over this one
+            if wanted[id]?.url == output.url { leaving[id] = output } else { close(output) }
             outputs[id] = nil
         }
         for (id, target) in wanted {
@@ -316,7 +318,9 @@ final class Player {
                 }
                 layOut(output)
             } else {
-                outputs[id] = makeOutput(target.url, target.playback, on: target.screen, displayID: id, playing: shouldPlay(id))
+                let output = makeOutput(target.url, target.playback, on: target.screen, displayID: id, playing: shouldPlay(id))
+                outputs[id] = output
+                if let old = leaving[id] { fadeIn([output.window], output.player) { [weak self] in self?.close(old) } }
                 log("playing \(target.playback.video.lastPathComponent) on \(target.screen.localizedName)")
                 loadSize(target.playback) { [weak self] size in
                     guard let self, var output = outputs[id], output.playback == target.playback else { return }
@@ -337,7 +341,7 @@ final class Player {
     /// What a video or scene folder plays, or nil (logged) when it cannot play.
     private func playback(of url: URL, for place: String) -> WallpaperScene.Playback? {
         do {
-            let playback = try WallpaperScene.Playback.of(url, preferring: preferredVariant)
+            let playback = try WallpaperScene.Playback.of(url, preferring: preferredVariants)
             guard FileManager.default.fileExists(atPath: playback.video.path) else {
                 log("missing video for \(place): \(playback.video.path)")
                 return nil
@@ -375,8 +379,9 @@ final class Player {
     }
 
     private func applySpan(_ url: URL, _ playback: WallpaperScene.Playback, on ids: Set<String>) {
+        var leaving: Span?
         if span?.url != url || span?.playback != playback {
-            closeSpan()
+            if span?.url == url { leaving = span } else { closeSpan() }
             let (player, looper) = makePlayer(playback)
             span = Span(url: url, player: player, looper: looper, effect: makeEffect(player, playback, allowZoom: false), playback: playback)
             loadSize(playback) { [weak self] size in
@@ -428,16 +433,39 @@ final class Player {
             span.windows[id] = nil
         }
         self.span = span
+        if let leaving { fadeIn(Array(span.windows.values), span.player) { [weak self] in self?.close(leaving) } }
         updatePlayback()
         log("spanning \(url.lastPathComponent) across \(span.windows.count) window(s), \(Int(union.width)) x \(Int(union.height))")
     }
 
     private func closeSpan() {
-        guard let span else { return }
+        if let span { close(span) }
+        span = nil
+    }
+
+    private func close(_ span: Span) {
         span.player.pause()
         span.effect?.stop()
         span.windows.values.forEach { $0.close() }
-        self.span = nil
+    }
+
+    static let fadeTime = 2.5
+
+    /// Shows new windows over the ones they replace once their video has a picture, so nothing
+    /// flashes black, then closes the old ones with `close`.
+    private func fadeIn(_ windows: [NSWindow], _ player: AVPlayer, then close: @escaping @MainActor () -> Void) {
+        windows.forEach { $0.alphaValue = 0 }
+        Task { @MainActor in
+            for _ in 0..<50 where player.currentItem?.status != .readyToPlay { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .milliseconds(300))
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = Self.fadeTime
+                windows.forEach { $0.animator().alphaValue = 1 }
+            }, completionHandler: nil)
+            try? await Task.sleep(for: .seconds(Self.fadeTime + 0.1))
+            windows.forEach { $0.alphaValue = 1 }
+            close()
+        }
     }
 
     private func makeWindow(on screen: NSScreen) -> NSWindow {

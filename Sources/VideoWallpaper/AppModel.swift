@@ -13,12 +13,21 @@ final class AppModel {
     let lockScreenRefresher = LockScreenRefresher()
     /// Shown only by features that draw above other apps.
     let overlays = OverlayWindows()
+    private(set) lazy var edgeGlow = EdgeGlowController(overlays: overlays)
+    let devWeather = DevWeatherController()
+    let sky = SkyWatch()
+    /// What dev weather does on the scene that plays, which may bring its own (#14).
+    private var devMapping = DevWeather.Mapping()
     /// Called after power conditions or covered monitors change, so open views can update.
     var onPlaybackChange: (() -> Void)?
+    /// Called as dev weather moves, which can be many times a second.
+    var onDevWeatherChange: (() -> Void)?
     private let file: URL
     private(set) var settings: AppSettings
     /// What evening lighting says now (#11); updated every minute while it is on.
     private(set) var clock = SceneClock.state(atMinute: 0, lighting: .standard)
+    /// The same, or the bedtime look while the user previews it.
+    private var shownClock = SceneClock.state(atMinute: 0, lighting: .standard)
     private var clockTimer: Timer?
     /// `VWALL_EFFECTS`, a developer switch that replaces the clock's look (docs/render-pipeline.md).
     private var fixedEffects: VideoEffects?
@@ -53,6 +62,12 @@ final class AppModel {
             self?.applyInteractive()
         }
         player.onDisplaysChange = { [weak self] in self?.syncCompanions() }
+        sky.onChange = { [weak self] in
+            self?.applyLook()
+            self?.onPlaybackChange?()
+        }
+        devWeather.onChange = { [weak self] in self?.applyDevWeather() }
+        sky.sync(settings.dayScenes)
         applyClock()
         applySettings()
         applyDockPolicy()
@@ -60,9 +75,13 @@ final class AppModel {
             self?.applyPowerPauses()
             self?.applyWindowWatching()
             self?.applyInteractive()
+            self?.applyEdgeGlow()
+            self?.applyLook()
             self?.onPlaybackChange?()
         }
         power.start()
+        applyEdgeGlow()
+        syncDevWeather()
         applyPowerPauses()
         windows.onChange = { [weak self] in self?.applyWindowState() }
         companions.readWindows = { [weak self] in
@@ -114,8 +133,40 @@ final class AppModel {
         settings.toys.isOn && !power.conditions.disablesHeavyEffects && settings.hasDesktopVideo
     }
 
-    var weatherActive: Bool {
-        settings.weather.isOn && !power.conditions.disablesHeavyEffects && settings.hasDesktopVideo
+    var weatherActive: Bool { shownWeather.isOn }
+
+    private var devWeatherActive: Bool {
+        settings.devWeather.isOn && !power.conditions.disablesHeavyEffects && settings.hasDesktopVideo
+    }
+
+    /// The user's weather, or what dev weather brings instead while something happens.
+    private var shownWeather: DeskWeather {
+        guard !power.conditions.disablesHeavyEffects, settings.hasDesktopVideo else { return .standard }
+        return devWeatherActive ? devMapping.weather(devWeather.look, over: settings.weather) : settings.weather
+    }
+
+    /// Not while the interface is drawn to files, which must not depend on what goes on.
+    private func syncDevWeather() { devWeather.sync(isOn: settings.devWeather.isOn && !Snapshots.isActive) }
+
+    /// The look moved on: rain and wind change in place; starting or ending them takes more.
+    private func applyDevWeather() {
+        let weather = shownWeather
+        if weather.isOn == companions.weather.isOn {
+            if weather.isOn { companions.weather = weather }
+        } else {
+            applyWindowWatching()
+            applyInteractive()
+        }
+        applyLook()
+        onDevWeatherChange?()
+    }
+
+    /// Works without a desktop video, and on battery too, only calmer.
+    private func applyEdgeGlow() { previewEdgeGlow(settings.edgeGlow) }
+
+    /// Applies slider edits live without writing settings or refreshing.
+    func previewEdgeGlow(_ value: EdgeGlow) {
+        edgeGlow.sync(value, savesPower: power.conditions.disablesHeavyEffects)
     }
 
     /// Reads windows only while it can matter: full-screen pause or window-aware effects are on,
@@ -172,7 +223,7 @@ final class AppModel {
         companions.sync(
             companion: companionEffectsActive,
             toys: toysActive ? settings.toys : .standard,
-            weather: weatherActive ? settings.weather : .standard,
+            weather: shownWeather,
             displayIDs: player.activeDisplayIDs,
             pausedDisplays: player.pausedOrHiddenDisplays,
             settings: settings.interactive
@@ -191,7 +242,8 @@ final class AppModel {
     }
 
     func previewWeather(_ value: DeskWeather) {
-        if weatherActive { companions.weather = value }
+        // Dev weather has the sky to itself while it lasts
+        if weatherActive, shownWeather == settings.weather { companions.weather = value }
     }
 
     func applyDockPolicy() {
@@ -207,11 +259,15 @@ final class AppModel {
             || changed.panoramaDisplays != settings.panoramaDisplays
         let eveningChanged = changed.evening != settings.evening
         settings = changed
+        sky.sync(settings.dayScenes)
+        syncDevWeather()
         if eveningChanged { applyClock() }
         if desktopsChanged { applySettings() }
+        applyLook()
         applyPowerPauses()
         applyWindowWatching()
         applyInteractive()
+        applyEdgeGlow()
     }
 
     /// Battery and heat each pause playback until they clear; the user's own pause is separate.
@@ -230,12 +286,11 @@ final class AppModel {
         var bedtime = settings.evening
         bedtime.isOn = true
         let shown = previewsBedtime ? SceneClock.state(atMinute: Double(bedtime.bedtime), lighting: bedtime) : clock
-        let effects = fixedEffects ?? shown.effects
-        if effects != player.effects || shown.preferredVariant != player.preferredVariant {
+        if shown != shownClock {
             player.log("clock: \(shown.phase.rawValue)\(previewsBedtime ? " (preview)" : "") at \(now.formatted(date: .omitted, time: .shortened))")
         }
-        player.effects = effects
-        player.preferredVariant = shown.preferredVariant
+        shownClock = shown
+        applyLook()
         if clock.phase != phase { onPlaybackChange?() }
 
         if settings.evening.isOn, clockTimer == nil {
@@ -251,6 +306,14 @@ final class AppModel {
         }
     }
 
+    /// Puts together what evening lighting, the sky and dev weather say about the videos.
+    private func applyLook() {
+        let look = devWeatherActive ? devWeather.look : .calm
+        player.effects = fixedEffects ?? devMapping.effects(look, over: shownClock.effects)
+        // Bedtime keeps the night version even at a bright summer's dawn.
+        player.preferredVariants = [shownClock.preferredVariant].compactMap { $0 } + sky.variants
+    }
+
     /// Picks up video files that were missing and are back.
     func refreshPlayer() { applySettings() }
 
@@ -261,5 +324,10 @@ final class AppModel {
         player.panoramaDisplays = settings.panoramaDisplays.map(Set.init)
         player.panorama = settings.panorama.map { URL(fileURLWithPath: $0) }
         player.videos = settings.videos.mapValues { URL(fileURLWithPath: $0) }
+        // Weather and light cover the whole desk, so one scene decides: the panorama's or, in the
+        // order of the monitors' IDs, the first with a mapping.
+        let scenes = settings.panorama.map { [$0] } ?? settings.videos.sorted { $0.key < $1.key }.map(\.value)
+        devMapping = DevWeather.Mapping(scenes.lazy.map { URL(fileURLWithPath: $0) }.filter(WallpaperScene.isBundle)
+            .compactMap { try? WallpaperScene.load(from: $0).effects }.first)
     }
 }

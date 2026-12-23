@@ -2,10 +2,10 @@ import SwiftUI
 import WallpaperCore
 
 /// Quick controls behind the menu bar icon, so the gallery window is needed only to add videos.
-/// The home page stays short: what each monitor plays, then four tiles that open the rest.
+/// The home page stays short: what each monitor plays, then tiles that open the rest.
 struct MenuBarView: View {
     enum Page: String, CaseIterable {
-        case companion, toys, weather, evening, windows, lockScreen, settings
+        case companion, toys, weather, evening, dayScenes, windows, lockScreen, edgeGlow, settings
 
         var title: String {
             switch self {
@@ -13,8 +13,10 @@ struct MenuBarView: View {
             case .toys: "Toys"
             case .weather: "Weather"
             case .evening: "Evening lighting"
+            case .dayScenes: "Day scenes"
             case .windows: "Window focus"
             case .lockScreen: "Lock screen"
+            case .edgeGlow: "Edge glow"
             case .settings: "Settings"
             }
         }
@@ -124,7 +126,13 @@ struct MenuBarView: View {
             GridRow {
                 tile(.toys, "Toys", icon: "volleyball.fill", state: !store.toys.isOn ? "Off" : store.effectsProblem ?? toysWord)
                 tile(.weather, "Weather", icon: "cloud.snow.fill",
-                     state: !store.weather.isOn ? "Off" : store.effectsProblem ?? store.weather.kind.title)
+                     state: weatherWord)
+            }
+            GridRow {
+                tile(.edgeGlow, "Edge glow", icon: "rectangle.dashed",
+                     state: store.edgeGlow.isOn ? store.edgeGlowStatus : "Off")
+                tile(.dayScenes, "Day scenes", icon: "sun.horizon.fill",
+                     state: store.dayScenes.isOn ? store.dayScenesStatus.components(separatedBy: " · ")[0] : "Off")
             }
         }
     }
@@ -137,6 +145,11 @@ struct MenuBarView: View {
         case .windDown: "Bedtime look"
         case .morning: "Fading back"
         }
+    }
+
+    private var weatherWord: String {
+        guard store.weather.isOn || store.devWeather.isOn else { return "Off" }
+        return store.effectsProblem ?? (store.devWeather.isOn ? store.devWeatherStatus : store.weather.kind.title)
     }
 
     private var toysWord: String { store.toys.kinds.map(\.title).joined(separator: ", ") }
@@ -186,7 +199,9 @@ struct MenuBarView: View {
         case .weather: Binding(get: { store.weather.isOn }, set: { on in store.setWeather { $0.isOn = on } })
         case .toys: Binding(get: { store.toys.isOn }, set: { store.switchToys(on: $0) })
         case .evening: Binding(get: { store.evening.isOn }, set: { on in store.setEvening { $0.isOn = on } })
+        case .dayScenes: Binding(get: { store.dayScenes.isOn }, set: { on in store.setDayScenes { $0.isOn = on } })
         case .windows: Binding(get: { store.windowAwareness.isOn }, set: { on in store.setWindowAwareness { $0.isOn = on } })
+        case .edgeGlow: Binding(get: { store.edgeGlow.isOn }, set: { on in store.setEdgeGlow { $0.isOn = on } })
         case .lockScreen, .settings: nil
         }
     }
@@ -254,6 +269,12 @@ struct MenuBarView: View {
             Text(store.evening.isOn ? store.eveningStatus : "Warms and dims desktop videos toward bedtime.")
                 .foregroundStyle(.secondary)
             EveningControls(store: store)
+        case .dayScenes:
+            Text(store.dayScenes.isOn ? "\(store.dayScenesStatus)."
+                 : "Scenes with a dawn, day, dusk or night version play the one that fits the sun, and fade into the next.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            DaySceneControls(store: store)
         case .windows:
             banner(.windows, isOn: store.windowAwareness.isOn)
             if store.windowAwareness.isOn, let problem = store.effectsProblem { Notice(problem) }
@@ -266,6 +287,12 @@ struct MenuBarView: View {
                 store.side = .lockScreen
                 openGallery()
             }
+        case .edgeGlow:
+            Text(store.edgeGlow.isOn ? "\(store.edgeGlowStatus)."
+                 : "A thin line along the screen edges, above all windows, shows how your projects are doing.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            EdgeGlowControls(store: store)
         case .settings:
             SettingsControls(store: store)
         }

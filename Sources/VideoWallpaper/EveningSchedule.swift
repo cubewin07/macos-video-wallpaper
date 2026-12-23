@@ -56,6 +56,49 @@ struct EveningControls: View {
     }
 }
 
+/// Scenes that follow the sun and the rain (#10); works with evening lighting on or off.
+struct DaySceneControls: View {
+    let store: GalleryStore
+    @State private var typed = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Group {
+                SwitchRow(title: "Rain when it rains here",
+                          detail: store.dayScenes.followsRain && store.rainFailed ? "The weather could not be read; it is tried again every 30 minutes."
+                              : "Plays a scene's rain version. Sends your rough position (about 10 km) to open-meteo.com every 30 minutes.",
+                          isOn: Binding(get: { store.dayScenes.followsRain }, set: { on in store.setDayScenes { $0.followsRain = on } }))
+                HStack(spacing: 8) {
+                    Text("Place").font(.caption)
+                    TextField("Place", text: $typed, prompt: Text(store.timeZoneCity.map { "\($0), from your time zone" } ?? "Latitude, longitude"))
+                        .textFieldStyle(.roundedBorder)
+                        .controlSize(.small)
+                        .labelsHidden()
+                        .onSubmit(savePlace)
+                        .help("Latitude and longitude, such as -36.85, 174.76. Empty uses your time zone's main city.")
+                }
+                if isOdd { Notice("Enter latitude and longitude, such as -36.85, 174.76.") }
+            }
+            .disabled(!store.dayScenes.isOn)
+            Text("Videos and scenes with one version stay as they are. Add a version with: vwall scene add <scene> night <video>")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .onAppear { typed = store.dayScenes.place.map { "\($0.latitude), \($0.longitude)" } ?? "" }
+        .onDisappear(perform: savePlace)
+    }
+
+    private var isEmpty: Bool { typed.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var isOdd: Bool { !isEmpty && Place(parsing: typed) == nil }
+
+    private func savePlace() {
+        let place = Place(parsing: typed)
+        guard !isOdd, place != store.dayScenes.place else { return }
+        store.setDayScenes { $0.place = place }
+    }
+}
+
 /// One time of the evening: when, and what happens then. Times a person sets open a menu.
 private struct StepRow: View {
     let store: GalleryStore

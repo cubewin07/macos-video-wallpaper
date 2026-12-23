@@ -43,6 +43,15 @@ final class GalleryStore {
     /// Battery or heat pausing playback right now.
     private(set) var powerPauses: Set<PowerPause> = []
     private(set) var pausesWhenCovered = true
+    /// Dev status along the screen edges (#15), and what it shows now.
+    private(set) var edgeGlow = EdgeGlow.standard
+    private(set) var edgeGlowState = EdgeGlowController.State.waitingForPulse
+    /// The desktop reacts to the user's projects (#14), and how it stands.
+    private(set) var devWeather = DevWeather.standard
+    private(set) var devWeatherStatus = ""
+    /// Scenes follow the sun and the rain (#10), and what they follow now.
+    private(set) var dayScenes = DayScenes.standard
+    private(set) var dayScenesStatus = ""
     /// Warm and dim through the evening (#11), and what it is doing now.
     private(set) var evening = EveningLighting.standard
     private(set) var clock = SceneClock.state(atMinute: 0, lighting: .standard)
@@ -72,6 +81,11 @@ final class GalleryStore {
     init(model: AppModel) {
         self.model = model
         model.onPlaybackChange = { [weak self] in self?.refresh() }
+        model.edgeGlow.onStateChange = { [weak self] in
+            guard let self else { return }
+            self.edgeGlowState = self.model.edgeGlow.state
+        }
+        model.onDevWeatherChange = { [weak self] in self?.readDevWeather() }
     }
 
     var target: Display? { displays.first { $0.id == targetID } }
@@ -163,6 +177,12 @@ final class GalleryStore {
         pausesWhenHot = model.settings.pausesWhenHot
         powerPauses = model.settings.powerPauses(model.power.conditions)
         pausesWhenCovered = model.settings.pausesWhenCovered
+        edgeGlow = model.settings.edgeGlow
+        edgeGlowState = model.edgeGlow.state
+        devWeather = model.settings.devWeather
+        readDevWeather()
+        dayScenes = model.settings.dayScenes
+        dayScenesStatus = skyText()
         evening = model.settings.evening
         clock = model.clock
         windowAwareness = model.settings.windowAwareness
@@ -850,6 +870,86 @@ final class GalleryStore {
     func setPausesOnBattery(_ pauses: Bool) { save { $0.pausesOnBattery = pauses } }
     func setPausesWhenHot(_ pauses: Bool) { save { $0.pausesWhenHot = pauses } }
     func setPausesWhenCovered(_ pauses: Bool) { save { $0.pausesWhenCovered = pauses } }
+
+    // MARK: - Edge glow
+
+    func setEdgeGlow(_ change: (inout EdgeGlow) -> Void) {
+        save { change(&$0.edgeGlow) }
+    }
+
+    /// Updates the slider live without writing to disk on every drag tick.
+    func previewEdgeGlow(_ change: (inout EdgeGlow) -> Void) {
+        var next = edgeGlow
+        change(&next)
+        edgeGlow = next
+        model.previewEdgeGlow(next)
+    }
+
+    func commitEdgeGlow() {
+        let current = edgeGlow
+        save { $0.edgeGlow = current }
+    }
+
+    func showGlowPreview(_ status: EdgeGlow.Status) {
+        model.edgeGlow.preview(.init(status, pulses: status != .running))
+    }
+
+    func endGlowPreview() { model.edgeGlow.endPreview() }
+
+    var edgeGlowStatus: String {
+        switch edgeGlowState {
+        case .waitingForPulse: "Waiting for Pulse"
+        case .focusSession: "Off during your focus session"
+        case .showing(.calm): "All calm"
+        case .showing(.running): "Working"
+        case .showing(.attention): "An agent needs you"
+        case .showing(.failed): "Something failed"
+        }
+    }
+
+    // MARK: - Dev weather
+
+    func setDevWeather(_ isOn: Bool) { save { $0.devWeather.isOn = isOn } }
+
+    func showDevWeather(_ example: DevWeatherController.Example) { model.devWeather.show(example) }
+
+    func endDevWeatherExample() { model.devWeather.endPreview() }
+
+    /// The look moves many times a second; views only follow the words.
+    private func readDevWeather() {
+        let (weather, look) = (model.devWeather, model.devWeather.look)
+        let text = if let effectsProblem { effectsProblem }
+            else if look.storm > 0 { "Stormy: something failed" }
+            else if look.clear > 0 { "Clearing up" }
+            else if !weather.isConnected { "Waiting for Pulse" }
+            else if weather.isFocused { "Off during your focus session" }
+            else if look.working > 0 { "A coding agent or CI is working" }
+            else { "All calm" }
+        if text != devWeatherStatus { devWeatherStatus = text }
+    }
+
+    // MARK: - Time of day
+
+    func setDayScenes(_ change: (inout DayScenes) -> Void) {
+        save { change(&$0.dayScenes) }
+    }
+
+    /// "Dusk near Auckland · night from 21:12".
+    private func skyText() -> String {
+        guard let (name, place) = SkyWatch.place(dayScenes) else { return "Enter where you are below" }
+        let part = Sun.part(at: .now, place: place)
+        var text = "\(part.title) near \(name)"
+        if dayScenes.followsRain && model.sky.isRaining { text += ", raining" }
+        if let next = Sun.next(after: .now, place: place) {
+            text += " · \(next.part.rawValue) from \(next.date.formatted(date: .omitted, time: .shortened))"
+        }
+        return text
+    }
+
+    var rainFailed: Bool { model.sky.rainFailed }
+
+    /// The time zone's city, used until the user enters a place.
+    var timeZoneCity: String? { Place.cityOfThisMac()?.name }
 
     // MARK: - Evening lighting
 
