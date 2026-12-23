@@ -82,7 +82,7 @@ final class EdgeGlowFrame {
         if pulses {
             let beat = CABasicAnimation(keyPath: "opacity")
             beat.fromValue = 1
-            beat.toValue = 0.25
+            beat.toValue = 0.35
             beat.duration = Self.beatTime / 2
             beat.autoreverses = true
             beat.repeatCount = .infinity

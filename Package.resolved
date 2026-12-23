@@ -1,0 +1,14 @@
+{
+  "originHash" : "453829862acdf67ba51758512ce673c6c16e916d4a9772331e0a1cbec9a70cc1",
+  "pins" : [
+    {
+      "identity" : "pulse",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/cubewin07/pulse",
+      "state" : {
+        "revision" : "a103ed316b2d2654b25ddf4929799ee5b977b8ab"
+      }
+    }
+  ],
+  "version" : 3
+}

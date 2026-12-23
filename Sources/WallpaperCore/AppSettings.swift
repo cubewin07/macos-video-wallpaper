@@ -22,14 +22,14 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var panorama: String?
     /// Monitors the panorama covers; nil means all. The others keep their own `videos`.
     public var panoramaDisplays: [String]?
+    /// Shows dev status along the screen edges, above all windows (issue #15).
+    public var edgeGlow: EdgeGlow = .standard
     /// Warms and dims desktop videos through the evening (issue #11).
     public var evening: EveningLighting = .standard
     /// Blurs and dims behind the focused window and subtly reveals uncovered regions (issue #12).
     public var windowAwareness: WindowAwareness = .standard
     /// Reacts to bare-desktop clicks with ripples, bloom pulses, or sparks (issue #17).
     public var interactive: InteractiveWallpaper = .standard
-    /// Shows dev status along the screen edges, above all windows (issue #15).
-    public var edgeGlow: EdgeGlow = .standard
 
     public init(videos: [String: String] = [:], library: [String] = [], lockScreen: [String: String] = [:],
                 showsInDock: Bool = false, pausesOnBattery: Bool = true, pausesWhenHot: Bool = true,
@@ -66,10 +66,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
         pausesWhenCovered = try values.decodeIfPresent(Bool.self, forKey: .pausesWhenCovered) ?? true
         panorama = try values.decodeIfPresent(String.self, forKey: .panorama)
         panoramaDisplays = try values.decodeIfPresent([String].self, forKey: .panoramaDisplays)
+        edgeGlow = try values.decodeIfPresent(EdgeGlow.self, forKey: .edgeGlow) ?? .standard
         evening = try values.decodeIfPresent(EveningLighting.self, forKey: .evening) ?? .standard
         windowAwareness = try values.decodeIfPresent(WindowAwareness.self, forKey: .windowAwareness) ?? .standard
         interactive = try values.decodeIfPresent(InteractiveWallpaper.self, forKey: .interactive) ?? .standard
-        edgeGlow = try values.decodeIfPresent(EdgeGlow.self, forKey: .edgeGlow) ?? .standard
     }
 
     public mutating func addToLibrary(_ path: String) {

@@ -112,6 +112,14 @@ final class AppModel {
         interactiveEffectsActive && settings.interactive.style.isCompanion
     }
 
+    /// Works without a desktop video, and on battery too, only calmer.
+    private func applyEdgeGlow() { previewEdgeGlow(settings.edgeGlow) }
+
+    /// Applies slider edits live without writing settings or refreshing.
+    func previewEdgeGlow(_ value: EdgeGlow) {
+        edgeGlow.sync(value, savesPower: power.conditions.disablesHeavyEffects)
+    }
+
     /// Reads windows only while it can matter: full-screen pause or window-aware effects are on,
     /// a desktop has a video, and playback is active (stops polling while locked, sleeping or paused).
     private func applyWindowWatching() {
@@ -175,14 +183,6 @@ final class AppModel {
     func previewInteractive(_ value: InteractiveWallpaper) {
         player.interactive = value
         companions.settings = value
-    }
-
-    /// Works without a desktop video, and on battery too, only calmer.
-    private func applyEdgeGlow() { previewEdgeGlow(settings.edgeGlow) }
-
-    /// Applies slider edits live without writing settings or refreshing.
-    func previewEdgeGlow(_ value: EdgeGlow) {
-        edgeGlow.sync(value, savesPower: power.conditions.disablesHeavyEffects)
     }
 
     func applyDockPolicy() {
