@@ -43,6 +43,9 @@ final class GalleryStore {
     /// Battery or heat pausing playback right now.
     private(set) var powerPauses: Set<PowerPause> = []
     private(set) var pausesWhenCovered = true
+    /// Dev status along the screen edges (#15), and what it shows now.
+    private(set) var edgeGlow = EdgeGlow.standard
+    private(set) var edgeGlowState = EdgeGlowController.State.waitingForPulse
     /// Warm and dim through the evening (#11), and what it is doing now.
     private(set) var evening = EveningLighting.standard
     private(set) var clock = SceneClock.state(atMinute: 0, lighting: .standard)
@@ -70,6 +73,10 @@ final class GalleryStore {
     init(model: AppModel) {
         self.model = model
         model.onPlaybackChange = { [weak self] in self?.refresh() }
+        model.edgeGlow.onStateChange = { [weak self] in
+            guard let self else { return }
+            self.edgeGlowState = self.model.edgeGlow.state
+        }
     }
 
     var target: Display? { displays.first { $0.id == targetID } }
@@ -161,6 +168,8 @@ final class GalleryStore {
         pausesWhenHot = model.settings.pausesWhenHot
         powerPauses = model.settings.powerPauses(model.power.conditions)
         pausesWhenCovered = model.settings.pausesWhenCovered
+        edgeGlow = model.settings.edgeGlow
+        edgeGlowState = model.edgeGlow.state
         evening = model.settings.evening
         clock = model.clock
         windowAwareness = model.settings.windowAwareness
@@ -846,6 +855,42 @@ final class GalleryStore {
     func setPausesOnBattery(_ pauses: Bool) { save { $0.pausesOnBattery = pauses } }
     func setPausesWhenHot(_ pauses: Bool) { save { $0.pausesWhenHot = pauses } }
     func setPausesWhenCovered(_ pauses: Bool) { save { $0.pausesWhenCovered = pauses } }
+
+    // MARK: - Edge glow
+
+    func setEdgeGlow(_ change: (inout EdgeGlow) -> Void) {
+        save { change(&$0.edgeGlow) }
+    }
+
+    /// Updates the slider live without writing to disk on every drag tick.
+    func previewEdgeGlow(_ change: (inout EdgeGlow) -> Void) {
+        var next = edgeGlow
+        change(&next)
+        edgeGlow = next
+        model.previewEdgeGlow(next)
+    }
+
+    func commitEdgeGlow() {
+        let current = edgeGlow
+        save { $0.edgeGlow = current }
+    }
+
+    func showGlowPreview(_ status: EdgeGlow.Status) {
+        model.edgeGlow.preview(.init(status, pulses: status != .running))
+    }
+
+    func endGlowPreview() { model.edgeGlow.endPreview() }
+
+    var edgeGlowStatus: String {
+        switch edgeGlowState {
+        case .waitingForPulse: "Waiting for Pulse"
+        case .focusSession: "Off during your focus session"
+        case .showing(.calm): "All calm"
+        case .showing(.running): "Working"
+        case .showing(.attention): "An agent needs you"
+        case .showing(.failed): "Something failed"
+        }
+    }
 
     // MARK: - Evening lighting
 
