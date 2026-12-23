@@ -24,6 +24,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var panoramaDisplays: [String]?
     /// Shows dev status along the screen edges, above all windows (issue #15).
     public var edgeGlow: EdgeGlow = .standard
+    /// Lets the desktop react to tests, builds, CI and coding agents (issue #14).
+    public var devWeather: DevWeather = .standard
+    /// Scenes play their dawn, day, dusk, night or rain version with the real sky (issue #10).
+    public var dayScenes: DayScenes = .standard
     /// Warms and dims desktop videos through the evening (issue #11).
     public var evening: EveningLighting = .standard
     /// Blurs and dims behind the focused window and subtly reveals uncovered regions (issue #12).
@@ -71,6 +75,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         panorama = try values.decodeIfPresent(String.self, forKey: .panorama)
         panoramaDisplays = try values.decodeIfPresent([String].self, forKey: .panoramaDisplays)
         edgeGlow = try values.decodeIfPresent(EdgeGlow.self, forKey: .edgeGlow) ?? .standard
+        devWeather = try values.decodeIfPresent(DevWeather.self, forKey: .devWeather) ?? .standard
+        dayScenes = try values.decodeIfPresent(DayScenes.self, forKey: .dayScenes) ?? .standard
         evening = try values.decodeIfPresent(EveningLighting.self, forKey: .evening) ?? .standard
         windowAwareness = try values.decodeIfPresent(WindowAwareness.self, forKey: .windowAwareness) ?? .standard
         interactive = try values.decodeIfPresent(InteractiveWallpaper.self, forKey: .interactive) ?? .standard

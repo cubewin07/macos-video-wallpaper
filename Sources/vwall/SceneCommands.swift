@@ -9,6 +9,8 @@ enum SceneCommands {
            vwall scene make <video> [--name <name>] [--out <folder>] [--trim <in>-<out>]
                             [--crossfade <seconds>] [--height <pixels>] [--focus <x>,<y>]
                             [--lock] [--tag <tag>]…
+           vwall scene add <folder.wallpaperscene> <dawn|day|dusk|night|rain|any> <video>
+                           [--copy] [--loop <start>-<end>] [--focus <x>,<y>]
            vwall scene check <folder.wallpaperscene>
     """
 
@@ -19,6 +21,8 @@ enum SceneCommands {
             try await create(video: arguments[1], options: Array(arguments.dropFirst(2)))
         case "make" where arguments.count >= 2:
             try await make(video: arguments[1], options: Array(arguments.dropFirst(2)))
+        case "add" where arguments.count >= 4:
+            try await add(to: arguments[1], kind: arguments[2], video: arguments[3], options: Array(arguments.dropFirst(4)))
         case "check" where arguments.count == 2:
             let bundle = URL(fileURLWithPath: arguments[1])
             let scene = try WallpaperScene.load(from: bundle)
@@ -88,6 +92,68 @@ enum SceneCommands {
         try scene.save(to: bundle)
         print("made \(bundle.path)")
         if !copies { print("The video stays where it is; add --copy to put it inside the scene so it can be shared.") }
+    }
+
+    /// Gives a scene another version, such as `night`, or replaces the one it has (issue #10).
+    private static func add(to path: String, kind: String, video videoPath: String, options: [String]) async throws {
+        let bundle = URL(fileURLWithPath: path).standardizedFileURL
+        var scene = try WallpaperScene.load(from: bundle)
+        guard WallpaperScene.Variant.kinds.contains(kind) else {
+            throw ToolError("unknown kind \(kind); use one of \(WallpaperScene.Variant.kinds.joined(separator: ", "))")
+        }
+        let video = URL(fileURLWithPath: videoPath).standardizedFileURL
+        guard FileManager.default.fileExists(atPath: video.path) else { throw ToolError("no such file: \(video.path)") }
+        var variant = WallpaperScene.Variant(kind: kind, video: video.path)
+        var copies = false
+        var rest = options[...]
+        func pair(_ option: String, _ separator: Character) throws -> (Double, Double) {
+            let parts = (rest.popFirst() ?? "").split(separator: separator).compactMap { Double($0) }
+            guard parts.count == 2 else { throw ToolError("\(option) takes two numbers, like 2\(separator)30") }
+            return (parts[0], parts[1])
+        }
+        while let option = rest.popFirst() {
+            switch option {
+            case "--copy": copies = true
+            case "--loop":
+                let (start, end) = try pair(option, "-")
+                variant.loop = .init(start: start, end: end)
+            case "--focus":
+                let (x, y) = try pair(option, ",")
+                variant.focus = .init(x: x, y: y)
+            default: throw ToolError("unknown option \(option)")
+            }
+        }
+        var copy: URL?
+        if copies {
+            // Never over a file the scene already has
+            let name = video.deletingPathExtension().lastPathComponent, type = video.pathExtension
+            var number = 1
+            var target = bundle.appending(path: "\(name).\(type)")
+            while FileManager.default.fileExists(atPath: target.path) {
+                number += 1
+                target = bundle.appending(path: "\(name) \(number).\(type)")
+            }
+            try FileManager.default.copyItem(at: video, to: target)
+            variant.video = target.lastPathComponent
+            copy = target
+        }
+        var replaced: String?
+        if let index = scene.variants.firstIndex(where: { $0.kind == kind }) {
+            replaced = scene.variants[index].video
+            scene.variants[index] = variant
+        } else {
+            scene.variants.append(variant)
+        }
+        guard try await report(scene, in: bundle) else {
+            if let copy { try? FileManager.default.removeItem(at: copy) }
+            fflush(stdout)
+            throw ToolError("the scene was not changed; fix the errors above")
+        }
+        try scene.save(to: bundle)
+        if let replaced, !replaced.hasPrefix("/"), !scene.variants.contains(where: { $0.video == replaced }), scene.lockScreenVideo != replaced {
+            print("\(replaced) is no longer used; it is still in the scene folder.")
+        }
+        print("\(scene.name) now has: \(scene.variants.map(\.kind).joined(separator: ", "))")
     }
 
     /// Runs the studio pipeline: trim, seamless loop, HEVC, optional lock screen copy.
