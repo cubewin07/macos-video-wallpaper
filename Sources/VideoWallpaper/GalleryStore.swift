@@ -50,6 +50,7 @@ final class GalleryStore {
     private(set) var windowAwareness = WindowAwareness.standard
     private(set) var interactive = InteractiveWallpaper.standard
     private(set) var toys = DeskToys.standard
+    private(set) var weather = DeskWeather.standard
     private(set) var powerConditions = PowerConditions(onBattery: false, thermalState: .nominal)
     /// Monitors paused because windows hide them.
     private(set) var coveredDisplays: Set<String> = []
@@ -167,6 +168,7 @@ final class GalleryStore {
         windowAwareness = model.settings.windowAwareness
         interactive = model.settings.interactive
         toys = model.settings.toys
+        weather = model.settings.weather
         powerConditions = model.power.conditions
         coveredDisplays = model.player.coveredDisplays
         panorama = spannedIDs.isEmpty ? nil : shown.panorama.map { URL(fileURLWithPath: $0) }
@@ -894,7 +896,7 @@ final class GalleryStore {
         effectsProblem ?? (windowAwareness.style == .backdrop ? "Backdrop on your desktop" : "Halo on your desktop")
     }
 
-    /// Why window focus, companions and click effects stay off although switched on.
+    /// Why window focus, companions, toys, weather and click effects stay off although switched on.
     var effectsProblem: String? {
         if !model.settings.hasDesktopVideo { return "Waiting for a desktop video" }
         if powerConditions.onBattery { return "Off on battery power" }
@@ -954,6 +956,22 @@ final class GalleryStore {
     func commitToys() {
         let current = toys
         save { $0.toys = current }
+    }
+
+    // MARK: - Weather
+
+    func setWeather(_ change: (inout DeskWeather) -> Void) {
+        save { change(&$0.weather) }
+    }
+
+    func previewWeather(_ change: (inout DeskWeather) -> Void) {
+        change(&weather)
+        model.previewWeather(weather)
+    }
+
+    func commitWeather() {
+        let current = weather
+        save { $0.weather = current }
     }
 
     func setShowsInDock(_ shows: Bool) {

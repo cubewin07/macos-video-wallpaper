@@ -234,4 +234,44 @@ import Testing
         toys.set(.balloon, out: true)
         #expect(toys.isOn && toys.kinds == [.balloon])
     }
+
+    /// A ball in the gap between a window and the wall used to keep the fox there for good.
+    @Test func theFoxTiresOfAToyAndMovesOn() {
+        let world = WeatherTests.world([CGRect(x: 150, y: 560, width: 420, height: 270),
+                                        CGRect(x: 700, y: 330, width: 520, height: 300)])
+        var population = CompanionPointerTests.population(.fox)
+        population.stock(DeskToys(isOn: true), in: world)
+        let settings = InteractiveWallpaper(style: .fox)
+        var playing = 0, inGap = 0, samples = 0, asleep = 0, longestSleep = 0
+        for step in 0..<(120 * 180) {
+            population.step(dt: 1.0 / 120, world: world, settings: settings)
+            guard step % 60 == 0 else { continue }
+            samples += 1
+            let fox = population.foxes[0]
+            if fox.activity == .playing { playing += 1 }
+            if fox.position.x < 150 { inGap += 1 }
+            asleep = fox.activity == .sleeping ? asleep + 1 : 0
+            longestSleep = max(longestSleep, asleep)
+        }
+        #expect(playing > 0)
+        #expect(playing < samples / 2)
+        #expect(inGap < samples * 3 / 4)
+        #expect(longestSleep < 80)
+    }
+
+    @Test func windDoesNotHoldTheBalloonAgainstAWall() {
+        var world = WeatherTests.world([])
+        world.wind = DeskWind(strength: 0.3)
+        var box = CompanionPointerTests.population(.fox)
+        box.stock(DeskToys(isOn: true, kinds: [.balloon]), in: world)
+        let settings = InteractiveWallpaper(style: .fox)
+        var pinned = 0
+        for step in 0..<(120 * 120) {
+            world.wind.time = Double(step) / 120
+            box.step(dt: 1.0 / 120, world: world, settings: settings)
+            let toy = box.toyBox.toys[0]
+            if world.region(of: toy.position).maxX - toy.position.x < toy.radius + 4 { pinned += 1 }
+        }
+        #expect(pinned < 120 * 20)
+    }
 }

@@ -5,9 +5,11 @@ import Foundation
 extension FoxCompanion {
     public func bodies(scale: Double) -> [CompanionBody] {
         let isPlaying = (activity == .playing || isPlayLeap) && batPause == 0
+        // Every few bats it puts its back into one, which clears a window in the way
+        let force = bats % 4 == 3 ? 1500.0 : 640.0
         return [CompanionBody(number: 0, position: CGPoint(x: position.x + facing * 10 * scale,
                                                            y: position.y - jumpHeight - 2 * scale),
-                              velocity: velocity, radius: 22 * scale, mass: 5, bat: isPlaying ? 640 : nil)]
+                              velocity: velocity, radius: 22 * scale, mass: 5, bat: isPlaying ? force : nil)]
     }
 
     public mutating func bump(_ number: Int, by change: CGPoint, scale: Double) {
@@ -15,6 +17,7 @@ extension FoxCompanion {
         if activity == .playing || isPlayLeap {
             guard batPause == 0 else { return }
             batPause = 0.5
+            bats += 1
             squashVelocity += 1.2
             spawnBurst(at: CGPoint(x: position.x + facing * 26 * scale, y: position.y - 14 * scale), count: 3,
                        kind: .star, speed: 60 * scale, size: 9 * scale)
@@ -24,7 +27,7 @@ extension FoxCompanion {
         guard force > 45, activity != .airborne, activity != .pouncing else { return }
         squashVelocity += min(3, force / 60)
         // Bonked: a sleeper wakes, and anyone turns to see what it was
-        playCooldown = min(playCooldown, 1)
+        if boredLeft == 0 { playCooldown = min(playCooldown, 1) }
         if activity == .sleeping {
             enter(.waking)
         } else if force > 150, world.isSolid, footing != nil {
@@ -36,7 +39,17 @@ extension FoxCompanion {
     }
 
     private var toy: ToySight? {
-        world.toys.min { distance(to: $0.position) < distance(to: $1.position) }
+        chosenToy.map { world.toys[$0] }
+    }
+
+    /// The nearest one, though the one it just had enough of has to be a good deal nearer.
+    private var chosenToy: Int? {
+        func pull(_ index: Int) -> Double {
+            let toy = world.toys[index]
+            let isStale = index == lastToy && activity != .playing && !toy.isTossed && !toy.isHeld
+            return distance(to: toy.position) + (isStale ? 700 : 0)
+        }
+        return world.toys.indices.min { pull($0) < pull($1) }
     }
 
     /// Starts a bout of play when a toy is near and it has rested from the last one. A toy flying
@@ -44,8 +57,16 @@ extension FoxCompanion {
     mutating func noticeToys(dt: Double, scale: Double) {
         batPause = max(0, batPause - dt)
         playCooldown = max(0, playCooldown - dt)
+        boredLeft = max(0, boredLeft - dt)
+        if playLeft > 0, activity != .playing {
+            // A bout goes on while it leaps after the toy, but not for ever
+            playLeft -= dt
+            if playLeft <= 0 { tire() }
+        }
         guard hold == nil, lures.isEmpty, activity == .idle || activity == .wandering, let toy else { return }
-        if toy.speed > 220, distance(to: toy.position) < 520 { playCooldown = min(playCooldown, 0.8) }
+        if toy.isTossed || toy.isHeld, toy.speed > 220, distance(to: toy.position) < 520 {
+            playCooldown = min(playCooldown, 0.8)
+        }
         guard playCooldown == 0, !isHidden else { return }
         guard world.isSolid else {
             begin()
@@ -58,7 +79,10 @@ extension FoxCompanion {
         }
         // Over to the toy's window, if one leap does it
         let side: Double = toy.position.x >= position.x ? 1 : -1
-        let x = min(max(toy.position.x - side * 60 * scale, ground.minX + 30), max(ground.minX + 30, ground.maxX - 30))
+        // Beside it, unless a window is there: then right onto it
+        let beside = toy.position.x - side * 60 * scale
+        let isCovered = world.obstacles.contains { $0.contains(CGPoint(x: beside, y: ground.y - 4)) }
+        let x = min(max(isCovered ? toy.position.x : beside, ground.minX + 30), max(ground.minX + 30, ground.maxX - 30))
         let rise = position.y + Self.footDrop * scale - ground.y
         playCooldown = 1.5
         if rise <= Self.maxRise * scale, abs(x - position.x) <= Self.maxLeap * scale {
@@ -67,13 +91,21 @@ extension FoxCompanion {
     }
 
     private mutating func begin() {
-        playLeft = 9
+        if playLeft <= 0 { playLeft = 9 }
         enter(.playing)
+        lastToy = chosenToy
+    }
+
+    /// Has had enough for a while, however often the toy rolls back against it.
+    private mutating func tire() {
+        playLeft = 0
+        wanderCounter += 1
+        playCooldown = 12 + Double((wanderCounter * 7) % 9)
+        boredLeft = playCooldown
     }
 
     private mutating func finishPlaying(_ next: Activity) {
-        wanderCounter += 1
-        playCooldown = 12 + Double((wanderCounter * 7) % 9)
+        tire()
         idleSinceClick = min(idleSinceClick, 6)
         velocity = .zero
         enter(next)

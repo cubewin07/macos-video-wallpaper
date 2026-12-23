@@ -337,6 +337,12 @@ private struct EffectInspector: View {
         return toys
     }
 
+    private var shownWeather: DeskWeather {
+        var weather = store.weather
+        weather.isOn = true
+        return weather
+    }
+
     var body: some View {
         InspectorHeading(title: effect.title, detail: detail,
                          isOn: Binding(get: { store.isOn(effect) }, set: { store.set(effect, on: $0) })) {
@@ -344,6 +350,8 @@ private struct EffectInspector: View {
                 PreviewBackdrop()
                 if effect == .toys {
                     CompanionPreview(style: nil, toys: shownToys, animates: true, plays: !reducesMotion)
+                } else if effect == .weather {
+                    CompanionPreview(style: nil, weather: shownWeather, animates: true, plays: !reducesMotion)
                 } else {
                     EffectPreview(effect: effect, animates: true)
                 }
@@ -365,6 +373,9 @@ private struct EffectInspector: View {
             if store.toys.isOn, let problem = store.effectsProblem { Notice(problem) }
             ToyControls(store: store)
             Hint("They bounce off windows and the Dock, ride a window you move, and companions play with them.")
+        case .weather:
+            if store.weather.isOn, let problem = store.effectsProblem { Notice(problem) }
+            WeatherControls(store: store)
         case .windows:
             if store.windowAwareness.isOn, let problem = store.effectsProblem { Notice(problem) }
             WindowAwareControls(store: store)

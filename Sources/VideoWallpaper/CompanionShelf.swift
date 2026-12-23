@@ -67,7 +67,7 @@ struct PreviewBackdrop: View {
 
 /// What the Effects shelf can select.
 enum EffectChoice: String, CaseIterable {
-    case ripple, bloom, sparks, toys, windows, evening
+    case ripple, bloom, sparks, toys, weather, windows, evening
 
     /// The click effect it stands for, if it is one.
     var style: InteractiveWallpaper.Style? {
@@ -75,7 +75,7 @@ enum EffectChoice: String, CaseIterable {
         case .ripple: .ripple
         case .bloom: .bloom
         case .sparks: .sparks
-        case .toys, .windows, .evening: nil
+        case .toys, .weather, .windows, .evening: nil
         }
     }
 
@@ -85,6 +85,7 @@ enum EffectChoice: String, CaseIterable {
         case .bloom: "Bloom"
         case .sparks: "Sparks"
         case .toys: "Toys"
+        case .weather: "Weather"
         case .windows: "Window focus"
         case .evening: "Evening lighting"
         }
@@ -94,6 +95,7 @@ enum EffectChoice: String, CaseIterable {
         switch self {
         case .ripple, .bloom, .sparks: style?.summary ?? ""
         case .toys: "A ball, yarn and a balloon to throw"
+        case .weather: "Snow, rain or falling leaves"
         case .windows: "Blurs and dims around your window"
         case .evening: "Warms and dims toward bedtime"
         }
@@ -111,7 +113,7 @@ struct EffectShelf: View {
                 GroupHeading("Where you click the desktop, one at a time")
                 grid(EffectChoice.allCases.filter { $0.style != nil })
                 GroupHeading("Loose on the desktop, with or without a companion").padding(.top, 10)
-                grid([.toys])
+                grid([.toys, .weather])
                 GroupHeading("On the videos themselves").padding(.top, 10)
                 grid([.windows, .evening])
             }
@@ -123,7 +125,7 @@ struct EffectShelf: View {
     private func grid(_ choices: [EffectChoice]) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 260), spacing: 14)], spacing: 14) {
             ForEach(choices, id: \.self) { choice in
-                EffectCard(choice: choice, isOn: store.isOn(choice), isSelected: effect == choice,
+                EffectCard(choice: choice, weather: store.weather.kind, isOn: store.isOn(choice), isSelected: effect == choice,
                            select: { effect = choice }, use: { store.set(choice, on: true) })
             }
         }
@@ -135,6 +137,7 @@ extension GalleryStore {
         switch choice {
         case .ripple, .bloom, .sparks: choice.style.map(isUsing) ?? false
         case .toys: toys.isOn
+        case .weather: weather.isOn
         case .windows: windowAwareness.isOn
         case .evening: evening.isOn
         }
@@ -144,6 +147,7 @@ extension GalleryStore {
         switch choice {
         case .ripple, .bloom, .sparks: if let style = choice.style { use(style, on: on) }
         case .toys: switchToys(on: on)
+        case .weather: setWeather { $0.isOn = on }
         case .windows: setWindowAwareness { $0.isOn = on }
         case .evening: setEvening { $0.isOn = on }
         }
@@ -152,6 +156,7 @@ extension GalleryStore {
 
 private struct EffectCard: View {
     let choice: EffectChoice
+    let weather: DeskWeather.Kind
     let isOn: Bool
     let isSelected: Bool
     let select: () -> Void
@@ -163,7 +168,7 @@ private struct EffectCard: View {
                   select: select, use: use) {
             ZStack {
                 PreviewBackdrop()
-                EffectPreview(effect: choice, animates: isHovered)
+                EffectPreview(effect: choice, animates: isHovered, weather: weather)
             }
         }
         .onHover { isHovered = $0 }

@@ -29,6 +29,8 @@ public struct ToySight: Equatable, Sendable {
     public var velocity: CGPoint
     public var radius: Double
     public var isHeld: Bool
+    /// Just thrown or tapped by the user, and still going.
+    public var isTossed = false
 
     public var speed: Double { hypot(velocity.x, velocity.y) }
 }
@@ -122,7 +124,7 @@ public struct ToyBox: Equatable, Sendable {
     public var sights: [ToySight] {
         toys.indices.filter { toys[$0].isOut && toys[$0].hidden == 0 }.map {
             ToySight(position: toys[$0].position, velocity: toys[$0].velocity, radius: toys[$0].radius,
-                     isHeld: hold?.index == $0)
+                     isHeld: hold?.index == $0, isTossed: toys[$0].isTossed)
         }
     }
 
@@ -176,6 +178,7 @@ public struct ToyBox: Equatable, Sendable {
         guard let index = hold?.index, toys.indices.contains(index) else { return }
         hold = nil
         toys[index].velocity = CompanionHold.clamped(velocity)
+        toys[index].isTossed = toys[index].speed > 250
         // A flick rolls off the fingers: thrown forward it turns backward
         toys[index].spin -= toys[index].velocity.x / max(1, toys[index].radius) * 0.35
     }
@@ -197,6 +200,7 @@ public struct ToyBox: Equatable, Sendable {
             let away = max(0.2, hypot(side, up))
             toys[index].velocity = CGPoint(x: side / away * 420, y: up / away * 420)
         }
+        toys[index].isTossed = true
         toys[index].spin += side * 12
         toys[index].jolt(500, normal: CGVector(dx: side, dy: -1))
         ripples.append(CompanionRipple(center: point, duration: 0.5, maxRadius: toy.radius * 1.6, tint: .gold))
@@ -255,9 +259,10 @@ public struct ToyBox: Equatable, Sendable {
                 toys[i].position.y += toys[i].velocity.y * dt
                 strikeWindows(i, dt: dt)
                 keepOnScreen(i, world: world, medium: medium, dt: dt)
+                if toys[i].isTouching, toys[i].speed < 120 { toys[i].isTossed = false }
                 hideIfSwallowed(i, world: world, medium: medium, dt: dt)
             }
-            knocks += strikeBodies(i, bodies: bodies, medium: medium)
+            knocks += strikeBodies(i, bodies: bodies, medium: medium, world: world)
             toys[i].settleShape(dt: dt)
         }
         for a in toys.indices {
@@ -307,7 +312,7 @@ public struct ToyBox: Equatable, Sendable {
         let push = shove.shove(at: toy.position, dt: dt)
         toys[i].velocity.x += push.x
         toys[i].velocity.y += push.y
-        let air = world.air(at: toy.position)
+        let air = shelteredAir(around: toy, world: world)
         switch medium {
         case .flat(let drag):
             // Drifts with the water, turning lazily as it goes
@@ -337,7 +342,8 @@ public struct ToyBox: Equatable, Sendable {
                 let region = world.region(of: toy.position)
                 let level = region.minY + region.height * (0.22 + 0.05 * sin(time * 0.5))
                 toys[i].velocity.y += max(-200, min(140, (level - toy.position.y) * 1.2)) * dt
-                toys[i].velocity.x += sin(time * 0.37) * 12 * dt
+                // and drawn back from the sides, so no wind keeps it against one
+                toys[i].velocity.x += (sin(time * 0.37) * 12 + (region.midX - toy.position.x) / region.width * 90) * dt
                 let still = exp(-0.9 * dt)
                 toys[i].velocity.x = air.x + (toys[i].velocity.x - air.x) * still
                 toys[i].velocity.y = air.y + (toys[i].velocity.y - air.y) * still
@@ -354,6 +360,18 @@ public struct ToyBox: Equatable, Sendable {
             toys[i].velocity.x *= Self.maxSpeed / speed
             toys[i].velocity.y *= Self.maxSpeed / speed
         }
+    }
+
+    /// The wind dies down before a wall it cannot blow through, and close to the ground.
+    private func shelteredAir(around toy: DeskToy, world: CompanionWorld) -> CGPoint {
+        let wind = world.wind.velocity(at: toy.position), all = world.air(at: toy.position)
+        let region = world.region(of: toy.position), edge: CompanionWorld.Edge = wind.x > 0 ? .right : .left
+        var share = toy.isTouching ? 0.5 : 1.0
+        if !world.isOpen(edge, of: region, at: toy.position) {
+            let room = wind.x > 0 ? region.maxX - toy.position.x : toy.position.x - region.minX
+            share *= min(1, max(0, (room - toy.radius) / 260))
+        }
+        return CGPoint(x: all.x - wind.x * (1 - share), y: all.y - wind.y * (1 - share))
     }
 
     private mutating func strikeWindows(_ i: Int, dt: Double) {
@@ -470,7 +488,7 @@ public struct ToyBox: Equatable, Sendable {
         }
     }
 
-    private mutating func strikeBodies(_ i: Int, bodies: [CompanionBody], medium: Medium)
+    private mutating func strikeBodies(_ i: Int, bodies: [CompanionBody], medium: Medium, world: CompanionWorld)
         -> [(body: Int, change: CGPoint)] {
         var knocks: [(body: Int, change: CGPoint)] = []
         for (index, body) in bodies.enumerated() {
@@ -497,8 +515,14 @@ public struct ToyBox: Equatable, Sendable {
             toys[i].position.y += n.dy * overlap * 0.4
             if let bat = body.bat, closing < 40 {
                 let speed = bat / mass.squareRoot()
+                toys[i].isTossed = false
                 if medium == .air {
-                    toys[i].velocity.x = (n.dx >= 0 ? 1 : -1) * speed * 0.62
+                    // Away from whoever bats it, but not into a corner it would be stuck in
+                    let region = world.region(of: toys[i].position)
+                    var side = n.dx >= 0 ? 1.0 : -1.0
+                    let room = side > 0 ? region.maxX - toys[i].position.x : toys[i].position.x - region.minX
+                    if room < 180, !world.isOpen(side > 0 ? .right : .left, of: region, at: toys[i].position) { side = -side }
+                    toys[i].velocity.x = side * min(speed, 700) * 0.62
                     toys[i].velocity.y = -speed * 0.85
                 } else {
                     toys[i].velocity.x = n.dx * speed
@@ -552,12 +576,13 @@ extension CompanionWorld {
         screens.first { $0.frame == region }?.floorY ?? region.maxY
     }
 
-    /// How the air moves at `point`: a pointer rushing past drags some along.
+    /// How the air moves at `point`: the wind, and what a pointer rushing past drags along.
     public func air(at point: CGPoint) -> CGPoint {
-        guard let pointer, pointer.speed > 250 else { return .zero }
+        let wind = wind.velocity(at: point)
+        guard let pointer, pointer.speed > 250 else { return wind }
         let near = 1 - pointer.distance(to: point) / 170
-        guard near > 0 else { return .zero }
+        guard near > 0 else { return wind }
         let share = near * near * (3 - 2 * near) * 0.7
-        return CGPoint(x: pointer.velocity.x * share, y: pointer.velocity.y * share)
+        return CGPoint(x: wind.x + pointer.velocity.x * share, y: wind.y + pointer.velocity.y * share)
     }
 }
