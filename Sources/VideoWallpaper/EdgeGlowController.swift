@@ -2,8 +2,8 @@ import AppKit
 import PulseKit
 import WallpaperCore
 
-/// Listens to Pulse, the local event bus (https://github.com/cubewin07/pulse), and shows what goes
-/// on as a glow along the screen edges (#15). Off, it neither connects nor has windows; calm, it
+/// Listens to Pulse, the local event bus, and shows what goes on
+/// as a glow along the screen edges (#15). Off, it neither connects nor has windows; calm, it
 /// only has the connection.
 @MainActor
 final class EdgeGlowController {
