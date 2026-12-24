@@ -16,6 +16,7 @@ final class AppModel {
     private(set) lazy var edgeGlow = EdgeGlowController(overlays: overlays)
     let devWeather = DevWeatherController()
     let sky = SkyWatch()
+    let recap = RecapController()
     /// What dev weather does on the scene that plays, which may bring its own (#14).
     private var devMapping = DevWeather.Mapping()
     /// Called after power conditions or covered monitors change, so open views can update.
@@ -82,6 +83,13 @@ final class AppModel {
         power.start()
         applyEdgeGlow()
         syncDevWeather()
+        recap.onPlayed = { [weak self] day in try? self?.update { $0.recap.playedOn = day } }
+        recap.isScreenTaken = { [weak self] in
+            guard let self, let main = NSScreen.main?.displayUUID else { return false }
+            self.windows.read()
+            return self.windows.coveredDisplays().contains(main)
+        }
+        recap.sync(settings.recap)
         applyPowerPauses()
         windows.onChange = { [weak self] in self?.applyWindowState() }
         companions.readWindows = { [weak self] in
@@ -260,6 +268,7 @@ final class AppModel {
         let eveningChanged = changed.evening != settings.evening
         settings = changed
         sky.sync(settings.dayScenes)
+        recap.sync(settings.recap)
         syncDevWeather()
         if eveningChanged { applyClock() }
         if desktopsChanged { applySettings() }

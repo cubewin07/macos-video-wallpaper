@@ -5,7 +5,7 @@ import WallpaperCore
 /// The home page stays short: what each monitor plays, then tiles that open the rest.
 struct MenuBarView: View {
     enum Page: String, CaseIterable {
-        case companion, toys, weather, evening, dayScenes, windows, lockScreen, edgeGlow, settings
+        case companion, toys, weather, evening, dayScenes, windows, lockScreen, edgeGlow, recap, settings
 
         var title: String {
             switch self {
@@ -17,6 +17,7 @@ struct MenuBarView: View {
             case .windows: "Window focus"
             case .lockScreen: "Lock screen"
             case .edgeGlow: "Edge glow"
+            case .recap: "Daily recap"
             case .settings: "Settings"
             }
         }
@@ -134,7 +135,12 @@ struct MenuBarView: View {
                 tile(.dayScenes, "Day scenes", icon: "sun.horizon.fill",
                      state: store.dayScenes.isOn ? store.dayScenesStatus.components(separatedBy: " · ")[0] : "Off")
             }
+            tile(.recap, "Daily recap", icon: "flag.checkered", state: recapWord)
         }
+    }
+
+    private var recapWord: String {
+        store.recap.isOn ? "Your day in numbers, at \(EveningLighting.clockText(store.recap.minute))" : "Off"
     }
 
     private var eveningWord: String {
@@ -202,6 +208,7 @@ struct MenuBarView: View {
         case .dayScenes: Binding(get: { store.dayScenes.isOn }, set: { on in store.setDayScenes { $0.isOn = on } })
         case .windows: Binding(get: { store.windowAwareness.isOn }, set: { on in store.setWindowAwareness { $0.isOn = on } })
         case .edgeGlow: Binding(get: { store.edgeGlow.isOn }, set: { on in store.setEdgeGlow { $0.isOn = on } })
+        case .recap: Binding(get: { store.recap.isOn }, set: { store.switchRecap(on: $0) })
         case .lockScreen, .settings: nil
         }
     }
@@ -293,6 +300,11 @@ struct MenuBarView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             EdgeGlowControls(store: store)
+        case .recap:
+            Text("A card with your commits, focus time and tests, shown once a day when you finish work.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            RecapControls(store: store)
         case .settings:
             SettingsControls(store: store)
         }
