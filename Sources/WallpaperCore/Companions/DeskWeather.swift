@@ -230,8 +230,10 @@ public struct WeatherSky: Equatable, Sendable {
 
     public init() {}
 
-    /// Nothing falling and nothing left lying.
-    public var isClear: Bool { !settings.isOn && drops.isEmpty && drifts.isEmpty && leaves.isEmpty && splashes.isEmpty }
+    /// Nothing falling and nothing left of it.
+    public var isClear: Bool {
+        !settings.isOn && drops.isEmpty && drifts.isEmpty && leaves.isEmpty && splashes.isEmpty && ripples.isEmpty
+    }
 
     /// Changes the weather. What is in the air still comes down, and snow melts.
     public mutating func set(_ weather: DeskWeather) {
@@ -253,7 +255,11 @@ public struct WeatherSky: Equatable, Sendable {
             // A monitor that went takes its weather along
             drops.removeAll { $0.home >= frames.count }
         }
-        follow(world.ledges)
+        // A paused monitor has no ledges for now; what lies there waits as it was
+        let waiting = world.screens.allSatisfy(\.isActive) ? [] : ledges.filter {
+            world.isFrozen(CGPoint(x: ($0.minX + $0.maxX) / 2, y: $0.y - 1))
+        }
+        follow(world.ledges + waiting)
         stock(world.screens, isPond: isPond)
 
         var landed: [Int] = []

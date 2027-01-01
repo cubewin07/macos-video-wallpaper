@@ -117,6 +117,36 @@ import Testing
         #expect(sky.drops.allSatisfy { $0.home == 0 })
     }
 
+    @Test func theLastRingsOnAPondFadeOnceTheRainStops() {
+        var pond = Self.sky(.rain)
+        Self.run(&pond, Self.world(), seconds: 4, isPond: true)
+        pond.set(DeskWeather(isOn: false, kind: .rain))
+        Self.run(&pond, Self.world(), seconds: 4, isPond: true)
+        #expect(pond.drops.isEmpty && pond.ripples.isEmpty, "\(pond.ripples.count) rings left")
+        #expect(pond.isClear)
+    }
+
+    @Test func snowStaysOnAMonitorWhilePausedAndAfterwards() {
+        let next = CompanionSurfaceTests.screen.offsetBy(dx: 1440, dy: 0)
+        func world(secondPlays: Bool) -> CompanionWorld {
+            var world = CompanionWorld(screens: [.init(frame: CompanionSurfaceTests.screen), .init(frame: next, isActive: secondPlays)])
+            world.furnish(with: WindowSnapshot(windows: [CompanionSurfaceTests.window(1, Self.window.offsetBy(dx: 1440, dy: 0))]))
+            return world
+        }
+        func lying(_ sky: WeatherSky) -> Double {
+            sky.drifts.filter { $0.ledge.minX >= 1440 }.flatMap(\.heights).reduce(0, +)
+        }
+        var sky = Self.sky(.snow)
+        Self.run(&sky, world(secondPlays: true), seconds: 60)
+        let before = lying(sky)
+        #expect(before > 100)
+        // A full-screen app covers the second monitor for a while
+        Self.run(&sky, world(secondPlays: false), seconds: 10)
+        #expect(lying(sky) == before, "nothing moves there")
+        Self.run(&sky, world(secondPlays: true), seconds: 0.1)
+        #expect(lying(sky) > before * 0.95, "\(lying(sky)) of \(before)")
+    }
+
     @Test func settingsReadWhatOtherVersionsWrote() throws {
         let old = try JSONDecoder().decode(DeskWeather.self, from: Data(#"{"isOn":true,"kind":"frogs","wind":-7}"#.utf8))
         #expect(old.isOn && old.kind == .snow && old.wind == -1 && old.amount == 0.5)
