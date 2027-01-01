@@ -183,7 +183,7 @@ public struct CompanionPopulation: Equatable, Sendable {
         koi?.step(dt: dt, world: world, settings: settings)
         jellyfish?.step(dt: dt, world: world, settings: settings)
         butterflies?.step(dt: dt, world: world, settings: settings)
-        if !toyBox.isEmpty { stepToys(dt: dt, world: world, scale: scale) }
+        if !toyBox.isIdle { stepToys(dt: dt, world: world, scale: scale) }
     }
 
     /// Toys move after the creatures, and what they run into feels it.

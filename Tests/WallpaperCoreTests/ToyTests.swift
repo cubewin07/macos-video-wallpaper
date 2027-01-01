@@ -153,6 +153,17 @@ import Testing
         #expect(box.toys[0].isOut && box.toys[0].inflation == 1)
     }
 
+    @Test func whatAPoppedBalloonLeavesFadesAlsoOnceTheToysArePutAway() {
+        let world = CompanionSurfaceTests.world([])
+        var people = CompanionPopulation(style: .koi, homes: [.init(frame: CompanionSurfaceTests.screen, slot: 0, seed: 1)])
+        people.stock(DeskToys(isOn: true, kinds: [.balloon]), in: world)
+        people.handleClick(at: people.toyBox.toys[0].position, world: world, settings: .standard)
+        #expect(!people.toyBox.particles.isEmpty && !people.toyBox.ripples.isEmpty)
+        people.stock(DeskToys(isOn: false), in: world)
+        for _ in 0..<(120 * 2) { people.step(dt: 1.0 / 120, world: world, settings: .standard) }
+        #expect(people.toyBox.particles.isEmpty && people.toyBox.ripples.isEmpty)
+    }
+
     @Test func aBalloonFloatsAndTrailsAnUnstretchedString() {
         let world = CompanionSurfaceTests.world([])
         var box = Self.box([.balloon])
