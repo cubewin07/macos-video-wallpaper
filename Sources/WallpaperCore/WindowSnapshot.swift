@@ -36,8 +36,9 @@ public struct WindowInfo: Equatable, Sendable {
     /// `screencaptureui` leaving a layer-24 backing window or `Notification Center` /
     /// `Notification Centre` leaving a layer-23 backing window across a display) that should not
     /// block bare-desktop hit testing. Smaller toolbars or banners from the same processes are kept.
-    public func isFullScreenSystemOverlay(on display: CGRect? = nil) -> Bool {
-        guard Self.fullScreenOverlayOwners.contains(ownerName), layer >= 20 else { return false }
+    /// Our own overlay (`OverlayWindows`, with `ownPID`) lets clicks through and counts too.
+    public func isFullScreenOverlay(on display: CGRect? = nil, ownPID: pid_t) -> Bool {
+        guard Self.fullScreenOverlayOwners.contains(ownerName) || ownerPID == ownPID, layer >= 20 else { return false }
         if let display, display.width > 0, display.height > 0 {
             return bounds.width >= display.width * 0.95 && bounds.height >= display.height * 0.95
         }
@@ -224,11 +225,12 @@ public struct WindowSnapshot: Equatable, Sendable {
     /// True when a click at `point` lands on bare desktop rather than any visible app window,
     /// floating panel, Dock, menu bar, or popover. Skips invisible/tiny helper windows and
     /// lingering full-screen system overlays like `Screenshot` and `Notification Center` /
-    /// `Notification Centre` (#38).
-    public func isDesktopClick(_ point: CGPoint, on display: CGRect? = nil) -> Bool {
+    /// `Notification Centre` (#38), and our own click-through overlay.
+    public func isDesktopClick(_ point: CGPoint, on display: CGRect? = nil,
+                               ownPID: pid_t = ProcessInfo.processInfo.processIdentifier) -> Bool {
         !windows.contains {
             $0.layer >= 0 && $0.alpha > 0.05 && $0.bounds.width >= 20 && $0.bounds.height >= 20
-                && !$0.isFullScreenSystemOverlay(on: display)
+                && !$0.isFullScreenOverlay(on: display, ownPID: ownPID)
                 && $0.bounds.contains(point)
         }
     }

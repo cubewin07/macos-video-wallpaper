@@ -175,4 +175,17 @@ struct WindowSnapshotTests {
         )
         #expect(!WindowSnapshot(windows: [otherAppOverlay]).isDesktopClick(CGPoint(x: 800, y: 500), on: display))
     }
+
+    /// While the edge glow shows (#15), clicks still reach companions and click effects.
+    @Test func desktopClickIgnoresOurOwnOverlayButNotOurPopover() {
+        let display = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let overlay = WindowInfo(id: 1, ownerPID: 42, ownerName: "Video Wallpaper", layer: 25, bounds: display, alpha: 1)
+        let popover = WindowInfo(id: 2, ownerPID: 42, ownerName: "Video Wallpaper", layer: 25,
+                                 bounds: CGRect(x: 1500, y: 30, width: 340, height: 500), alpha: 1)
+        let snapshot = WindowSnapshot(windows: [popover, overlay])
+        #expect(snapshot.isDesktopClick(CGPoint(x: 800, y: 500), on: display, ownPID: 42))
+        #expect(snapshot.isDesktopClick(CGPoint(x: 800, y: 500), ownPID: 42))
+        #expect(!snapshot.isDesktopClick(CGPoint(x: 1600, y: 100), on: display, ownPID: 42))
+        #expect(!snapshot.isDesktopClick(CGPoint(x: 800, y: 500), on: display, ownPID: 7))
+    }
 }

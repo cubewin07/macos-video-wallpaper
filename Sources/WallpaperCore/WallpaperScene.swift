@@ -16,13 +16,13 @@ public struct WallpaperScene: Codable, Equatable, Sendable {
     public var name: String
     /// Free words for finding and mixing scenes: "calm", "night", "rain"…
     public var tags: [String]
-    /// At least one. Which plays when is the scene clock's job (issue #10); today the
-    /// `any` variant plays, or the first one.
+    /// At least one. Which plays when is decided by `DayScenes` (issue #10) and evening
+    /// lighting; otherwise the `any` variant plays, or the first one.
     public var variants: [Variant]
     /// A lock screen–ready `.mov` (silent HEVC, padded) shipped with the scene, so it need not
     /// be converted again. Relative to the scene folder.
     public var lockScreenVideo: String?
-    /// Dev weather effect mapping (issue #14). Not read yet; kept as written.
+    /// Dev weather effect mapping (issue #14), read by `DevWeather.Mapping`.
     public var effects: JSONValue?
     /// Widget theme (issue #16). Not read yet; kept as written.
     public var widgetTheme: JSONValue?
@@ -78,7 +78,7 @@ public struct WallpaperScene: Codable, Equatable, Sendable {
         public static let center = Focus(x: 0.5, y: 0.5)
     }
 
-    /// The variant that plays now: `any`, else the first.
+    /// The variant that plays when no other is asked for: `any`, else the first.
     public var current: Variant? { variants.first { $0.kind == Variant.any } ?? variants.first }
 
     /// Optional keys may be missing; `format` and the rest may not.

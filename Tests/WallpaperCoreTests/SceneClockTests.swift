@@ -100,8 +100,8 @@ struct SceneClockTests {
                                                            .init(kind: "night", video: "night.mov")])
         try scene.save(to: folder)
         #expect(try WallpaperScene.Playback.of(folder).video.lastPathComponent == "day.mov")
-        #expect(try WallpaperScene.Playback.of(folder, preferring: "night").video.lastPathComponent == "night.mov")
-        #expect(try WallpaperScene.Playback.of(folder, preferring: "rain").video.lastPathComponent == "day.mov")
+        #expect(try WallpaperScene.Playback.of(folder, preferring: ["night"]).video.lastPathComponent == "night.mov")
+        #expect(try WallpaperScene.Playback.of(folder, preferring: ["rain"]).video.lastPathComponent == "day.mov")
     }
 
     @Test func presetsMatchTheirValues() {

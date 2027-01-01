@@ -36,7 +36,7 @@ Rain.wallpaperscene/
 | `tags` | no | Free words for finding and mixing scenes. |
 | `variants` | yes, 1+ | The videos. See below. |
 | `lockScreenVideo` | no | A `.mov` already in the lock screen format (silent HEVC, padded to about an hour), so "Add to Lock Screen" starts from it. |
-| `effects` | no | Dev weather mapping for [#14](https://github.com/cubewin07/macos-video-wallpaper/issues/14). Not read yet; any JSON is kept as written. |
+| `effects` | no | Dev weather mapping for [#14](https://github.com/cubewin07/macos-video-wallpaper/issues/14). See [Dev weather](#dev-weather-effects). |
 | `widgetTheme` | no | Widget theme for [#16](https://github.com/cubewin07/macos-video-wallpaper/issues/16). Not read yet; any JSON is kept as written. |
 
 ### Variants
@@ -48,7 +48,26 @@ Rain.wallpaperscene/
 | `loop` | no | `start` and `end` in seconds: the part that loops. The whole video when absent. At least half a second, and inside the video. |
 | `focus` | no | The point to keep in view when a monitor's shape crops the picture: `x` and `y` from 0 (left, top) to 1 (right, bottom). The centre when absent. Applies to one monitor and to a span across monitors. |
 
-Which variant plays when is the scene clock's job (`SceneClock`). Today the `any` variant plays, or the first one, except during evening lighting's wind-down ([#11](https://github.com/cubewin07/macos-video-wallpaper/issues/11)), from bedtime until wake, when a `night` variant plays if the scene has one. Choosing `dawn`, `day` and `dusk` by the sun is [#10](https://github.com/cubewin07/macos-video-wallpaper/issues/10).
+Which variant plays, first match first:
+
+1. During evening lighting's wind-down ([#11](https://github.com/cubewin07/macos-video-wallpaper/issues/11)), from bedtime until wake: `night`.
+2. With *Day scenes* on ([#10](https://github.com/cubewin07/macos-video-wallpaper/issues/10)): `rain` while it rains (only if the user asked for that), then the one for the sun. `dawn` and `dusk` are while the sun is within 6 degrees of the horizon, and fall back to `day`.
+3. `any`, or the first variant.
+
+A change of variant fades over 2.5 seconds.
+
+### Dev weather (`effects`)
+
+*Follow my projects* ([#14](https://github.com/cubewin07/macos-video-wallpaper/issues/14)) has three moods: `storm` (a test, build or CI run failed), `clear` (CI passed, or a failure was fixed) and `working` (a coding agent or CI runs). A scene may change any part of them; what it leaves out keeps the built-in value:
+
+```json
+"effects": {
+  "storm": { "weather": "snow", "amount": 0.8, "wind": 0.4, "saturation": 0.7, "brightness": 0.8, "warmth": -0.2 },
+  "working": { "weather": "none", "warmth": 0.1 }
+}
+```
+
+`weather` is `snow`, `rain`, `leaves` or `none`; `amount` 0 to 1; `wind` -1 (left) to 1; `saturation` and `brightness` are 1 when unchanged; `warmth` -1 to 1. `clear` only changes the picture. With a different scene on each monitor, one mapping applies to all of them.
 
 ## Checks
 
@@ -62,10 +81,11 @@ Errors stop a scene from being made or added; warnings do not.
 ```bash
 vwall scene new <video> [--name <name>] [--out <folder>] [--copy]
                 [--loop <start>-<end>] [--focus <x>,<y>] [--tag <tag>]…
+vwall scene add <folder.wallpaperscene> <dawn|day|dusk|night|rain|any> <video> [--copy] [--loop …] [--focus …]
 vwall scene check <folder.wallpaperscene>
 ```
 
-`scene new` makes a one-variant scene next to the video (or in `--out`). Without `--copy` it points at the video where it is, like the app's own videos; with `--copy` the video goes inside the folder (on APFS the copy shares the original's blocks) so the scene can be shared. It refuses, leaving nothing behind, if any check fails. `scene check` prints every problem and exits 1 on errors.
+`scene new` makes a one-variant scene next to the video (or in `--out`). Without `--copy` it points at the video where it is, like the app's own videos; with `--copy` the video goes inside the folder (on APFS the copy shares the original's blocks) so the scene can be shared. It refuses, leaving nothing behind, if any check fails. `scene add` gives a scene another variant, or replaces the one of that kind, and changes nothing if a check fails. `scene check` prints every problem and exits 1 on errors.
 
 In the app, "Add Videos…" also takes scene folders.
 
