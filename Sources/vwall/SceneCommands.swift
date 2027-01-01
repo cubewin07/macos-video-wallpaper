@@ -124,7 +124,11 @@ enum SceneCommands {
             }
         }
         var copy: URL?
-        if copies {
+        let inside = bundle.path + "/"
+        if video.path.hasPrefix(inside) {
+            // Already in the scene, which stays whole when it is moved or shared
+            variant.video = String(video.path.dropFirst(inside.count))
+        } else if copies {
             // Never over a file the scene already has
             let name = video.deletingPathExtension().lastPathComponent, type = video.pathExtension
             var number = 1

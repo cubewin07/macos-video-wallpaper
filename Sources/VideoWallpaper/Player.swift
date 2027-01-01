@@ -52,6 +52,15 @@ final class Player {
         var windows: [String: NSWindow] = [:]
     }
 
+    /// A scene's earlier version, still shown while the next one fades in over it.
+    private struct Leaving {
+        let url: URL
+        let displays: Set<String>
+        let isSpan: Bool
+        let player: AVQueuePlayer
+        let close: @MainActor () -> Void
+    }
+
     /// Display UUID to video.
     var videos: [String: URL] = [:] { didSet { apply() } }
     /// Spread across monitors; on those it replaces `videos`.
@@ -63,6 +72,7 @@ final class Player {
     var preferredVariants: [String] = [] { didSet { if preferredVariants != oldValue { apply() } } }
     private var outputs: [String: Output] = [:]
     private var span: Span?
+    private var leaving: [UUID: Leaving] = [:]
     private var lastWindowState: (snapshot: WindowSnapshot, focusedWindow: WindowInfo?, spaceGeneration: Int) = (
         WindowSnapshot(windows: []), nil, 0
     )
@@ -280,6 +290,9 @@ final class Player {
             spanShouldPlay ? span.player.play() : span.player.pause()
             span.effect?.isPaused = !spanShouldPlay
         }
+        for old in leaving.values {
+            (old.isSpan ? spanShouldPlay : old.displays.allSatisfy(shouldPlay)) ? old.player.play() : old.player.pause()
+        }
         onDisplaysChange?()
     }
 
@@ -304,10 +317,15 @@ final class Player {
             wanted[id] = (screen, url, playback)
         }
 
-        var leaving: [String: Output] = [:]
+        // A fade ends early when its scene is no longer wanted there
+        for (key, old) in leaving where old.isSpan
+            ? span?.url != old.url || !old.displays.isSubset(of: spanned) : old.displays.contains(where: { wanted[$0]?.url != old.url }) {
+            leaving.removeValue(forKey: key)?.close()
+        }
+        var replaced: [String: Output] = [:]
         for (id, output) in outputs where wanted[id]?.url != output.url || wanted[id]?.playback != output.playback {
             // Another version of the same scene fades in over this one
-            if wanted[id]?.url == output.url { leaving[id] = output } else { close(output) }
+            if wanted[id]?.url == output.url { replaced[id] = output } else { close(output) }
             outputs[id] = nil
         }
         for (id, target) in wanted {
@@ -320,7 +338,10 @@ final class Player {
             } else {
                 let output = makeOutput(target.url, target.playback, on: target.screen, displayID: id, playing: shouldPlay(id))
                 outputs[id] = output
-                if let old = leaving[id] { fadeIn([output.window], output.player) { [weak self] in self?.close(old) } }
+                if let old = replaced[id] {
+                    fadeIn([output.window], output.player, over: Leaving(
+                        url: old.url, displays: [id], isSpan: false, player: old.player) { [weak self] in self?.close(old) })
+                }
                 log("playing \(target.playback.video.lastPathComponent) on \(target.screen.localizedName)")
                 loadSize(target.playback) { [weak self] size in
                     guard let self, var output = outputs[id], output.playback == target.playback else { return }
@@ -379,9 +400,9 @@ final class Player {
     }
 
     private func applySpan(_ url: URL, _ playback: WallpaperScene.Playback, on ids: Set<String>) {
-        var leaving: Span?
+        var replaced: Span?
         if span?.url != url || span?.playback != playback {
-            if span?.url == url { leaving = span } else { closeSpan() }
+            if span?.url == url { replaced = span } else { closeSpan() }
             let (player, looper) = makePlayer(playback)
             span = Span(url: url, player: player, looper: looper, effect: makeEffect(player, playback, allowZoom: false), playback: playback)
             loadSize(playback) { [weak self] size in
@@ -433,7 +454,10 @@ final class Player {
             span.windows[id] = nil
         }
         self.span = span
-        if let leaving { fadeIn(Array(span.windows.values), span.player) { [weak self] in self?.close(leaving) } }
+        if let replaced {
+            fadeIn(Array(span.windows.values), span.player, over: Leaving(
+                url: url, displays: Set(replaced.windows.keys), isSpan: true, player: replaced.player) { [weak self] in self?.close(replaced) })
+        }
         updatePlayback()
         log("spanning \(url.lastPathComponent) across \(span.windows.count) window(s), \(Int(union.width)) x \(Int(union.height))")
     }
@@ -452,8 +476,10 @@ final class Player {
     static let fadeTime = 2.5
 
     /// Shows new windows over the ones they replace once their video has a picture, so nothing
-    /// flashes black, then closes the old ones with `close`.
-    private func fadeIn(_ windows: [NSWindow], _ player: AVPlayer, then close: @escaping @MainActor () -> Void) {
+    /// flashes black, then closes the old ones.
+    private func fadeIn(_ windows: [NSWindow], _ player: AVPlayer, over old: Leaving) {
+        let key = UUID()
+        leaving[key] = old
         windows.forEach { $0.alphaValue = 0 }
         Task { @MainActor in
             for _ in 0..<50 where player.currentItem?.status != .readyToPlay { try? await Task.sleep(for: .milliseconds(100)) }
@@ -464,7 +490,7 @@ final class Player {
             }, completionHandler: nil)
             try? await Task.sleep(for: .seconds(Self.fadeTime + 0.1))
             windows.forEach { $0.alphaValue = 1 }
-            close()
+            leaving.removeValue(forKey: key)?.close()
         }
     }
 

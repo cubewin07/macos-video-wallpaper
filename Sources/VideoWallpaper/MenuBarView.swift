@@ -149,7 +149,9 @@ struct MenuBarView: View {
 
     private var weatherWord: String {
         guard store.weather.isOn || store.devWeather.isOn else { return "Off" }
-        return store.effectsProblem ?? (store.devWeather.isOn ? store.devWeatherStatus : store.weather.kind.title)
+        // The user's own weather shows whenever the projects are calm
+        let ownShows = store.weather.isOn && !(store.devWeather.isOn && store.showsDevWeather)
+        return store.effectsProblem ?? (ownShows ? store.weather.kind.title : store.devWeatherStatus)
     }
 
     private var toysWord: String { store.toys.kinds.map(\.title).joined(separator: ", ") }

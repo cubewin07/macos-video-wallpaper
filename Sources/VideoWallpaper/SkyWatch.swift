@@ -5,16 +5,14 @@ import WallpaperCore
 /// The sun is worked out here; only the rain needs the network, every half hour.
 @MainActor
 final class SkyWatch {
-    static let rainEvery: TimeInterval = 30 * 60
-
-    /// Called when the variants to play change.
+    /// Called when the variants to play change, or asking about the rain starts or stops failing.
     var onChange: (() -> Void)?
     /// Scene variants to play now, best first; empty while off.
     private(set) var variants: [String] = [] {
         didSet { if variants != oldValue { onChange?() } }
     }
     private(set) var isRaining = false
-    private(set) var rainFailed = false
+    private(set) var rainFailed = false { didSet { if rainFailed != oldValue { onChange?() } } }
     private var settings = DayScenes.standard
     private var timer: Timer?
     private var asking: Task<Void, Never>?
@@ -43,7 +41,8 @@ final class SkyWatch {
             timer?.invalidate()
             timer = nil
             asking?.cancel()
-            asking = nil
+            // Switched on again, it asks at once
+            (asking, askedAt) = (nil, nil)
         }
         look()
     }
@@ -53,7 +52,7 @@ final class SkyWatch {
         variants = DayScenes.variants(Sun.part(at: .now, place: place), isRaining: settings.followsRain && isRaining)
         // Drawing the interface to files must not go online.
         guard settings.followsRain, asking == nil, !Snapshots.isActive,
-              askedAt.map({ Date.now.timeIntervalSince($0) >= Self.rainEvery }) ?? true else { return }
+              RainReport.isDue(at: .now, askedAt: askedAt, failed: rainFailed) else { return }
         askedAt = .now
         asking = Task { [weak self] in
             var request = URLRequest(url: RainReport.url(for: place), timeoutInterval: 20)
