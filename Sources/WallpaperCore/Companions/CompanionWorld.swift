@@ -52,6 +52,8 @@ public struct CompanionWorld: Equatable, Sendable {
     public var windowIDs: [UInt32] = []
     /// Set while the pointer is over bare desktop and companions notice it.
     public var pointer: CompanionPointer?
+    /// Wind over the whole desk.
+    public var wind = DeskWind()
     /// Toys the creatures can see and play with.
     var toys: [ToySight] = []
 

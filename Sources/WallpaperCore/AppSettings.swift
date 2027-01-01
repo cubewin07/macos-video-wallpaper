@@ -30,6 +30,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var interactive: InteractiveWallpaper = .standard
     /// Loose toys on the desktop, with or without a companion.
     public var toys: DeskToys = .standard
+    /// Snow, rain or leaves over the desktop.
+    public var weather: DeskWeather = .standard
 
     public init(videos: [String: String] = [:], library: [String] = [], lockScreen: [String: String] = [:],
                 showsInDock: Bool = false, pausesOnBattery: Bool = true, pausesWhenHot: Bool = true,
@@ -70,6 +72,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         windowAwareness = try values.decodeIfPresent(WindowAwareness.self, forKey: .windowAwareness) ?? .standard
         interactive = try values.decodeIfPresent(InteractiveWallpaper.self, forKey: .interactive) ?? .standard
         toys = try values.decodeIfPresent(DeskToys.self, forKey: .toys) ?? .standard
+        weather = try values.decodeIfPresent(DeskWeather.self, forKey: .weather) ?? .standard
     }
 
     public mutating func addToLibrary(_ path: String) {

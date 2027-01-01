@@ -47,6 +47,7 @@ enum Snapshots {
             draw("gallery-other", GalleryView(store: store, shelf: .companions, companion: .koi), size: window)
             draw("gallery-windows", GalleryView(store: store, shelf: .effects, effect: .windows), size: window)
             draw("gallery-evening", GalleryView(store: store, shelf: .effects, effect: .evening), size: window)
+            draw("gallery-weather", GalleryView(store: store, shelf: .effects, effect: .weather), size: window)
             draw("gallery-toys", GalleryView(store: store, shelf: .effects, effect: .toys), size: window)
             draw("gallery-ripple", GalleryView(store: store, shelf: .effects, effect: .ripple), size: window)
             draw("gallery-small", GalleryView(store: store), size: CGSize(width: 920, height: 620))
@@ -91,6 +92,9 @@ enum Snapshots {
         }))
 
         if isWanted("toys") { toys(world, over: windows, into: folder) }
+        for kind in DeskWeather.Kind.allCases where isWanted("weather-\(kind.rawValue)") {
+            weather(kind, world, over: windows, into: folder)
+        }
         for style in InteractiveWallpaper.Style.allCases where style.isCompanion && isWanted(style.rawValue) {
             let settings = InteractiveWallpaper(isOn: true, style: style)
             let scene = CompanionScene(
@@ -131,6 +135,19 @@ enum Snapshots {
             }
             write(view, over: windows, to: folder.appendingPathComponent("toys-\(index).png"))
         }
+    }
+
+    /// A while into the weather, with a fox and the toys out in it.
+    private static func weather(_ kind: DeskWeather.Kind, _ world: CompanionWorld, over windows: [CGRect], into folder: URL) {
+        let settings = InteractiveWallpaper(isOn: true, style: .fox)
+        let home = CompanionPopulation.Home(frame: world.screens[0].frame, slot: 0, seed: 7)
+        let scene = CompanionScene(population: CompanionPopulation(style: .fox, homes: [home]), world: world)
+        scene.population.stock(DeskToys(isOn: true), in: world)
+        scene.weather.set(DeskWeather(isOn: true, kind: kind, amount: 1, wind: 0.3))
+        for _ in 0..<(60 * 75) { scene.step(2, settings: settings) }
+        let view = CompanionCanvasView(frame: NSRect(origin: .zero, size: home.frame.size), scene: scene, origin: .zero,
+                                       settings: settings)
+        write(view, over: windows, to: folder.appendingPathComponent("weather-\(kind.rawValue).png"))
     }
 
     private static func write(_ view: CompanionCanvasView, over windows: [CGRect], to file: URL) {

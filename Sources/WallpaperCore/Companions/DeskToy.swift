@@ -130,6 +130,8 @@ public struct DeskToy: Equatable, Sendable {
     /// Seconds it has been out of sight behind windows.
     var hidden = 0.0
     var isTouching = false
+    /// Thrown or tapped by the user and not yet come to rest.
+    var isTossed = false
 
     init(kind: Kind, position: CGPoint, scale: Double) {
         self.kind = kind

@@ -72,6 +72,7 @@ final class AppModel {
         applyWindowWatching()
         clicks.onBareDesktopClick = { [weak self] point, displayID in
             guard let self else { return }
+            self.companions.puff(at: point, displayID: displayID)
             if self.companionEffectsActive {
                 self.companions.handleClick(at: point, displayID: displayID)
             } else {
@@ -113,11 +114,15 @@ final class AppModel {
         settings.toys.isOn && !power.conditions.disablesHeavyEffects && settings.hasDesktopVideo
     }
 
+    var weatherActive: Bool {
+        settings.weather.isOn && !power.conditions.disablesHeavyEffects && settings.hasDesktopVideo
+    }
+
     /// Reads windows only while it can matter: full-screen pause or window-aware effects are on,
     /// a desktop has a video, and playback is active (stops polling while locked, sleeping or paused).
     private func applyWindowWatching() {
         // Also to tell bare desktop from windows under the pointer
-        let companionsNeedWindows = toysActive || companionEffectsActive
+        let companionsNeedWindows = toysActive || weatherActive || companionEffectsActive
             && (settings.interactive.usesWindows || settings.interactive.followsCursor)
         let needed = (settings.pausesWhenCovered || windowEffectsActive || companionsNeedWindows)
             && settings.hasDesktopVideo && player.isPlaying
@@ -157,7 +162,7 @@ final class AppModel {
     private func applyInteractive() {
         player.interactive = settings.interactive
         player.interactiveEffectsActive = interactiveEffectsActive
-        let shouldListen = (interactiveEffectsActive || toysActive) && player.isPlaying
+        let shouldListen = (interactiveEffectsActive || toysActive || weatherActive) && player.isPlaying
         if shouldListen && !clicks.isRunning { clicks.start() }
         if !shouldListen && clicks.isRunning { clicks.stop() }
         syncCompanions()
@@ -167,6 +172,7 @@ final class AppModel {
         companions.sync(
             companion: companionEffectsActive,
             toys: toysActive ? settings.toys : .standard,
+            weather: weatherActive ? settings.weather : .standard,
             displayIDs: player.activeDisplayIDs,
             pausedDisplays: player.pausedOrHiddenDisplays,
             settings: settings.interactive
@@ -182,6 +188,10 @@ final class AppModel {
     /// Shows slider edits live, as `previewInteractive` does.
     func previewToys(_ value: DeskToys) {
         if toysActive { companions.toys = value }
+    }
+
+    func previewWeather(_ value: DeskWeather) {
+        if weatherActive { companions.weather = value }
     }
 
     func applyDockPolicy() {

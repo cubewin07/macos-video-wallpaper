@@ -334,7 +334,9 @@ public struct ButterflyCompanion: Equatable, DesktopCompanion {
         let gust = pow(wave, 6)
         let flutter = sin(tau * 3.1 + breezePhases[1]) * 2.0
         let speed = Self.baseBreeze + Self.gustPeak * gust + flutter
-        return CGPoint(x: dirX * speed, y: dirY * speed)
+        // The weather's wind on top, as much of it as such light wings can still fly in
+        let weather = world.wind.velocity(at: point)
+        return CGPoint(x: dirX * speed + weather.x * 0.25, y: dirY * speed + weather.y * 0.25)
     }
 
     public mutating func handleClick(at point: CGPoint, settings: InteractiveWallpaper) {

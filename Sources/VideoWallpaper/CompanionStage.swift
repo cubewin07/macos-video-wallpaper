@@ -14,7 +14,7 @@ final class CompanionStage: NSObject {
 
     /// What the companions were born from; any change to it starts them afresh.
     private struct Birth: Equatable {
-        /// Nil while only toys are out.
+        /// Nil while there are only toys and weather.
         var style: InteractiveWallpaper.Style?
         var variant: Int?
         var roams: Bool
@@ -37,6 +37,10 @@ final class CompanionStage: NSObject {
             guard toys != oldValue else { return }
             scenes.forEach { $0.population.stock(toys, in: $0.world) }
         }
+    }
+    /// What falls over all of it.
+    var weather = DeskWeather.standard {
+        didSet { if weather != oldValue { scenes.forEach { $0.weather.set(weather) } } }
     }
     private var hasCompanion = false
     /// A companion's own choices hold only while it is there.
@@ -81,6 +85,7 @@ final class CompanionStage: NSObject {
     func sync(
         companion: Bool,
         toys: DeskToys,
+        weather: DeskWeather,
         displayIDs: Set<String>,
         pausedDisplays: Set<String>,
         settings: InteractiveWallpaper
@@ -88,7 +93,8 @@ final class CompanionStage: NSObject {
         hasCompanion = companion && settings.style.isCompanion
         self.settings = settings
         self.toys = toys
-        guard hasCompanion || toys.isOn, !displayIDs.isEmpty else {
+        self.weather = weather
+        guard hasCompanion || toys.isOn || weather.isOn, !displayIDs.isEmpty else {
             stop()
             return
         }
@@ -129,6 +135,8 @@ final class CompanionStage: NSObject {
         if birth != born || scenes.count != groups.count {
             born = birth
             dropHand()
+            // Another companion on the same desk finds the snow and the toys as they were
+            let before = scenes.count == groups.count ? scenes : []
             scenes = groups.map { group in
                 let homes = group.compactMap { index -> CompanionPopulation.Home? in
                     let (id, _, bounds) = screens[index]
@@ -139,6 +147,11 @@ final class CompanionStage: NSObject {
                     population: CompanionPopulation(style: birth.style, homes: homes, variant: birth.variant),
                     world: furnished(group.map { worldScreens[$0] }))
             }
+            for (old, new) in zip(before, scenes) {
+                new.population.adopt(old.population.toyBox)
+                new.weather = old.weather
+            }
+            for scene in scenes { scene.weather.set(weather) }
             entries.keys.forEach { entries[$0]?.view = nil }
         }
 
@@ -181,6 +194,12 @@ final class CompanionStage: NSObject {
         redraw()
     }
 
+    /// A click on the desktop blows snow and leaves about.
+    func puff(at quartzPoint: CGPoint, displayID: String) {
+        guard weather.isOn, let scene = entries[displayID]?.view?.scene, !scene.world.isFrozen(quartzPoint) else { return }
+        scene.weather.puff(at: quartzPoint)
+    }
+
     // MARK: - Picking companions up
 
     private func quartz(_ appKit: NSPoint) -> CGPoint {
@@ -190,7 +209,7 @@ final class CompanionStage: NSObject {
     /// Tells each desk where the pointer is, and puts the grab panel under it while it is over a
     /// creature, so a press there reaches the creature instead of the desktop.
     private func followPointer(dt: Double) {
-        guard (hasCompanion && settings.followsCursor) || toys.isOn else {
+        guard (hasCompanion && settings.followsCursor) || toys.isOn || weather.isOn else {
             for scene in scenes { scene.world.pointer = nil }
             dropHand()
             return
@@ -312,11 +331,7 @@ final class CompanionStage: NSObject {
         followPointer(dt: dt)
         let steps = clock.steps(for: dt)
         guard steps > 0 else { return }
-        for scene in scenes {
-            for _ in 0..<steps {
-                scene.population.step(dt: FixedStepClock.step, world: scene.world, settings: settings)
-            }
-        }
+        for scene in scenes { scene.step(steps, settings: settings) }
         redraw()
     }
 

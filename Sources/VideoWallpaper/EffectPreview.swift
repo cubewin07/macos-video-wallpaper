@@ -7,6 +7,8 @@ struct EffectPreview: View {
     var animates = false
     /// For a banner rather than a card.
     var isWide = false
+    /// Which weather to show.
+    var weather = DeskWeather.Kind.snow
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
@@ -15,6 +17,13 @@ struct EffectPreview: View {
                 PreviewBackdrop()
                 CompanionPreview(style: nil, toys: DeskToys(isOn: true),
                                  room: isWide ? CGSize(width: 640, height: 190) : nil, animates: animates)
+            }
+            .accessibilityHidden(true)
+        } else if effect == .weather {
+            ZStack {
+                PreviewBackdrop()
+                CompanionPreview(style: nil, weather: DeskWeather(isOn: true, kind: weather, amount: 1),
+                                 room: isWide ? CGSize(width: 900, height: 267) : nil, animates: animates)
             }
             .accessibilityHidden(true)
         } else {
@@ -35,7 +44,7 @@ struct EffectPreview: View {
                     let spot = CGPoint(x: size.width * (0.5 + 0.16 * sin(turn * 2.4)),
                                        y: size.height * (0.5 + 0.14 * sin(turn * 1.7)))
                     click(effect, at: spot, phase: phase, in: &context, size: size)
-                case .toys:
+                case .toys, .weather:
                     break
                 case .windows:
                     windows(moving ? 0.5 - 0.5 * cos(time * 1.4) : 1, in: &context, size: size)

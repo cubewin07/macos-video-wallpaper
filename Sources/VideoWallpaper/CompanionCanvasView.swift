@@ -7,10 +7,20 @@ import WallpaperCore
 final class CompanionScene {
     var population: CompanionPopulation
     var world: CompanionWorld
+    var weather = WeatherSky()
 
     init(population: CompanionPopulation, world: CompanionWorld) {
         self.population = population
         self.world = world
+    }
+
+    /// Moves everything on by a number of equal steps. Weather is light enough to take them in one.
+    func step(_ count: Int, settings: InteractiveWallpaper) {
+        world.wind = weather.wind
+        for _ in 0..<count { population.step(dt: FixedStepClock.step, world: world, settings: settings) }
+        guard !weather.isClear else { return }
+        weather.step(dt: Double(count) * FixedStepClock.step, world: world, movers: population.movers(settings: settings),
+                     isPond: population.isPond)
     }
 }
 
@@ -44,6 +54,9 @@ final class CompanionCanvasView: NSView {
         let scale = CompanionMath.scaleFactor(for: settings.size)
         let population = scene.population
 
+        let weather = scene.weather
+        drawFalling(weather, near: false, in: ctx)
+        drawRipples(weather.ripples, in: ctx)
         for fox in population.foxes {
             drawRipples(fox.ripples, in: ctx)
             drawLures(fox.lures, scale: scale, in: ctx)
@@ -77,6 +90,8 @@ final class CompanionCanvasView: NSView {
         drawToys(population.toyBox, world: scene.world, in: ctx)
         drawRipples(population.toyBox.ripples, in: ctx)
         drawParticles(population.toyBox.particles, in: ctx)
+        drawLying(weather, in: ctx)
+        drawFalling(weather, near: true, in: ctx)
     }
 
     // MARK: - Spirit Fox

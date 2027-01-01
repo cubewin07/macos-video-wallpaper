@@ -16,7 +16,7 @@ public enum CompanionSeed {
 }
 
 /// Deterministic SplitMix64 pseudo-random generator for per-monitor companion seeding.
-public struct CompanionRNG: Sendable {
+public struct CompanionRNG: Equatable, Sendable {
     private var state: UInt64
 
     public init(seed: UInt64, monitorIndex: Int, salt: UInt64 = 0) {

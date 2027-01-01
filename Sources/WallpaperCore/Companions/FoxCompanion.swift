@@ -129,6 +129,11 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
     var batPause = 0.0
     /// In the air after a toy.
     var isPlayLeap = false
+    var bats = 0
+    /// Seconds until it will be drawn back into play by a toy that only rolls against it.
+    var boredLeft = 0.0
+    /// The toy it played with last, by its place in the box: next time another one is nicer.
+    var lastToy: Int?
     var enteredLongAgo: Bool { activityTime > 8 }
 
     public init(bounds: CGSize, monitorIndex: Int = 0, seed: UInt64 = 0, variant: Int? = nil) {
@@ -683,6 +688,11 @@ public struct FoxCompanion: Equatable, DesktopCompanion {
                 )
             }
             if !lures.isEmpty {
+                enter(.waking)
+            } else if !world.toys.isEmpty && activityTime > 35 {
+                // With something to play with, a nap has an end
+                idleSinceClick = 0
+                playCooldown = min(playCooldown, 2)
                 enter(.waking)
             }
         }
