@@ -54,6 +54,9 @@ final class GalleryStore {
     /// Scenes follow the sun and the rain (#10), and what they follow now.
     private(set) var dayScenes = DayScenes.standard
     private(set) var dayScenesStatus = ""
+    /// The card at the end of the day (#20), and how reading the day went.
+    private(set) var recap = DailyRecap.standard
+    private(set) var recapState = RecapController.State.idle
     /// Warm and dim through the evening (#11), and what it is doing now.
     private(set) var evening = EveningLighting.standard
     private(set) var clock = SceneClock.state(atMinute: 0, lighting: .standard)
@@ -88,6 +91,10 @@ final class GalleryStore {
             self.edgeGlowState = self.model.edgeGlow.state
         }
         model.onDevWeatherChange = { [weak self] in self?.readDevWeather() }
+        model.recap.onStateChange = { [weak self] in
+            guard let self else { return }
+            self.recapState = self.model.recap.state
+        }
     }
 
     var target: Display? { displays.first { $0.id == targetID } }
@@ -185,6 +192,7 @@ final class GalleryStore {
         readDevWeather()
         dayScenes = model.settings.dayScenes
         dayScenesStatus = dayScenes.isOn ? skyText() : ""
+        recap = model.settings.recap
         evening = model.settings.evening
         clock = model.clock
         windowAwareness = model.settings.windowAwareness
@@ -953,6 +961,29 @@ final class GalleryStore {
 
     /// The time zone's city, used until the user enters a place.
     var timeZoneCity: String? { Place.cityOfThisMac()?.name }
+
+    // MARK: - Daily recap
+
+    func setRecap(_ change: (inout DailyRecap) -> Void) {
+        save { change(&$0.recap) }
+    }
+
+    /// Switching it on late in the day does not make it pop up at once.
+    func switchRecap(on: Bool) {
+        setRecap {
+            $0.isOn = on
+            $0.reschedule(at: .now)
+        }
+    }
+
+    func setRecapTime(_ minute: Int) {
+        setRecap {
+            $0.minute = minute
+            $0.reschedule(at: .now)
+        }
+    }
+
+    func playRecap(otherwise: @escaping @MainActor () -> Void = {}) { model.recap.play(otherwise: otherwise) }
 
     // MARK: - Evening lighting
 

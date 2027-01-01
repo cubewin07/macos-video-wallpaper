@@ -55,8 +55,8 @@ Each item links to its GitHub issue.
 
 Not always on as the wallpaper. The wallpaper stays free for other scenes.
 
-- **Daily recap moment:** at a set time (e.g. end of workday), or on demand, play a short recap scene: today's commits, PRs, focus time and journal highlights. Could also be pushed to the lock screen as a one-off `.mov`.
-- **Journal app integration:** the journal app owns goals and site blocking ("unblock X after a commit / merged PR / N focus hours"). The wallpaper app only **consumes** goal events over F1 (`goal.progress`, `goal.unlocked`) and celebrates or shows progress. Blocking logic stays out of this app.
+- **Daily recap moment:** at a set time (e.g. end of workday), or on demand, play a short recap scene: today's commits, PRs, focus time and journal highlights. Could also be pushed to the lock screen as a one-off `.mov`. **Built 2026-12-24:** `DailyRecap` (when it is due) and `RecapContent` (what it says) in the core, `DayHistory` runs `pulse query --summary` (Pulse 0.4 or later) and, if switched on, `gh search prs`; `RecapController` shows the card. Not built: the lock screen `.mov`, and journal highlights, which need the journal app.
+- **Journal app integration:** the journal app owns goals and site blocking ("unblock X after a commit / merged PR / N focus hours"). The wallpaper app only **consumes** goal events over F1 (`goal.progress`, `goal.unlocked`) and celebrates or shows progress. Blocking logic stays out of this app. Waiting: nothing publishes `journal/goal/*` yet, and Pulse's spec does not say what those events hold.
 
 ---
 
