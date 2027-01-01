@@ -153,6 +153,12 @@ public enum RainReport {
         return URL(string: "https://api.open-meteo.com/v1/forecast?latitude=\(near.latitude)&longitude=\(near.longitude)&current=weather_code")!
     }
 
+    /// Whether to ask again: every half hour, or sooner after a failure, as a Mac that just woke is
+    /// often not online yet.
+    public static func isDue(at now: Date, askedAt: Date?, failed: Bool) -> Bool {
+        askedAt.map { now.timeIntervalSince($0) >= (failed ? 5 : 30) * 60 } ?? true
+    }
+
     /// Whether it rains, or nil when the answer cannot be read.
     public static func isRaining(_ answer: Data) -> Bool? {
         struct Answer: Decodable {

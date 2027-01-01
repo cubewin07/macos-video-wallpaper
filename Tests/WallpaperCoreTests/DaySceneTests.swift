@@ -59,6 +59,15 @@ import Testing
         #expect(RainReport.isRaining(Data("{}".utf8)) == nil)
     }
 
+    @Test func aFailedAnswerIsAskedForAgainSooner() {
+        let now = date("2026-06-21T12:00:00Z")
+        #expect(RainReport.isDue(at: now, askedAt: nil, failed: false))
+        #expect(!RainReport.isDue(at: now, askedAt: now - 29 * 60, failed: false))
+        #expect(RainReport.isDue(at: now, askedAt: now - 30 * 60, failed: false))
+        #expect(!RainReport.isDue(at: now, askedAt: now - 4 * 60, failed: true))
+        #expect(RainReport.isDue(at: now, askedAt: now - 5 * 60, failed: true))
+    }
+
     @Test func scenesPlayTheBestVariantTheyHave() {
         func plays(_ kinds: [String], _ part: Sun.Part, rain: Bool = false) -> String? {
             let scene = WallpaperScene(name: "s", variants: kinds.map { .init(kind: $0, video: "\($0).mov") })

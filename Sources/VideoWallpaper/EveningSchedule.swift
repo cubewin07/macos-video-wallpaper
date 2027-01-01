@@ -65,7 +65,7 @@ struct DaySceneControls: View {
         VStack(alignment: .leading, spacing: 12) {
             Group {
                 SwitchRow(title: "Rain when it rains here",
-                          detail: store.dayScenes.followsRain && store.rainFailed ? "The weather could not be read; it is tried again every 30 minutes."
+                          detail: store.dayScenes.followsRain && store.rainFailed ? "The weather could not be read; it is tried again in a few minutes."
                               : "Plays a scene's rain version. Sends your rough position (about 10 km) to open-meteo.com every 30 minutes.",
                           isOn: Binding(get: { store.dayScenes.followsRain }, set: { on in store.setDayScenes { $0.followsRain = on } }))
                 HStack(spacing: 8) {

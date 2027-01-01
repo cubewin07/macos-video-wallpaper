@@ -120,6 +120,8 @@ public struct ToyBox: Equatable, Sendable {
     init(toys: [DeskToy]) { self.toys = toys }
 
     public var isEmpty: Bool { toys.isEmpty }
+    /// No toys out, and nothing left of the ones that were.
+    public var isIdle: Bool { toys.isEmpty && ripples.isEmpty && particles.isEmpty }
 
     public var sights: [ToySight] {
         toys.indices.filter { toys[$0].isOut && toys[$0].hidden == 0 }.map {
@@ -237,7 +239,7 @@ public struct ToyBox: Equatable, Sendable {
     public mutating func step(dt rawDt: Double, world: CompanionWorld, medium: Medium, bodies: [CompanionBody] = [],
                               shove: [CompanionRipple] = []) -> [(body: Int, change: CGPoint)] {
         let dt = min(max(rawDt, 0), 0.05)
-        guard dt > 0, !toys.isEmpty else { return [] }
+        guard dt > 0, !isIdle else { return [] }
         time += dt
         glideWindows(world, dt: dt)
         var knocks: [(body: Int, change: CGPoint)] = []

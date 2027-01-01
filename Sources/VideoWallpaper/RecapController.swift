@@ -90,7 +90,10 @@ final class RecapController {
                 otherwise()
             }
             // A day without a recap is not tried again every minute.
-            if !isAsked { onPlayed?(day) }
+            guard !isAsked else { return }
+            // Kept here too: if it cannot be saved, the card must not come back every minute
+            self.settings.playedOn = day
+            onPlayed?(day)
         }
     }
 

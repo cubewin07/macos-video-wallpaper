@@ -104,6 +104,10 @@ import Testing
         #expect(RecapContent(quiet).projects.map(\.detail) == ["2 pushes", "1 test run"])
     }
 
+    @Test func aProjectKeepsTheUnderscoresInItsName() throws {
+        #expect(RecapContent(try summary(["repos": ["me/my_side_app": work(2)]])).projects.map(\.name) == ["my_side_app"])
+    }
+
     @Test func refusesASummaryItDoesNotKnow() {
         #expect(throws: ToolError.self) { try DaySummary(json: Data(#"{"summary_v":2}"#.utf8)) }
     }

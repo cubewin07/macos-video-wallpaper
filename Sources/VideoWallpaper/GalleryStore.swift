@@ -49,6 +49,8 @@ final class GalleryStore {
     /// The desktop reacts to the user's projects (#14), and how it stands.
     private(set) var devWeather = DevWeather.standard
     private(set) var devWeatherStatus = ""
+    /// Dev weather changes the desktop right now, rather than waiting for something to happen.
+    private(set) var showsDevWeather = false
     /// Scenes follow the sun and the rain (#10), and what they follow now.
     private(set) var dayScenes = DayScenes.standard
     private(set) var dayScenesStatus = ""
@@ -189,7 +191,7 @@ final class GalleryStore {
         devWeather = model.settings.devWeather
         readDevWeather()
         dayScenes = model.settings.dayScenes
-        dayScenesStatus = skyText()
+        dayScenesStatus = dayScenes.isOn ? skyText() : ""
         recap = model.settings.recap
         evening = model.settings.evening
         clock = model.clock
@@ -934,6 +936,7 @@ final class GalleryStore {
             else if look.working > 0 { "A coding agent or CI is working" }
             else { "All calm" }
         if text != devWeatherStatus { devWeatherStatus = text }
+        if (look != .calm) != showsDevWeather { showsDevWeather = look != .calm }
     }
 
     // MARK: - Time of day
