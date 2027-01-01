@@ -489,6 +489,20 @@ public struct ButterflyCompanion: Equatable, DesktopCompanion {
         return true
     }
 
+    public func bodies(scale: Double) -> [CompanionBody] {
+        butterflies.indices.map {
+            CompanionBody(number: $0, position: butterflies[$0].position, velocity: butterflies[$0].velocity,
+                          radius: 10 * scale, mass: 0.15)
+        }
+    }
+
+    public mutating func bump(_ number: Int, by change: CGPoint, scale: Double) {
+        guard butterflies.indices.contains(number), hold?.index != number, butterflies[number].scatterTimer == 0,
+              hypot(change.x, change.y) > 30 else { return }
+        scatter(number, from: CGPoint(x: butterflies[number].position.x - change.x,
+                                      y: butterflies[number].position.y - change.y))
+    }
+
     public mutating func step(dt rawDt: Double, world: CompanionWorld, settings: InteractiveWallpaper) {
         self.world = world
         let dt = min(max(rawDt, 0), 0.05)

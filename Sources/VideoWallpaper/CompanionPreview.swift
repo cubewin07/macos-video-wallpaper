@@ -4,8 +4,12 @@ import WallpaperCore
 
 /// A companion living in a small world of its own, drawn by the desktop's own code and shrunk to fit.
 struct CompanionPreview: NSViewRepresentable {
-    let style: InteractiveWallpaper.Style
+    /// Nil for a desk with only toys on it.
+    let style: InteractiveWallpaper.Style?
     var variant: Int?
+    var toys = DeskToys.standard
+    /// The little world's size, if not the usual one.
+    var room: CGSize?
     var energy = InteractiveWallpaper.standard.strength
     var size = InteractiveWallpaper.standard.size
     var animates = false
@@ -19,9 +23,11 @@ struct CompanionPreview: NSViewRepresentable {
     func updateNSView(_ view: PreviewView, context: Context) {
         view.plays = plays
         view.isPortrait = isPortrait
-        var settings = InteractiveWallpaper(isOn: true, style: style, strength: energy, size: size, variant: variant)
+        view.room = room
+        var settings = InteractiveWallpaper(isOn: true, style: style ?? .ripple, strength: energy, size: size,
+                                            variant: variant)
         settings.followsCursor = plays
-        view.show(settings, animates: animates && !context.environment.accessibilityReduceMotion)
+        view.show(settings, toys: toys, animates: animates && !context.environment.accessibilityReduceMotion)
     }
 
     static func dismantleNSView(_ view: PreviewView, coordinator: ()) { view.stop() }
@@ -34,6 +40,7 @@ struct CompanionPreview: NSViewRepresentable {
         private var animates = false
         var plays = false
         var isPortrait = false
+        var room: CGSize?
         private var hand: CompanionHand?
         private var pointer = PointerTracker()
         private var pointerSpot: CGPoint?
@@ -99,26 +106,31 @@ struct CompanionPreview: NSViewRepresentable {
             style == .dragon ? CGSize(width: 720, height: 450) : CGSize(width: 480, height: 300)
         }
 
-        func show(_ settings: InteractiveWallpaper, animates: Bool) {
+        func show(_ settings: InteractiveWallpaper, toys: DeskToys, animates: Bool) {
             if let canvas, canvas.settings.style == settings.style, canvas.settings.variant == settings.variant {
                 canvas.settings = settings
+                canvas.scene.population.stock(toys, in: canvas.scene.world)
                 canvas.needsDisplay = true
             } else {
-                born(settings)
+                born(settings, toys: toys)
             }
             self.animates = animates
             run()
         }
 
-        private func born(_ settings: InteractiveWallpaper) {
+        private func born(_ settings: InteractiveWallpaper, toys: DeskToys) {
             canvas?.removeFromSuperview()
             hand = nil
-            let size = Self.world(for: settings.style)
+            let size = room ?? Self.world(for: settings.style)
             let frame = CGRect(origin: .zero, size: size)
             let scene = CompanionScene(
-                population: CompanionPopulation(style: settings.style, homes: [.init(frame: frame, slot: 0, seed: 7)],
+                population: CompanionPopulation(style: settings.style.isCompanion ? settings.style : nil,
+                                                homes: [.init(frame: frame, slot: 0, seed: 7)],
                                                 variant: settings.variant),
                 world: CompanionWorld(bounds: size))
+            // Toys lie on the bottom of the picture
+            if toys.isOn { scene.world.furnish(with: WindowSnapshot(windows: [])) }
+            scene.population.stock(toys, in: scene.world)
             // A few seconds on, so they are swimming rather than lined up where they were born
             for _ in 0..<360 {
                 scene.population.step(dt: FixedStepClock.step, world: scene.world, settings: settings)
@@ -146,7 +158,10 @@ struct CompanionPreview: NSViewRepresentable {
             }
             let scale = max(frame.width / world.width, frame.height / world.height)
             setBoundsSize(CGSize(width: frame.width / scale, height: frame.height / scale))
-            setBoundsOrigin(CGPoint(x: (world.width - bounds.width) / 2, y: (world.height - bounds.height) / 2))
+            // A wide picture keeps the ground in view when there is one
+            let hasGround = !canvas.scene.population.toyBox.isEmpty
+            setBoundsOrigin(CGPoint(x: (world.width - bounds.width) / 2,
+                                    y: (world.height - bounds.height) / (hasGround ? 1 : 2)))
             canvas.needsDisplay = true
         }
 

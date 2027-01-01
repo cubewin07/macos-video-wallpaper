@@ -5,11 +5,12 @@ import WallpaperCore
 /// The home page stays short: what each monitor plays, then four tiles that open the rest.
 struct MenuBarView: View {
     enum Page: String, CaseIterable {
-        case companion, evening, windows, lockScreen, settings
+        case companion, toys, evening, windows, lockScreen, settings
 
         var title: String {
             switch self {
             case .companion: "Companions and click effects"
+            case .toys: "Toys"
             case .evening: "Evening lighting"
             case .windows: "Window focus"
             case .lockScreen: "Lock screen"
@@ -119,6 +120,10 @@ struct MenuBarView: View {
                         ?? (store.windowAwareness.style == .backdrop ? "Backdrop" : "Halo"))
                 tile(.lockScreen, "Lock screen", icon: "lock.fill", state: lockWord)
             }
+            GridRow {
+                tile(.toys, "Toys", icon: "volleyball.fill", state: !store.toys.isOn ? "Off" : store.effectsProblem ?? toysWord)
+                    .gridCellColumns(2)
+            }
         }
     }
 
@@ -131,6 +136,8 @@ struct MenuBarView: View {
         case .morning: "Fading back"
         }
     }
+
+    private var toysWord: String { store.toys.kinds.map(\.title).joined(separator: ", ") }
 
     private var lockWord: String {
         if store.progress != nil { return "Working…" }
@@ -174,6 +181,7 @@ struct MenuBarView: View {
     private func isOn(_ page: Page) -> Binding<Bool>? {
         switch page {
         case .companion: Binding(get: { store.interactive.isOn }, set: { on in store.setInteractive { $0.isOn = on } })
+        case .toys: Binding(get: { store.toys.isOn }, set: { store.switchToys(on: $0) })
         case .evening: Binding(get: { store.evening.isOn }, set: { on in store.setEvening { $0.isOn = on } })
         case .windows: Binding(get: { store.windowAwareness.isOn }, set: { on in store.setWindowAwareness { $0.isOn = on } })
         case .lockScreen, .settings: nil
@@ -227,6 +235,13 @@ struct MenuBarView: View {
         case .companion:
             if store.interactive.isOn, let problem = store.effectsProblem { Notice(problem) }
             InteractiveControls(store: store)
+        case .toys:
+            banner(.toys, isOn: store.toys.isOn)
+            if store.toys.isOn, let problem = store.effectsProblem { Notice(problem) }
+            Text("Drag and throw them on the empty desktop. Companions play with them.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ToyControls(store: store)
         case .evening:
             banner(.evening, isOn: store.evening.isOn)
             Text(store.evening.isOn ? store.eveningStatus : "Warms and dims desktop videos toward bedtime.")
@@ -251,7 +266,7 @@ struct MenuBarView: View {
 
     /// Shows what the feature does, moving while it is on.
     private func banner(_ effect: EffectChoice, isOn: Bool) -> some View {
-        EffectPreview(effect: effect, animates: isOn)
+        EffectPreview(effect: effect, animates: isOn, isWide: true)
             .frame(height: 92)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .saturation(isOn ? 1 : 0.35)

@@ -277,13 +277,7 @@ private struct CompanionInspector: View {
                                  plays: !reducesMotion)
             }
             .overlay(alignment: .bottomTrailing) {
-                if !reducesMotion {
-                    Text("Click, drag or throw")
-                        .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.7))
-                        .padding(7)
-                        .allowsHitTesting(false)
-                }
+                if !reducesMotion { PlayHint("Click, drag or throw") }
             }
         }
         DesktopState(store: store, style: style)
@@ -312,6 +306,16 @@ private struct DesktopState: View {
     }
 }
 
+/// Says that a preview can be played with.
+private struct PlayHint: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text).font(.caption2).foregroundStyle(.white.opacity(0.7)).padding(7).allowsHitTesting(false)
+    }
+}
+
 private struct Hint: View {
     let text: String
     init(_ text: String) { self.text = text }
@@ -324,13 +328,28 @@ private struct Hint: View {
 private struct EffectInspector: View {
     let store: GalleryStore
     let effect: EffectChoice
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+    /// What the switches below say, also while the toys are off, so they can be tried here first.
+    private var shownToys: DeskToys {
+        var toys = store.toys
+        toys.isOn = true
+        return toys
+    }
 
     var body: some View {
         InspectorHeading(title: effect.title, detail: detail,
                          isOn: Binding(get: { store.isOn(effect) }, set: { store.set(effect, on: $0) })) {
             ZStack {
                 PreviewBackdrop()
-                EffectPreview(effect: effect, animates: true)
+                if effect == .toys {
+                    CompanionPreview(style: nil, toys: shownToys, animates: true, plays: !reducesMotion)
+                } else {
+                    EffectPreview(effect: effect, animates: true)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if effect == .toys, !reducesMotion { PlayHint("Drag, throw or click") }
             }
         }
         switch effect {
@@ -342,6 +361,10 @@ private struct EffectInspector: View {
                 }
                 Hint(style.hint)
             }
+        case .toys:
+            if store.toys.isOn, let problem = store.effectsProblem { Notice(problem) }
+            ToyControls(store: store)
+            Hint("They bounce off windows and the Dock, ride a window you move, and companions play with them.")
         case .windows:
             if store.windowAwareness.isOn, let problem = store.effectsProblem { Notice(problem) }
             WindowAwareControls(store: store)

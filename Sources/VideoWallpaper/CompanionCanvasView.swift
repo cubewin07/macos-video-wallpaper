@@ -74,6 +74,9 @@ final class CompanionCanvasView: NSView {
             drawDragon(dragon, scale: scale, in: ctx)
             drawParticles(dragon.particles, in: ctx)
         }
+        drawToys(population.toyBox, world: scene.world, in: ctx)
+        drawRipples(population.toyBox.ripples, in: ctx)
+        drawParticles(population.toyBox.particles, in: ctx)
     }
 
     // MARK: - Spirit Fox
@@ -535,7 +538,7 @@ final class CompanionCanvasView: NSView {
     private func drawAwakeFox(_ fox: FoxCompanion, palette: FoxPalette, scale: Double, in ctx: CGContext) {
         let breath = sin(fox.breathePhase) * 1.2
         let isMobile = fox.activity == .running || fox.activity == .pouncing || fox.activity == .zoomies || fox.activity == .wandering
-            || fox.activity == .airborne
+            || fox.activity == .airborne || fox.activity == .playing
         let speedMag = hypot(fox.velocity.x, fox.velocity.y)
         let isLeaping = fox.activity == .pouncing || fox.activity == .airborne
         let motionFactor = isLeaping ? 1.0 : min(1.0, speedMag / 140.0)

@@ -67,7 +67,7 @@ struct PreviewBackdrop: View {
 
 /// What the Effects shelf can select.
 enum EffectChoice: String, CaseIterable {
-    case ripple, bloom, sparks, windows, evening
+    case ripple, bloom, sparks, toys, windows, evening
 
     /// The click effect it stands for, if it is one.
     var style: InteractiveWallpaper.Style? {
@@ -75,7 +75,7 @@ enum EffectChoice: String, CaseIterable {
         case .ripple: .ripple
         case .bloom: .bloom
         case .sparks: .sparks
-        case .windows, .evening: nil
+        case .toys, .windows, .evening: nil
         }
     }
 
@@ -84,6 +84,7 @@ enum EffectChoice: String, CaseIterable {
         case .ripple: "Ripple"
         case .bloom: "Bloom"
         case .sparks: "Sparks"
+        case .toys: "Toys"
         case .windows: "Window focus"
         case .evening: "Evening lighting"
         }
@@ -92,13 +93,14 @@ enum EffectChoice: String, CaseIterable {
     var explanation: String {
         switch self {
         case .ripple, .bloom, .sparks: style?.summary ?? ""
+        case .toys: "A ball, yarn and a balloon to throw"
         case .windows: "Blurs and dims around your window"
         case .evening: "Warms and dims toward bedtime"
         }
     }
 }
 
-/// Click effects and the two things that change the video itself.
+/// Click effects, what lies about on the desktop, and the two things that change the video itself.
 struct EffectShelf: View {
     let store: GalleryStore
     @Binding var effect: EffectChoice
@@ -108,8 +110,10 @@ struct EffectShelf: View {
             VStack(alignment: .leading, spacing: 8) {
                 GroupHeading("Where you click the desktop, one at a time")
                 grid(EffectChoice.allCases.filter { $0.style != nil })
+                GroupHeading("Loose on the desktop, with or without a companion").padding(.top, 10)
+                grid([.toys])
                 GroupHeading("On the videos themselves").padding(.top, 10)
-                grid(EffectChoice.allCases.filter { $0.style == nil })
+                grid([.windows, .evening])
             }
             .padding(.vertical, 4)
             .padding(.horizontal, 3)
@@ -130,6 +134,7 @@ extension GalleryStore {
     func isOn(_ choice: EffectChoice) -> Bool {
         switch choice {
         case .ripple, .bloom, .sparks: choice.style.map(isUsing) ?? false
+        case .toys: toys.isOn
         case .windows: windowAwareness.isOn
         case .evening: evening.isOn
         }
@@ -138,6 +143,7 @@ extension GalleryStore {
     func set(_ choice: EffectChoice, on: Bool) {
         switch choice {
         case .ripple, .bloom, .sparks: if let style = choice.style { use(style, on: on) }
+        case .toys: switchToys(on: on)
         case .windows: setWindowAwareness { $0.isOn = on }
         case .evening: setEvening { $0.isOn = on }
         }

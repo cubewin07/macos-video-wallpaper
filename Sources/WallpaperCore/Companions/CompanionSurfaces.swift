@@ -109,15 +109,25 @@ extension CompanionWorld {
     }
 }
 
+extension CompanionWorld {
+    /// Makes the windows solid, in place of the ones before.
+    public mutating func furnish(with windows: WindowSnapshot) {
+        isSolid = true
+        (ledges, obstacles, windowIDs) = windows.surfaces(on: screens)
+    }
+}
+
 extension WindowSnapshot {
-    /// The ledges and obstacles these windows make on the companions' desk.
-    public func companionSurfaces(on screens: [CompanionWorld.Screen])
-        -> (ledges: [CompanionLedge], obstacles: [CGRect]) {
+    /// The ledges and obstacles these windows make on the companions' desk, and the window each
+    /// obstacle is.
+    fileprivate func surfaces(on screens: [CompanionWorld.Screen])
+        -> (ledges: [CompanionLedge], obstacles: [CGRect], ids: [UInt32]) {
         let solid = windows.filter {
             $0.isNormal && $0.isOpaque && $0.bounds.width >= 120 && $0.bounds.height >= 80
         }
         var ledges: [CompanionLedge] = []
         var obstacles: [CGRect] = []
+        var ids: [UInt32] = []
         for screen in screens where screen.isActive {
             let frame = screen.frame
             ledges.append(CompanionLedge(id: 0, minX: frame.minX, maxX: frame.maxX, y: screen.floorY,
@@ -126,6 +136,7 @@ extension WindowSnapshot {
                 let clipped = window.bounds.intersection(frame)
                 guard !clipped.isNull, !clipped.isEmpty else { continue }
                 obstacles.append(clipped)
+                ids.append(window.id)
                 let y = window.bounds.minY
                 // Too close to the menu bar or the floor to stand on
                 guard y >= frame.minY + 60, y <= screen.floorY - 40 else { continue }
@@ -144,6 +155,6 @@ extension WindowSnapshot {
                 }
             }
         }
-        return (ledges, obstacles)
+        return (ledges, obstacles, ids)
     }
 }

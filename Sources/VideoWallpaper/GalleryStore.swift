@@ -49,6 +49,7 @@ final class GalleryStore {
     /// Window-aware blur, dim and reveal (#12).
     private(set) var windowAwareness = WindowAwareness.standard
     private(set) var interactive = InteractiveWallpaper.standard
+    private(set) var toys = DeskToys.standard
     private(set) var powerConditions = PowerConditions(onBattery: false, thermalState: .nominal)
     /// Monitors paused because windows hide them.
     private(set) var coveredDisplays: Set<String> = []
@@ -165,6 +166,7 @@ final class GalleryStore {
         clock = model.clock
         windowAwareness = model.settings.windowAwareness
         interactive = model.settings.interactive
+        toys = model.settings.toys
         powerConditions = model.power.conditions
         coveredDisplays = model.player.coveredDisplays
         panorama = spannedIDs.isEmpty ? nil : shown.panorama.map { URL(fileURLWithPath: $0) }
@@ -928,6 +930,30 @@ final class GalleryStore {
     /// Puts a companion or click effect on the desktop (one runs at a time), or takes it off.
     func use(_ style: InteractiveWallpaper.Style, on: Bool = true) {
         setInteractive { $0.use(style, on: on) }
+    }
+
+    // MARK: - Toys
+
+    func setToys(_ change: (inout DeskToys) -> Void) {
+        save { change(&$0.toys) }
+    }
+
+    func switchToys(on: Bool) {
+        setToys {
+            // Nothing out would look like a switch that does nothing
+            if on && $0.kinds.isEmpty { $0.kinds = DeskToy.Kind.allCases }
+            $0.isOn = on
+        }
+    }
+
+    func previewToys(_ change: (inout DeskToys) -> Void) {
+        change(&toys)
+        model.previewToys(toys)
+    }
+
+    func commitToys() {
+        let current = toys
+        save { $0.toys = current }
     }
 
     func setShowsInDock(_ shows: Bool) {

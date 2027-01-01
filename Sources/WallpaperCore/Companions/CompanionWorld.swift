@@ -48,8 +48,12 @@ public struct CompanionWorld: Equatable, Sendable {
     public var isSolid = false
     public var ledges: [CompanionLedge] = []
     public var obstacles: [CGRect] = []
+    /// The window behind each of `obstacles`, in the same order.
+    public var windowIDs: [UInt32] = []
     /// Set while the pointer is over bare desktop and companions notice it.
     public var pointer: CompanionPointer?
+    /// Toys the creatures can see and play with.
+    var toys: [ToySight] = []
 
     public init(screens: [Screen]) {
         self.screens = screens
